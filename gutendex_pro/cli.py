@@ -15,6 +15,16 @@ from .cliente import GutendexClient
 # ===========================================================================
 
 def main(argv: Optional[List[str]] = None) -> int:
+    # A árvore usa caracteres Unicode (ex.: ▣); força UTF-8 no console para não
+    # quebrar em terminais Windows com codepage legado (cp1252).
+    for fluxo in (sys.stdout, sys.stderr):
+        reconfig = getattr(fluxo, "reconfigure", None)
+        if reconfig is not None:
+            try:
+                reconfig(encoding="utf-8")
+            except (ValueError, OSError):
+                pass
+
     parser = argparse.ArgumentParser(
         description="Estrutura padronizada de alto nível para qualquer livro do Gutenberg.")
     parser.add_argument("referencia", nargs="?", default="", help="id ou termo de busca")
