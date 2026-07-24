@@ -4,30 +4,60 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-A single standalone Python CLI script, `gutendex_pro.py`, that fetches public-domain
-books from the [Gutendex API](https://gutendex.com/books) + Project Gutenberg (HTML
-`-h.zip` / `-h.htm`) and parses them into a **standardized, JSON-serializable
-hierarchy that is the same no matter how the source book was authored**. It is
-"version 4" of an evolving tool (the docstring calls it *Versão 4*); earlier
-generations are not present in this repo.
+A Python package, `gutendex_pro/`, that fetches public-domain books from the
+[Gutendex API](https://gutendex.com/books) + Project Gutenberg (HTML `-h.zip` /
+`-h.htm`) and parses them into a **standardized, JSON-serializable hierarchy that is
+the same no matter how the source book was authored**. It is "version 4" of an
+evolving tool (the docstring calls it *Versão 4*); earlier generations are not present
+in this repo. It was originally a single `gutendex_pro.py` script and was split into
+this package (see `docs/superpowers/`); behavior is byte-for-byte identical.
 
 Code, comments, docstrings, identifiers, and CLI help are all in **Portuguese** —
-match that when editing. The file is intentionally single-file and dependency-light
-(only `requests` + `beautifulsoup4` + `lxml`); do not extract shared modules or add
-dependencies without confirming.
+match that when editing. The package is dependency-light (only `requests` +
+`beautifulsoup4` + `lxml`); do not add dependencies without confirming.
+
+### Package layout (`gutendex_pro/`)
+
+Modules by responsibility, built bottom-up by dependency (each imports only from those
+above it):
+
+- `modelos.py` — all dataclasses (the JSON contract) + `_No` + `NOMES_NIVEL`.
+- `texto.py` — label/text parsing (`romano_para_int`, `sem_acento`, `analisar_titulo`,
+  `classificar_papel`, the `RE_*`/`ORDINAIS` families). Leaf: stdlib only.
+- `html_util.py` — HTML utilities: `extrair_html_do_zip`, tag-text helpers
+  (`_texto`/`_classes`/`_epub_type`/`_tipo_paragrafo`/`_ancora_de`/`_paragrafo_de`),
+  `_headings_reais`, boilerplate removal, and the shared tag-set constants
+  `HEADINGS`/`BLOCOS_CONTEUDO`/`TAGS_INLINE`/`SELETORES_BOILERPLATE`.
+- `metadados.py` — `extrair_metadados_header`.
+- `indice.py` — `extrair_indice` + `_indice_inverte_headings` and TOC-row helpers.
+- `estrategias.py` — the segmentation cascade (`_estrategia_indice`,
+  `_construir_por_headings`, `_reconciliar_com_indice`, `_estrategia_containers`,
+  `_estrategia_pseudo`, `_estrategia_separadores`, …).
+- `normalizar.py` — `normalizar` + the `_para_*`/`_preencher`/`_no_sintetico` builders.
+- `parser.py` — `parsear_html` (orchestrates the pipeline) + `coletar_notas`,
+  `calcular_estatisticas`, `calcular_confianca`.
+- `cliente.py` — `GutendexClient` (API paging + `.cache_gutendex/` cache + ZIP→HTM
+  fallback).
+- `cli.py` / `__main__.py` — `main` + `python -m gutendex_pro` entrypoint.
+- `__init__.py` — public API: `GutendexClient`, `Livro`, `parsear_html`.
+
+**Cross-module helpers are imported explicitly by name** (no `import *`), even the
+`_privados` (the `_` prefix marks "internal to the package"). `_headings_reais` and the
+shared tag-set constants live in `html_util.py` so `indice` and `estrategias` share them
+without a circular import.
 
 ## Commands
 
-No build, test, or lint config exists. Run the script directly:
+No build, test, or lint config exists. Run the package as a module:
 
 ```bash
 pip install requests beautifulsoup4 lxml
 
-python gutendex_pro.py --id 1497 --arvore            # print the tree
-python gutendex_pro.py 1497 --arvore                 # positional id also works
-python gutendex_pro.py "dom casmurro" --idioma pt --json saida.json
-python gutendex_pro.py --id 11 --trechos 2           # 2 sample paragraphs per node in the tree
-python gutendex_pro.py "alice" --sem-cache           # bypass disk cache
+python -m gutendex_pro --id 1497 --arvore            # print the tree
+python -m gutendex_pro 1497 --arvore                 # positional id also works
+python -m gutendex_pro "dom casmurro" --idioma pt --json saida.json
+python -m gutendex_pro --id 11 --trechos 2           # 2 sample paragraphs per node in the tree
+python -m gutendex_pro "alice" --sem-cache           # bypass disk cache
 ```
 
 - The positional `referencia` is treated as a Gutenberg **id** if it is all digits,
@@ -68,13 +98,15 @@ when editing (`_Base` fields: `numero`, `caminho`, `titulo`, `rotulo`,
 - **`confirmado_pelo_indice`** marks nodes whose title was verified against the book's
   own index by matching anchors.
 
-## Parsing pipeline (`parsear_html`)
+## Parsing pipeline (`parsear_html`, in `parser.py`)
 
-1. `extrair_metadados_header` — bibliographic fields from `#pg-machine-header` (new
-   HTML) or a `<pre>` header (legacy).
-2. Strip boilerplate: `SELETORES_BOILERPLATE` CSS selectors, then
+Each step names the module that owns it.
+
+1. `extrair_metadados_header` (`metadados.py`) — bibliographic fields from
+   `#pg-machine-header` (new HTML) or a `<pre>` header (legacy).
+2. Strip boilerplate (`html_util.py`): `SELETORES_BOILERPLATE` CSS selectors, then
    `_remover_boilerplate_legado` (the `*** START/END OF … PROJECT GUTENBERG ***` markers).
-3. `extrair_indice` — capture the published table of contents, then remove it from the
+3. `extrair_indice` (`indice.py`) — capture the published table of contents, then remove it from the
    tree. Handles three shapes: explicit TOC containers (`.toc`/`nav`/…), a **`<table>` or
    list that is a *sibling* of a TOC heading** (`<h4>INDICE</h4>` + following `<table>` —
    common in Gutenberg, often at the *end* of the book), and a "naked" link-heavy
@@ -82,7 +114,8 @@ when editing (`_Base` fields: `numero`, `caminho`, `titulo`, `rotulo`,
    anchor and the row text **minus page-number cells** as the title (so `I Do titulo` →
    title `Do titulo`, and `Analysis… Book I xvi` → drops `xvi`). Hierarchy from
    `<ul>/<ol>` nesting or `toc-level-N`; tables default flat.
-4. **Strategy cascade — first that works wins, and it always returns something.** The
+4. **Strategy cascade (`estrategias.py`) — first that works wins, and it always returns
+   something.** The
    index is consulted **first**, but only *guides* segmentation (`_estrategia_indice`)
    when the raw headings are untrustworthy: either **sparse** (`n_headings < 2`) or
    **inverted** (`_indice_inverte_headings` — all index anchors land on one heading level
@@ -93,18 +126,19 @@ when editing (`_Base` fields: `numero`, `caminho`, `titulo`, `rotulo`,
    `pseudo` (bold/centered paragraphs promoted) → `separadores` (`<hr>`) → `documento`
    (whole book = one chapter, never fails). Every inference is appended to
    `diagnostico.avisos`.
-5. `normalizar` — collapse to the fixed 4-level contract: unwrap a single wrapper root,
+5. `normalizar` (`normalizar.py`) — collapse to the fixed 4-level contract: unwrap a single wrapper root,
    promote stray preamble paragraphs that precede real chapters to a front-matter
    division with forced `papel="rosto"` (title page → routed to `pre_textual`; see
    `_No.papel_forcado`), split into pre/corpo/pos by `papel`, and renumber `caminho`s
    (`_repropagar` fixes child paths). In index-guided mode `_estrategia_indice` also
    folds the leading title-page **headings** (book title, author, publisher) into that
    preamble so they land in `pre_textual` instead of vanishing.
-6. `coletar_notas`, `calcular_estatisticas`, `calcular_confianca` — the confidence
-   (0–1) is a function of which strategy won plus index-match rate minus a synthetic-node
-   penalty.
+6. `coletar_notas`, `calcular_estatisticas`, `calcular_confianca` (`parser.py`) — the
+   confidence (0–1) is a function of which strategy won plus index-match rate minus a
+   synthetic-node penalty.
 
-Synthetic headings are tagged `data-sintetico="1"` so `_headings_reais` ignores them.
+Synthetic headings are tagged `data-sintetico="1"` so `_headings_reais` (`html_util.py`)
+ignores them.
 
 ## Diagnostics
 
@@ -116,8 +150,11 @@ them to understand why a given book parsed the way it did.
 ## Conventions
 
 - Portuguese identifiers, docstrings, and CLI help throughout — **do not translate to English**.
-- Keep the script single-file and copy-pasteable; new shared code or new dependencies
-  break that intent — confirm first.
+- Respect the package layout: put new code in the module that owns that responsibility,
+  and import cross-module helpers explicitly by name (no `import *`). New dependencies
+  break the dependency-light intent — confirm first.
+- Keep the module dependency order acyclic (see Package layout). Shared HTML helpers and
+  tag-set constants belong in `html_util.py` so lower modules don't import upward.
 - Helper families to know: `romano_para_int`, `sem_acento`, the `RE_ORD`/`RE_NUM`/
-  `ORDINAIS`/`RE_DIVISAO` label parsing, and `GutendexClient` (API paging +
-  `.cache_gutendex/` disk cache, with ZIP→HTM URL fallback in `obter_html`).
+  `ORDINAIS`/`RE_DIVISAO` label parsing (`texto.py`), and `GutendexClient` (`cliente.py`;
+  API paging + `.cache_gutendex/` disk cache, with ZIP→HTM URL fallback in `obter_html`).

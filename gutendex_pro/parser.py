@@ -1,0 +1,126 @@
+"""Orquestra o pipeline de parsing: metadados → boilerplate → índice → estratégias → normalizar → estatísticas."""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional, Tuple
+
+from bs4 import BeautifulSoup
+
+from .modelos import (Livro, Diagnostico, Estatisticas, NotaRodape, Paragrafo,
+                       Secao, Subcapitulo, _No)
+from .metadados import extrair_metadados_header
+from .html_util import SELETORES_BOILERPLATE, _remover_boilerplate_legado, HEADINGS, _headings_reais
+from .indice import extrair_indice, _indice_inverte_headings
+from .estrategias import (_estrategia_indice, _construir_por_headings, _reconciliar_com_indice,
+                          _estrategia_containers, _estrategia_pseudo, _estrategia_separadores,
+                          _remover_h1_do_titulo)
+from .normalizar import normalizar
+
+
+def coletar_notas(livro: Livro) -> List[NotaRodape]:
+    notas = [NotaRodape(caminho=p.caminho, ancora=p.ancora, texto=p.texto)
+             for p in livro.iter_paragrafos() if p.tipo == "nota"]
+    # notas não permanecem como parágrafos do capítulo — remove e renumera
+    for no in livro.iter_nos():
+        restantes = [p for p in no.paragrafos if p.tipo != "nota"]
+        if len(restantes) != len(no.paragrafos):
+            for i, p in enumerate(restantes, start=1):
+                p.indice = i
+                p.caminho = f"{no.caminho}.p{i}"
+            no.paragrafos = restantes
+    return notas
+
+
+def calcular_estatisticas(livro: Livro) -> Estatisticas:
+    est = Estatisticas(n_pre_textual=len(livro.pre_textual),
+                       n_capitulos=len(livro.capitulos),
+                       n_pos_textual=len(livro.pos_textual),
+                       n_notas_rodape=len(livro.notas_rodape))
+    for no in livro.iter_nos():
+        est.n_ilustracoes += len(no.ilustracoes)
+        if isinstance(no, Subcapitulo):
+            est.n_subcapitulos += 1
+        elif isinstance(no, Secao):
+            est.n_secoes += 1
+    todos = list(livro.iter_paragrafos())
+    est.n_paragrafos = len(todos)
+    est.n_palavras = sum(p.n_palavras for p in todos)
+    est.n_caracteres = sum(p.n_caracteres for p in todos)
+    return est
+
+
+def calcular_confianca(diag: Diagnostico) -> float:
+    base = {"indice": 0.95, "headings": 0.85, "containers": 0.70,
+            "pseudo": 0.50, "separadores": 0.40, "documento": 0.20}.get(diag.estrategia, 0.2)
+    if diag.entradas_indice:
+        base += 0.05 * (diag.entradas_indice_localizadas / diag.entradas_indice)
+    base -= min(0.2, 0.02 * diag.nos_sinteticos)
+    return round(max(0.0, min(1.0, base)), 2)
+
+
+# ===========================================================================
+# 8. Pipeline
+# ===========================================================================
+
+def parsear_html(html: str) -> Dict[str, Any]:
+    soup = BeautifulSoup(html, "lxml")
+    avisos: List[str] = []
+
+    metadados = extrair_metadados_header(soup)
+    for seletor in SELETORES_BOILERPLATE:
+        for el in soup.select(seletor):
+            el.decompose()
+
+    corpo = soup.body or soup
+    _remover_boilerplate_legado(corpo)
+
+    entradas_indice, blocos_indice = extrair_indice(corpo)
+    for el in blocos_indice:
+        el.decompose()
+
+    estrategia = ""
+    resultado: Optional[Tuple[List[Paragrafo], List[_No]]] = None
+
+    # O índice só guia a segmentação quando ela é claramente melhor que as tags:
+    # headings praticamente ausentes, ou headings que invertem os capítulos
+    # reais (âncoras do índice num nível abaixo do topo). Quando o documento tem
+    # headings coerentes, eles vencem e o índice serve só para confirmar títulos.
+    n_headings = len(_headings_reais(corpo))
+    if entradas_indice and (n_headings < 2
+                            or _indice_inverte_headings(corpo, entradas_indice)):
+        resultado = _estrategia_indice(corpo, entradas_indice, avisos)
+        if resultado:
+            estrategia = "indice"
+    elif entradas_indice:
+        avisos.append(f"headings ({n_headings}) coerentes: índice usado só para "
+                      f"confirmar títulos ({len(entradas_indice)} entradas)")
+
+    if resultado is None:
+        _remover_h1_do_titulo(corpo, avisos)
+        if len(_headings_reais(corpo)) >= 2:
+            estrategia = "headings"
+        elif _estrategia_containers(corpo, avisos):
+            estrategia = "containers"
+        elif _estrategia_pseudo(corpo, avisos):
+            estrategia = "pseudo"
+        elif _estrategia_separadores(corpo, avisos):
+            estrategia = "separadores"
+        else:
+            estrategia = "documento"
+        resultado = _construir_por_headings(corpo)
+        if entradas_indice:
+            _reconciliar_com_indice(resultado[1], entradas_indice, avisos)
+
+    preambulo, raizes = resultado
+    pre, capitulos, pos = normalizar(preambulo, raizes, avisos)
+
+    niveis = sorted({int(h.name[1]) for h in corpo.find_all(HEADINGS)})
+    diag = Diagnostico(
+        estrategia=estrategia,
+        niveis_html=[f"h{n}" for n in niveis],
+        entradas_indice=len(entradas_indice),
+        entradas_indice_localizadas=sum(1 for e in entradas_indice if e.encontrada_no_texto),
+        avisos=avisos)
+
+    return {"metadados": metadados, "indice_original": entradas_indice,
+            "pre_textual": pre, "capitulos": capitulos, "pos_textual": pos,
+            "diagnostico": diag}
