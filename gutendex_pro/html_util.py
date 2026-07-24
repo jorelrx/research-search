@@ -4,9 +4,9 @@ from __future__ import annotations
 import io
 import re
 import zipfile
-from typing import Dict, List, Optional
+from typing import List, Optional
 
-from bs4 import BeautifulSoup, NavigableString
+from bs4 import NavigableString
 from bs4.element import Tag
 
 from .modelos import Ilustracao, Paragrafo
