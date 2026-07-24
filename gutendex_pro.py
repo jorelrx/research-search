@@ -38,9 +38,12 @@ Como a estrutura é descoberta (cascata, a melhor vence)
 
 Papel semântico de cada divisão (`papel`)
 -----------------------------------------
-  conteudo | prefacio | introducao | dedicatoria | epigrafe | agradecimentos |
-  prologo | epilogo | posfacio | apendice | notas | glossario | bibliografia |
-  indice_remissivo | lista_ilustracoes | errata | biografia | nota_transcritor
+  conteudo | rosto | prefacio | introducao | dedicatoria | epigrafe |
+  agradecimentos | prologo | epilogo | posfacio | apendice | notas | glossario |
+  bibliografia | indice_remissivo | lista_ilustracoes | errata | biografia |
+  nota_transcritor
+O `rosto` (folha de rosto: título, autor, editora antes do corpo) é imposto ao
+preâmbulo sintético e vai para `pre_textual`.
 Divisões pré-textuais antes do corpo vão para `pre_textual`; pós-textuais
 depois do corpo vão para `pos_textual`; o miolo fica em `capitulos`.
 
@@ -60,6 +63,7 @@ Dependências: pip install requests beautifulsoup4 lxml
 from __future__ import annotations
 
 import argparse
+import copy
 import io
 import json
 import re
@@ -560,61 +564,165 @@ def _remover_boilerplate_legado(corpo: Tag) -> None:
 # 5. Índice do livro: extração com hierarquia
 # ===========================================================================
 
+RE_SO_ROMANO_OU_NUM = re.compile(r"^[IVXLCDMivxlcdm\d]+$")
+
+
+def _e_pagina(texto: str) -> bool:
+    """True se o texto é só um número (romano ou arábico) — rótulo de página."""
+    limpo = re.sub(r"\s+", "", texto)
+    return bool(limpo) and RE_SO_ROMANO_OU_NUM.match(limpo) is not None
+
+
+def _profundidade_lista(a: Tag, bloco: Tag) -> int:
+    """Nível de uma entrada de índice pelo aninhamento <ul>/<ol> ou class toc-level-N."""
+    m = re.search(r"toc[\-_]?level[\-_]?(\d)", " ".join(
+        _classes(a) + (_classes(a.parent) if isinstance(a.parent, Tag) else [])))
+    if m:
+        return int(m.group(1))
+    prof = 0
+    for p in a.parents:
+        if p is bloco:
+            break
+        if isinstance(p, Tag) and p.name in {"ul", "ol"}:
+            prof += 1
+    return prof
+
+
+def _entradas_do_bloco(bloco: Tag) -> List[EntradaIndice]:
+    """Extrai (titulo, ancora, nivel) de uma <table>/<ul>/<ol> de índice.
+
+    A âncora é o primeiro link interno da linha. O título é o texto da linha
+    menos os rótulos de página (células/links que são só um número), com
+    fallback para o texto do próprio link.
+    """
+    entradas: List[EntradaIndice] = []
+    linhas = bloco.find_all(["tr", "li"])
+    if linhas:
+        base: Optional[int] = None
+        for linha in linhas:
+            links = linha.find_all("a", href=re.compile(r"^#"))
+            if not links:
+                continue
+            ancora = links[0]["href"].lstrip("#")
+            if linha.name == "tr":
+                celulas = linha.find_all(["td", "th"], recursive=False)
+                titulo = _limpar(" ".join(
+                    c.get_text(" ", strip=True) for c in celulas
+                    if not _e_pagina(c.get_text(" ", strip=True))))
+                nivel = 1
+            else:  # <li>: texto próprio, sem as sublistas aninhadas
+                clone = copy.copy(linha)
+                for sub in clone.find_all(["ul", "ol"]):
+                    sub.decompose()
+                titulo = _limpar(clone.get_text(" ", strip=True))
+                prof = _profundidade_lista(links[0], bloco)
+                if base is None:
+                    base = prof
+                nivel = max(1, prof - base + 1)
+            if not titulo:
+                titulo = _limpar(links[0].get_text(" ", strip=True))
+            if titulo:
+                entradas.append(EntradaIndice(titulo=titulo, ancora=ancora, nivel=nivel))
+    else:
+        for a in bloco.find_all("a", href=re.compile(r"^#")):
+            titulo = _limpar(a.get_text(" ", strip=True))
+            if titulo:
+                entradas.append(EntradaIndice(titulo=titulo,
+                                              ancora=a["href"].lstrip("#"), nivel=1))
+    return entradas
+
+
+def _links_internos(el: Tag) -> int:
+    return len(el.find_all("a", href=re.compile(r"^#")))
+
+
 def extrair_indice(corpo: Tag) -> Tuple[List[EntradaIndice], List[Tag]]:
     """
-    Localiza o índice publicado e devolve as entradas com nível (pelo
-    aninhamento de <ul>/<ol> ou pela class 'toc-level-N').
+    Localiza o índice publicado (mesmo em <table> irmã de um heading) e devolve
+    as entradas com nível. O segundo valor são os elementos a remover da árvore
+    (o bloco do índice e, quando houver, o heading que o titula).
     """
-    candidatos = corpo.select("#pg-toc, .toc, #toc, nav, .contents, #contents, "
-                              "[epub\\:type=toc]")
+    candidatos: List[Tuple[Tag, Optional[Tag]]] = []  # (bloco_lista_ou_tabela, heading)
+
+    # 1. contêineres explícitos de TOC
+    for c in corpo.select("#pg-toc, .toc, #toc, nav, .contents, #contents, "
+                          "[epub\\:type=toc]"):
+        if isinstance(c, Tag):
+            candidatos.append((c, None))
+
+    # 2. heading de índice ("Contents"/"Índice"/...) + tabela/lista nos irmãos
     if not candidatos:
         for h in corpo.find_all(HEADINGS):
-            if RE_TOC_TITULO.match(sem_acento(h.get_text(" ", strip=True))):
-                pai = h.find_parent(["div", "section", "nav"])
-                candidatos = [pai] if pai is not None else [h]
+            if not RE_TOC_TITULO.match(sem_acento(h.get_text(" ", strip=True))):
+                continue
+            for sib in h.find_next_siblings():
+                if not isinstance(sib, Tag):
+                    continue
+                if sib.name in HEADINGS:
+                    break
+                bloco = sib if sib.name in {"table", "ul", "ol"} \
+                    else sib.find(["table", "ul", "ol"])
+                if bloco is not None and _links_internos(bloco) >= 2:
+                    candidatos.append((bloco, h))
+                    break
+            if candidatos:
                 break
+
+    # 3. lista/tabela "nua": maioria do texto são links internos (#...)
     if not candidatos:
-        # índice "nu": lista onde quase todo o texto é link interno (#...)
-        for lista in corpo.find_all(["ul", "ol"]):
-            if lista.find_parent(["ul", "ol"]) is not None:
+        for bloco in corpo.find_all(["ul", "ol", "table"]):
+            if bloco.find_parent(["ul", "ol", "table"]) is not None:
                 continue
-            links = lista.find_all("a", href=re.compile(r"^#"))
-            if len(links) < 3:
+            if _links_internos(bloco) < 3:
                 continue
-            texto_total = len(lista.get_text("", strip=True)) or 1
-            texto_links = sum(len(a.get_text("", strip=True)) for a in links)
-            if texto_links / texto_total >= 0.8:
-                candidatos = [lista]
+            total = len(bloco.get_text("", strip=True)) or 1
+            dos_links = sum(len(a.get_text("", strip=True))
+                            for a in bloco.find_all("a", href=re.compile(r"^#")))
+            if dos_links / total >= 0.5:
+                candidatos.append((bloco, None))
                 break
 
-    for bloco in candidatos:
-        if not isinstance(bloco, Tag):
+    for bloco, heading in candidatos:
+        entradas = _entradas_do_bloco(bloco)
+        # índice titulado por um heading explícito ("Contents"/"Índice") é
+        # confiável já com 2 entradas; um bloco "nu" exige 3 para evitar falso
+        # positivo
+        if len(entradas) < (2 if heading is not None else 3):
             continue
-        links = bloco.find_all("a", href=re.compile(r"^#"))
-        if len(links) < 3:
-            continue
-
-        base = None
-        entradas: List[EntradaIndice] = []
-        for a in links:
-            titulo = _limpar(a.get_text(" ", strip=True))
-            if not titulo:
-                continue
-            profundidade = sum(1 for p in a.parents
-                               if isinstance(p, Tag) and p.name in {"ul", "ol"}
-                               and (bloco in p.parents or p is bloco or
-                                    any(x is bloco for x in p.parents)))
-            m = re.search(r"toc[\-_]?level[\-_]?(\d)", " ".join(
-                _classes(a) + (_classes(a.parent) if isinstance(a.parent, Tag) else [])))
-            if m:
-                profundidade = int(m.group(1))
-            if base is None:
-                base = profundidade
-            entradas.append(EntradaIndice(titulo=titulo, ancora=a["href"].lstrip("#"),
-                                          nivel=max(1, profundidade - base + 1)))
-        if entradas:
-            return entradas, [bloco]
+        remover: List[Tag] = [bloco]
+        # se o bloco está embrulhado num container só de índice (div.center>table),
+        # remove o container inteiro
+        pai = bloco.parent
+        if isinstance(pai, Tag) and pai is not corpo and pai.name != "body" \
+                and _links_internos(pai) == _links_internos(bloco):
+            remover = [pai]
+        if heading is not None:
+            remover.append(heading)
+        return entradas, remover
     return [], []
+
+
+def _indice_inverte_headings(corpo: Tag, entradas: List[EntradaIndice]) -> bool:
+    """
+    True quando as âncoras do índice caem, de forma uniforme, num único nível de
+    heading que fica ABAIXO do nível mais raso do documento — sinal de que a
+    profundidade das tags inverteu os capítulos reais (ex.: capítulo em <h5> com
+    o título em <h4> logo acima). Nesse caso o índice deve guiar a segmentação.
+    """
+    niveis: List[int] = []
+    for e in entradas:
+        el = corpo.find(id=e.ancora) or corpo.find("a", attrs={"name": e.ancora})
+        if el is None:
+            continue
+        h = el if el.name in HEADINGS else el.find_parent(HEADINGS)
+        if h is not None:
+            niveis.append(int(h.name[1]))
+    if not entradas or len(niveis) < 0.8 * len(entradas):
+        return False
+    if len(set(niveis)) != 1:
+        return False
+    todos = sorted({int(h.name[1]) for h in _headings_reais(corpo)})
+    return bool(todos) and niveis[0] > todos[0]
 
 
 # ===========================================================================
@@ -631,6 +739,7 @@ class _No:
     sintetico: bool
     epub_type: str = ""
     titulo_indice: str = ""           # título vindo do índice, quando houver
+    papel_forcado: str = ""           # papel imposto (ex.: "rosto" p/ folha de rosto)
     blocos: List[Paragrafo] = field(default_factory=list)
     ilustracoes: List[Ilustracao] = field(default_factory=list)
     filhos: List["_No"] = field(default_factory=list)
@@ -729,7 +838,7 @@ def _estrategia_indice(corpo: Tag, entradas: List[EntradaIndice],
                     primeiro.name in set(HEADINGS) or _parece_titulo(primeiro)):
                 titulo_local = _texto(primeiro)
         no = _No(rank=entrada.nivel, tag=el.name,
-                 titulo_bruto=titulo_local or entrada.titulo,
+                 titulo_bruto=entrada.titulo or titulo_local,
                  ancora=entrada.ancora, classes=_classes(el), sintetico=False,
                  epub_type=_epub_type(el), titulo_indice=entrada.titulo)
         while pilha and pilha[-1].rank >= no.rank:
@@ -742,6 +851,23 @@ def _estrategia_indice(corpo: Tag, entradas: List[EntradaIndice],
     # distribui os blocos de conteúdo entre os marcadores
     preambulo: List[Paragrafo] = []
     marcador_ids = {id(el) for _, _, el, _ in marcadores}
+
+    # headings antes do primeiro marcador (folha de rosto: título, autor,
+    # editora...) viram parágrafos do preâmbulo, para não sumirem nem poluírem
+    # os capítulos
+    primeiro_pos = marcadores[0][0]
+    for h in corpo.find_all(HEADINGS):
+        if h.get("data-sintetico") or id(h) not in posicao:
+            continue
+        if posicao[id(h)] >= primeiro_pos:
+            break
+        texto_h = _normalizar(_texto(h).replace("\n", " "))
+        if texto_h:
+            preambulo.append(Paragrafo(indice=0, caminho="", texto=texto_h,
+                                       tipo="texto", tag=h.name, classes=_classes(h),
+                                       ancora=h.get("id", ""),
+                                       n_palavras=len(texto_h.split()),
+                                       n_caracteres=len(texto_h)))
 
     def dono_de(pos_bloco: int) -> Optional[_No]:
         atual = None
@@ -979,13 +1105,16 @@ def _para_capitulo(no: _No, numero: int, prefixo_papel: str = "") -> Capitulo:
     cap = Capitulo()
     _preencher(cap, no, numero, caminho, NOMES_NIVEL[0])
     cap.papel, _ = classificar_papel(cap.titulo, cap.classes, no.epub_type)
+    if no.papel_forcado:
+        cap.papel = no.papel_forcado
     cap.subcapitulos = [_para_subcapitulo(f, i, caminho)
                         for i, f in enumerate(no.filhos, start=1)]
     return cap
 
 
-def _no_sintetico(titulo: str, blocos: List[Paragrafo]) -> _No:
-    no = _No(rank=0, tag="", titulo_bruto=titulo, ancora="", classes=[], sintetico=True)
+def _no_sintetico(titulo: str, blocos: List[Paragrafo], papel: str = "") -> _No:
+    no = _No(rank=0, tag="", titulo_bruto=titulo, ancora="", classes=[], sintetico=True,
+             papel_forcado=papel)
     no.blocos = blocos
     return no
 
@@ -1004,8 +1133,8 @@ def normalizar(preambulo: List[Paragrafo], raizes: List[_No],
         preambulo = []
     elif len(preambulo) >= 2:
         avisos.append(f"{len(preambulo)} parágrafos antes da primeira divisão "
-                      f"viraram uma divisão 'Preâmbulo'")
-        raizes = [_no_sintetico("Preâmbulo", preambulo)] + raizes
+                      f"viraram a folha de rosto (pré-textual)")
+        raizes = [_no_sintetico("Preâmbulo", preambulo, papel="rosto")] + raizes
     elif preambulo:
         raizes[0].blocos = preambulo + raizes[0].blocos
 
@@ -1107,18 +1236,19 @@ def parsear_html(html: str) -> Dict[str, Any]:
     estrategia = ""
     resultado: Optional[Tuple[List[Paragrafo], List[_No]]] = None
 
-    # O índice guia a segmentação apenas quando o documento tem menos headings
-    # do que entradas de índice (headings esparsos ou ausentes). Quando o
-    # documento tem estrutura de headings igual ou mais rica, ela vence e o
-    # índice serve para confirmar/corrigir títulos.
+    # O índice só guia a segmentação quando ela é claramente melhor que as tags:
+    # headings praticamente ausentes, ou headings que invertem os capítulos
+    # reais (âncoras do índice num nível abaixo do topo). Quando o documento tem
+    # headings coerentes, eles vencem e o índice serve só para confirmar títulos.
     n_headings = len(_headings_reais(corpo))
-    if entradas_indice and n_headings < len(entradas_indice):
+    if entradas_indice and (n_headings < 2
+                            or _indice_inverte_headings(corpo, entradas_indice)):
         resultado = _estrategia_indice(corpo, entradas_indice, avisos)
         if resultado:
             estrategia = "indice"
     elif entradas_indice:
-        avisos.append(f"headings ({n_headings}) mais ricos que o índice "
-                      f"({len(entradas_indice)} entradas): índice usado só para confirmação")
+        avisos.append(f"headings ({n_headings}) coerentes: índice usado só para "
+                      f"confirmar títulos ({len(entradas_indice)} entradas)")
 
     if resultado is None:
         _remover_h1_do_titulo(corpo, avisos)

@@ -74,19 +74,32 @@ when editing (`_Base` fields: `numero`, `caminho`, `titulo`, `rotulo`,
    HTML) or a `<pre>` header (legacy).
 2. Strip boilerplate: `SELETORES_BOILERPLATE` CSS selectors, then
    `_remover_boilerplate_legado` (the `*** START/END OF … PROJECT GUTENBERG ***` markers).
-3. `extrair_indice` — capture the published table of contents **with hierarchy** (from
-   `<ul>/<ol>` nesting or `toc-level-N` classes), then remove it from the tree.
+3. `extrair_indice` — capture the published table of contents, then remove it from the
+   tree. Handles three shapes: explicit TOC containers (`.toc`/`nav`/…), a **`<table>` or
+   list that is a *sibling* of a TOC heading** (`<h4>INDICE</h4>` + following `<table>` —
+   common in Gutenberg, often at the *end* of the book), and a "naked" link-heavy
+   list/table. Per row (`<tr>`/`<li>`) it takes the first internal `href="#…"` as the
+   anchor and the row text **minus page-number cells** as the title (so `I Do titulo` →
+   title `Do titulo`, and `Analysis… Book I xvi` → drops `xvi`). Hierarchy from
+   `<ul>/<ol>` nesting or `toc-level-N`; tables default flat.
 4. **Strategy cascade — first that works wins, and it always returns something.** The
-   index competes with headings: it guides segmentation only when it is *richer* than
-   the document's real headings (`n_headings < len(entradas_indice)`); otherwise
-   headings win and the index only confirms/corrects titles.
+   index is consulted **first**, but only *guides* segmentation (`_estrategia_indice`)
+   when the raw headings are untrustworthy: either **sparse** (`n_headings < 2`) or
+   **inverted** (`_indice_inverte_headings` — all index anchors land on one heading level
+   that sits *below* the shallowest level, e.g. chapter in `<h5>` with its title in an
+   `<h4>` above it, as in Dom Casmurro). When headings are coherent (República: 44 real
+   headings), they win and the index only confirms/corrects titles via anchor matching.
    `indice` → `headings` → `containers` (`div.chapter` etc., synthesizes headings) →
    `pseudo` (bold/centered paragraphs promoted) → `separadores` (`<hr>`) → `documento`
    (whole book = one chapter, never fails). Every inference is appended to
    `diagnostico.avisos`.
 5. `normalizar` — collapse to the fixed 4-level contract: unwrap a single wrapper root,
-   promote stray preamble paragraphs to a `Preâmbulo`, split into pre/corpo/pos by
-   `papel`, and renumber `caminho`s (`_repropagar` fixes child paths).
+   promote stray preamble paragraphs that precede real chapters to a front-matter
+   division with forced `papel="rosto"` (title page → routed to `pre_textual`; see
+   `_No.papel_forcado`), split into pre/corpo/pos by `papel`, and renumber `caminho`s
+   (`_repropagar` fixes child paths). In index-guided mode `_estrategia_indice` also
+   folds the leading title-page **headings** (book title, author, publisher) into that
+   preamble so they land in `pre_textual` instead of vanishing.
 6. `coletar_notas`, `calcular_estatisticas`, `calcular_confianca` — the confidence
    (0–1) is a function of which strategy won plus index-match rate minus a synthetic-node
    penalty.
