@@ -49,7 +49,224 @@
   },
   "url_html": "cache://.cache_gutendex\\55201-h.html",
   "url_gutenberg": "https://www.gutenberg.org/ebooks/55201",
-  "indice_original": [],
+  "indice_original": [
+    {
+      "titulo": "Preface",
+      "ancora": "pref",
+      "nivel": 1,
+      "encontrada_no_texto": true
+    },
+    {
+      "titulo": "INTRODUCTION AND ANALYSIS",
+      "ancora": "intro",
+      "nivel": 1,
+      "encontrada_no_texto": true
+    },
+    {
+      "titulo": "Analysis and Introduction, Book I",
+      "ancora": "iaI",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "Analysis and Introduction, Book II",
+      "ancora": "iaII",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "Analysis and Introduction, Book III",
+      "ancora": "iaIII",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "Analysis and Introduction, Book IV",
+      "ancora": "iaIV",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "Analysis and Introduction, Book V",
+      "ancora": "iaV",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "Analysis and Introduction, Book VI",
+      "ancora": "iaVI",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "Analysis and Introduction, Book VII",
+      "ancora": "iaVII",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "Analysis and Introduction, Book VIII",
+      "ancora": "iaVIII",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "Analysis and Introduction, Book IX",
+      "ancora": "iaIX",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "Analysis and Introduction, Book X",
+      "ancora": "iaX",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "Other Issues",
+      "ancora": "pageclxix",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "(I) the Janus-like character of the Republic",
+      "ancora": "inI",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "(IIa) the paradoxes of the Republic: the community of property",
+      "ancora": "inII",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "(IIb) the community of families",
+      "ancora": "inIIb",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "(IIc) the rule of philosophers",
+      "ancora": "inIIc",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "(IId) the analogy of the individual and the State",
+      "ancora": "inIId",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "(III) the subject of education",
+      "ancora": "inIII",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "(IV) differences between ancient and modern politics",
+      "ancora": "inIV",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "(V) comparison of the Politicus and the Laws",
+      "ancora": "inV",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "(VI) influence exercised by Plato on his imitators",
+      "ancora": "inVI",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "(VII) nature and value of political ideals",
+      "ancora": "inVII",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "(VIII) nature and value of religious ideals",
+      "ancora": "inIII",
+      "nivel": 1,
+      "encontrada_no_texto": false
+    },
+    {
+      "titulo": "Book I",
+      "ancora": "BookI",
+      "nivel": 1,
+      "encontrada_no_texto": true
+    },
+    {
+      "titulo": "Book II",
+      "ancora": "BookII",
+      "nivel": 1,
+      "encontrada_no_texto": true
+    },
+    {
+      "titulo": "Book III",
+      "ancora": "BookIII",
+      "nivel": 1,
+      "encontrada_no_texto": true
+    },
+    {
+      "titulo": "Book IV",
+      "ancora": "BookIV",
+      "nivel": 1,
+      "encontrada_no_texto": true
+    },
+    {
+      "titulo": "Book V",
+      "ancora": "BookV",
+      "nivel": 1,
+      "encontrada_no_texto": true
+    },
+    {
+      "titulo": "Book VI",
+      "ancora": "BookVI",
+      "nivel": 1,
+      "encontrada_no_texto": true
+    },
+    {
+      "titulo": "Book VII",
+      "ancora": "BookVII",
+      "nivel": 1,
+      "encontrada_no_texto": true
+    },
+    {
+      "titulo": "Book VIII",
+      "ancora": "BookVIII",
+      "nivel": 1,
+      "encontrada_no_texto": true
+    },
+    {
+      "titulo": "Book IX",
+      "ancora": "BookIX",
+      "nivel": 1,
+      "encontrada_no_texto": true
+    },
+    {
+      "titulo": "Book X",
+      "ancora": "BookX",
+      "nivel": 1,
+      "encontrada_no_texto": true
+    },
+    {
+      "titulo": "Index",
+      "ancora": "Index",
+      "nivel": 1,
+      "encontrada_no_texto": true
+    },
+    {
+      "titulo": "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z",
+      "ancora": "indexA",
+      "nivel": 1,
+      "encontrada_no_texto": true
+    }
+  ],
   "pre_textual": [
     {
       "numero": 1,
@@ -57,7 +274,7 @@
       "titulo": "Preâmbulo",
       "rotulo": "",
       "numero_detectado": null,
-      "papel": "prefacio",
+      "papel": "rosto",
       "ancora": "",
       "tag_origem": "",
       "classes": [],
@@ -122,6 +339,95 @@
           "ancora": "",
           "n_palavras": 21,
           "n_caracteres": 127
+        },
+        {
+          "indice": 6,
+          "caminho": "pre.1.p6",
+          "texto": "TRANSLATED INTO ENGLISH",
+          "tipo": "texto",
+          "tag": "p",
+          "classes": [
+            "center",
+            "spaced"
+          ],
+          "ancora": "",
+          "n_palavras": 3,
+          "n_caracteres": 23
+        },
+        {
+          "indice": 7,
+          "caminho": "pre.1.p7",
+          "texto": "WITH INTRODUCTION, ANALYSIS MARGINAL ANALYSIS, AND INDEX",
+          "tipo": "texto",
+          "tag": "p",
+          "classes": [
+            "center",
+            "spaced",
+            "space-above"
+          ],
+          "ancora": "",
+          "n_palavras": 7,
+          "n_caracteres": 56
+        },
+        {
+          "indice": 8,
+          "caminho": "pre.1.p8",
+          "texto": "BY B. JOWETT, M.A. MASTER OF BALLIOL COLLEGE REGIUS PROFESSOR OF GREEK IN THE UNIVERSITY OF OXFORD DOCTOR IN THEOLOGY OF THE UNIVERSITY OF LEYDEN",
+          "tipo": "texto",
+          "tag": "p",
+          "classes": [
+            "center",
+            "spaced",
+            "space-above"
+          ],
+          "ancora": "",
+          "n_palavras": 25,
+          "n_caracteres": 145
+        },
+        {
+          "indice": 9,
+          "caminho": "pre.1.p9",
+          "texto": "THE THIRD EDITION REVISED AND CORRECTED THROUGHOUT",
+          "tipo": "texto",
+          "tag": "p",
+          "classes": [
+            "center",
+            "spaced",
+            "space-above"
+          ],
+          "ancora": "",
+          "n_palavras": 7,
+          "n_caracteres": 50
+        },
+        {
+          "indice": 10,
+          "caminho": "pre.1.p10",
+          "texto": "Oxford AT THE CLARENDON PRESS M DCCC LXXXVIII [ All rights reserved ]",
+          "tipo": "texto",
+          "tag": "p",
+          "classes": [
+            "center",
+            "spaced",
+            "space-above"
+          ],
+          "ancora": "",
+          "n_palavras": 13,
+          "n_caracteres": 69
+        },
+        {
+          "indice": 11,
+          "caminho": "pre.1.p11",
+          "texto": "TO MY FORMER PUPILS IN BALLIOL COLLEGE AND IN THE UNIVERSITY OF OXFORD, WHO DURING FORTY-SIX YEARS HAVE BEEN THE BEST OF FRIENDS TO ME, THIS VOLUME IS INSCRIBED, IN GRATEFUL RECOGNITION OF THEIR NEVER FAILING ATTACHMENT.",
+          "tipo": "texto",
+          "tag": "p",
+          "classes": [
+            "center",
+            "spaced",
+            "space-above"
+          ],
+          "ancora": "",
+          "n_palavras": 37,
+          "n_caracteres": 220
         }
       ],
       "ilustracoes": [],
@@ -140,7 +446,7 @@
         "space-above"
       ],
       "sintetico": false,
-      "confirmado_pelo_indice": false,
+      "confirmado_pelo_indice": true,
       "paragrafos": [
         {
           "indice": 1,
@@ -203,7 +509,7 @@
         "space-above"
       ],
       "sintetico": false,
-      "confirmado_pelo_indice": false,
+      "confirmado_pelo_indice": true,
       "paragrafos": [
         {
           "indice": 1,
@@ -4400,7 +4706,7 @@
           "tag_origem": "h3",
           "classes": [],
           "sintetico": false,
-          "confirmado_pelo_indice": false,
+          "confirmado_pelo_indice": true,
           "paragrafos": [
             {
               "indice": 1,
@@ -9904,7 +10210,7 @@
             "space-above"
           ],
           "sintetico": false,
-          "confirmado_pelo_indice": false,
+          "confirmado_pelo_indice": true,
           "paragrafos": [
             {
               "indice": 1,
@@ -14011,7 +14317,7 @@
             "space-above"
           ],
           "sintetico": false,
-          "confirmado_pelo_indice": false,
+          "confirmado_pelo_indice": true,
           "paragrafos": [
             {
               "indice": 1,
@@ -20128,7 +20434,7 @@
             "space-above"
           ],
           "sintetico": false,
-          "confirmado_pelo_indice": false,
+          "confirmado_pelo_indice": true,
           "paragrafos": [
             {
               "indice": 1,
@@ -25247,7 +25553,7 @@
             "space-above"
           ],
           "sintetico": false,
-          "confirmado_pelo_indice": false,
+          "confirmado_pelo_indice": true,
           "paragrafos": [
             {
               "indice": 1,
@@ -31599,7 +31905,7 @@
             "space-above"
           ],
           "sintetico": false,
-          "confirmado_pelo_indice": false,
+          "confirmado_pelo_indice": true,
           "paragrafos": [
             {
               "indice": 1,
@@ -36288,7 +36594,7 @@
             "space-above"
           ],
           "sintetico": false,
-          "confirmado_pelo_indice": false,
+          "confirmado_pelo_indice": true,
           "paragrafos": [
             {
               "indice": 1,
@@ -40507,7 +40813,7 @@
             "space-above"
           ],
           "sintetico": false,
-          "confirmado_pelo_indice": false,
+          "confirmado_pelo_indice": true,
           "paragrafos": [
             {
               "indice": 1,
@@ -45596,7 +45902,7 @@
             "space-above"
           ],
           "sintetico": false,
-          "confirmado_pelo_indice": false,
+          "confirmado_pelo_indice": true,
           "paragrafos": [
             {
               "indice": 1,
@@ -50133,7 +50439,7 @@
             "space-above"
           ],
           "sintetico": false,
-          "confirmado_pelo_indice": false,
+          "confirmado_pelo_indice": true,
           "paragrafos": [
             {
               "indice": 1,
@@ -53767,7 +54073,7 @@
             "space-above"
           ],
           "sintetico": false,
-          "confirmado_pelo_indice": false,
+          "confirmado_pelo_indice": true,
           "paragrafos": [],
           "ilustracoes": [],
           "secoes": []
@@ -53783,7 +54089,7 @@
           "tag_origem": "h3",
           "classes": [],
           "sintetico": false,
-          "confirmado_pelo_indice": false,
+          "confirmado_pelo_indice": true,
           "paragrafos": [
             {
               "indice": 1,
@@ -64389,18 +64695,19 @@
   ],
   "diagnostico": {
     "estrategia": "headings",
-    "confianca": 0.83,
+    "confianca": 0.85,
     "niveis_html": [
       "h2",
-      "h3",
-      "h4"
+      "h3"
     ],
-    "entradas_indice": 0,
-    "entradas_indice_localizadas": 0,
+    "entradas_indice": 36,
+    "entradas_indice_localizadas": 14,
     "nos_sinteticos": 1,
     "avisos": [
+      "headings (41) coerentes: índice usado só para confirmar títulos (36 entradas)",
       "h1 único tratado como título do livro, não como divisão",
-      "5 parágrafos antes da primeira divisão viraram uma divisão 'Preâmbulo'",
+      "14 divisões confirmadas pelo índice do livro",
+      "11 parágrafos antes da primeira divisão viraram a folha de rosto (pré-textual)",
       "3 divisões pré-textuais e 0 pós-textuais separadas do corpo"
     ]
   },
@@ -64410,10 +64717,10 @@
     "n_subcapitulos": 37,
     "n_secoes": 0,
     "n_pos_textual": 0,
-    "n_paragrafos": 5547,
+    "n_paragrafos": 5553,
     "n_ilustracoes": 0,
     "n_notas_rodape": 131,
-    "n_palavras": 255359,
-    "n_caracteres": 1372493
+    "n_palavras": 255451,
+    "n_caracteres": 1373056
   }
 }
