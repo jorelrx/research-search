@@ -39,6 +39,8 @@ def extrair_html_do_zip(conteudo: bytes) -> str:
 SELETORES_BOILERPLATE = ["#pg-header", "#pg-footer", ".pg-boilerplate",
                          "#pg-start-separator", "#pg-end-separator",
                          "#pg-machine-header", "script", "style"]
+BLOCOS_CONTEUDO = {"p", "blockquote", "pre", "table", "ul", "ol", "dl", "figure"}
+HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"]
 
 RE_MARCADOR_PG = re.compile(r"\*{3}\s*(START|END) OF (?:THE|THIS)\s+PROJECT GUTENBERG", re.I)
 RE_CAMPO_HEADER = re.compile(r"^\s*(?P<chave>[A-Za-z ]+?)\s*:\s*(?P<valor>.+)$", re.S)
