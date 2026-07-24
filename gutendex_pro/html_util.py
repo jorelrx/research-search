@@ -167,3 +167,7 @@ def _paragrafo_de(el: Tag, destino_ilustracoes: Optional[List[Ilustracao]]) -> O
     return Paragrafo(indice=0, caminho="", texto=texto, tipo=_tipo_paragrafo(el),
                      tag=el.name, classes=_classes(el), ancora=el.get("id", ""),
                      n_palavras=len(texto.split()), n_caracteres=len(texto))
+
+
+def _headings_reais(corpo: Tag) -> List[Tag]:
+    return [h for h in corpo.find_all(HEADINGS) if not h.get("data-sintetico")]

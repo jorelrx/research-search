@@ -9,7 +9,7 @@ from bs4.element import Tag
 
 from .modelos import EntradaIndice
 from .texto import sem_acento, RE_SO_ROMANO_OU_NUM, _limpar
-from .html_util import _classes, HEADINGS, RE_TOC_TITULO
+from .html_util import _classes, HEADINGS, RE_TOC_TITULO, _headings_reais
 
 
 def _e_pagina(texto: str) -> bool:
