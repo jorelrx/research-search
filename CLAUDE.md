@@ -36,13 +36,18 @@ above it):
 - `estrategias.py` — the segmentation cascade (`_estrategia_indice`,
   `_construir_por_headings`, `_reconciliar_com_indice`, `_estrategia_containers`,
   `_estrategia_pseudo`, `_estrategia_separadores`, …).
-- `normalizar.py` — `normalizar` + the `_para_*`/`_preencher`/`_no_sintetico` builders.
-- `parser.py` — `parsear_html` (orchestrates the pipeline) + `coletar_notas`,
-  `calcular_estatisticas`, `calcular_confianca`.
+- `normalizar.py` — `normalizar` (V4) + the `_para_*`/`_preencher`/`_no_sintetico` builders.
+- `modelos_v5.py` — V5 contract: `Divisao` (recursive) + `LivroV5`.
+- `normalizar_v5.py` — `normalizar_v5`: collapses the `_No` tree into the single
+  recursive `Divisao` list, with `papel`/`origem`/`confianca` **per node**.
+- `parser.py` — `_parsear_estrutura` (shared pipeline → `_No` tree) feeding **two
+  separately-callable entrypoints**: `parsear_html` (V4) and `parsear_html_v5` (V5);
+  plus `coletar_notas`(`_v5`), `calcular_estatisticas`(`_v5`), `calcular_confianca`.
 - `cliente.py` — `GutendexClient` (API paging + `.cache_gutendex/` cache + ZIP→HTM
-  fallback).
-- `cli.py` / `__main__.py` — `main` + `python -m gutendex_pro` entrypoint.
-- `__init__.py` — public API: `GutendexClient`, `Livro`, `parsear_html`.
+  fallback); `obter`/`montar_livro` (V4) and `obter_v5`/`montar_livro_v5` (V5).
+- `cli.py` / `__main__.py` — `main` + `python -m gutendex_pro` entrypoint (`--v5` flag).
+- `__init__.py` — public API: `GutendexClient`, `Livro`, `LivroV5`, `Divisao`,
+  `parsear_html`, `parsear_html_v5`.
 
 **Cross-module helpers are imported explicitly by name** (no `import *`), even the
 `_privados` (the `_` prefix marks "internal to the package"). `_headings_reais` and the
@@ -61,6 +66,7 @@ python -m gutendex_pro 1497 --arvore                 # positional id also works
 python -m gutendex_pro "dom casmurro" --idioma pt --json saida.json
 python -m gutendex_pro --id 11 --trechos 2           # 2 sample paragraphs per node in the tree
 python -m gutendex_pro "alice" --sem-cache           # bypass disk cache
+python -m gutendex_pro --id 55201 --v5 --arvore      # V5 recursive `divisoes[]` contract
 ```
 
 - The positional `referencia` is treated as a Gutenberg **id** if it is all digits,
@@ -71,14 +77,31 @@ python -m gutendex_pro "alice" --sem-cache           # bypass disk cache
 **Snapshot regression harness** (offline; no API/network — parses the cached HTMLs):
 
 ```bash
-python tools/snapshot.py            # compare against tests/snapshots/ (exit !=0 on diff)
+python tools/snapshot.py            # compare against tests/snapshots/{v4,v5}/ (exit !=0 on diff)
 python tools/snapshot.py --update   # (re)write baselines after an intended change
 ```
 
 The 8 cached books cover the 5 observed HTML families (see `docs/modelo_estruturado_v5.md`).
-Run it before/after any heuristic change; only `--update` when the diff is expected.
+It freezes **both** contracts (`tests/snapshots/v4/` and `.../v5/`), so a V4 diff is an
+unintended regression while a V5 diff is expected when V5 heuristics change. Run it
+before/after any heuristic change; only `--update` when the diff is expected.
 
-## Output contract (the whole point of the script)
+## Two output contracts (V4 and V5), called separately
+
+The pipeline runs once (`_parsear_estrutura` → recursive `_No` tree); **two builders
+consume it, invoked independently**:
+
+- **V4** (`parsear_html` / `obter` / no flag) — the fixed 4-level tree below. Unchanged;
+  byte-for-byte stable (guarded by `tests/snapshots/v4/`).
+- **V5** (`parsear_html_v5` / `obter_v5` / `--v5`) — a single recursive `divisoes[]`
+  list (`Divisao`, free depth). pre/corpo/pós are **derived from each node's `papel`**,
+  not separate lists. Each node adds `tipo` (capitulo|parte|livro|poema|carta… inferred
+  from the label via `tipo_de_divisao`), `origem` (provenance), and a **per-node
+  `confianca`**. `_validar_sequencia` drops confidence + warns on gaps in sibling
+  `numero_detectado` (a missing division). Both contracts share the same rich
+  `Paragrafo`/`Marca`/`NotaRodape` payloads described below.
+
+### V4 output contract
 
 Every book — regardless of how its HTML was structured — normalizes to the **same**
 shape (`Livro` dataclass, serialized via `asdict`):

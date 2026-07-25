@@ -2,7 +2,7 @@
 
 # 📚 gutendex_pro
 
-### Qualquer livro do Project Gutenberg → uma estrutura JSON padronizada, sem perder conteúdo
+### Baixa qualquer livro grátis do Project Gutenberg e o entrega **organizado e pronto para o computador usar**
 
 <br>
 
@@ -12,27 +12,44 @@
 ![Idioma](https://img.shields.io/badge/código-português-009c3b?style=flat-square)
 ![Testes](https://img.shields.io/badge/regressão-snapshot%20offline-blueviolet?style=flat-square)
 
-<br>
-
-Busca livros de domínio público na **[API Gutendex](https://gutendex.com/books)** +
-**[Project Gutenberg](https://www.gutenberg.org)** e converte o HTML deles numa
-hierarquia **padronizada e serializável em JSON** — a mesma, não importa como o livro
-foi originalmente marcado.
-
 </div>
 
 ---
 
-> [!NOTE]
-> Cada livro do Gutenberg tem um HTML diferente: uns usam `<div class="chapter">` + `<h2>`,
-> outros aninham `<h2>`→`<h5>`, outros invertem os níveis, outros põem poesia em
-> `<div class="stanza"><span>`, notas de rodapé com âncoras cruzadas, números de página
-> impressa na margem, sumário em tabela no fim do arquivo… O objetivo do pacote é
-> **engolir toda essa variedade e devolver sempre a mesma estrutura, sem perder conteúdo.**
+## 🤔 O que é isso, em palavras simples?
+
+O **[Project Gutenberg](https://www.gutenberg.org)** é uma biblioteca gratuita com mais
+de 70 mil livros de domínio público (Machado de Assis, Platão, Alice no País das
+Maravilhas…). Você pode ler cada um no navegador.
+
+O problema: **cada livro foi montado por um voluntário diferente**, então, por baixo, a
+página de cada livro é organizada de um jeito. É como se a mesma história fosse digitada
+por mil pessoas — cada uma usando seu próprio layout, títulos e espaçamento. Para um
+**ser humano** ler, tudo bem. Para um **programa** processar (buscar, analisar, alimentar
+uma IA), é um caos: nada segue o mesmo padrão.
+
+**Este projeto resolve isso.** Você diz qual livro quer, e ele:
+
+1. 📥 **baixa** o livro do Project Gutenberg;
+2. 🧩 **entende** a bagunça do HTML (capítulos, poemas, notas de rodapé, tabelas…);
+3. 📦 **devolve tudo organizado** sempre no mesmo formato — um arquivo **JSON** (um texto
+   estruturado que qualquer programa lê fácil), com capítulos, seções, parágrafos e notas
+   arrumados, **sem perder nada** do conteúdo original.
+
+> 💡 **Analogia:** é um bibliotecário que pega livros escritos em mil formatos diferentes
+> e recataloga todos no mesmo sistema de fichas — para você (ou seu programa) sempre
+> encontrar "capítulo 3, parágrafo 5" no mesmo lugar.
+
+## 👥 Para quem serve
+
+- 🧑‍💻 **Desenvolvedores** que querem os livros num formato limpo e previsível.
+- 🤖 Quem constrói **IA / chatbots / buscas** e precisa alimentar textos organizados.
+- 📊 **Pesquisadores e estudantes** de literatura fazendo análise de texto em escala.
+- 📚 Qualquer pessoa que queira **extrair capítulos, notas ou trechos** de um livro clássico.
 
 > [!IMPORTANT]
-> Código, comentários, identificadores e ajuda da CLI são todos em **português** — é uma
-> decisão do projeto, mantida ao editar.
+> Código, comentários e a ajuda da ferramenta são todos em **português** — decisão do
+> projeto.
 
 <br>
 
@@ -51,8 +68,12 @@ foi originalmente marcado.
 
 ## 🧭 Sumário
 
+**Começando (para todos):**
 - [⚙️ Instalação](#️-instalação)
+- [▶️ Primeiros passos](#️-primeiros-passos)
 - [🚀 Uso rápido](#-uso-rápido)
+
+**Aprofundando (mais técnico):**
 - [🎭 Os dois contratos: V4 e V5](#-os-dois-contratos-v4-e-v5)
 - [📦 Contrato de saída](#-contrato-de-saída)
 - [🔬 Como funciona (pipeline)](#-como-funciona-pipeline)
@@ -64,42 +85,95 @@ foi originalmente marcado.
 
 ## ⚙️ Instalação
 
-Requer **Python 3.10+** e três dependências (o pacote é propositalmente leve):
+> [!NOTE]
+> **Nunca usou Python?** Instale-o primeiro em **[python.org/downloads](https://www.python.org/downloads/)**
+> (no Windows, marque *"Add Python to PATH"* durante a instalação). Depois abra o
+> Terminal / Prompt de Comando e siga os passos abaixo.
+
+Baixe o projeto e instale as três dependências (o pacote é propositalmente leve):
 
 ```bash
+# 1. baixe o projeto (ou clone com git)
+cd gutendex_pro
+
+# 2. instale o que ele precisa
 pip install -r requirements.txt
-# ou:
+# ou, sem o arquivo:
 pip install requests beautifulsoup4 lxml
 ```
 
-Não há passo de build. O pacote roda direto do diretório do repositório.
+Pronto — não há mais nada para compilar ou configurar. Requer **Python 3.10 ou mais novo**.
+
+---
+
+## ▶️ Primeiros passos
+
+Rode este comando (baixa *Alice no País das Maravilhas* e mostra sua estrutura):
+
+```bash
+python -m gutendex_pro --id 11 --arvore
+```
+
+Você verá no terminal a "planta" do livro — capítulos, quantos parágrafos cada um tem, e
+um resumo no fim. Quer o livro inteiro num arquivo para usar em outro programa?
+
+```bash
+python -m gutendex_pro --id 11 --json alice.json
+```
+
+Isso cria `alice.json` com **todo o livro organizado**. É só isso. 🎉
+
+> 💡 **Como descobrir o `id` de um livro?** Procure o livro em
+> **[gutenberg.org](https://www.gutenberg.org)** — o número na URL da página é o id
+> (ex.: `.../ebooks/11` → id **11**). Ou busque por nome (veja abaixo).
 
 ---
 
 ## 🚀 Uso rápido
 
-### 🖥️ Linha de comando
+### 🍳 Receitas prontas (copie e cole)
+
+Cada receita mostra **o comando**, **para que serve** e **o que você recebe**.
+
+<table>
+<tr>
+<th>Quero…</th><th>Comando</th><th>O que recebo</th>
+</tr>
+<tr>
+<td>👀 <b>Ver a estrutura</b> de um livro</td>
+<td><code>python -m gutendex_pro --id 11 --arvore</code></td>
+<td>A "planta" do livro impressa no terminal (capítulos, seções, contagens).</td>
+</tr>
+<tr>
+<td>💾 <b>Salvar o livro</b> organizado</td>
+<td><code>python -m gutendex_pro --id 11 --json alice.json</code></td>
+<td>Um arquivo <code>alice.json</code> com o livro inteiro estruturado.</td>
+</tr>
+<tr>
+<td>🔎 <b>Buscar por nome</b> (não sei o id)</td>
+<td><code>python -m gutendex_pro "dom casmurro" --idioma pt --json saida.json</code></td>
+<td>Encontra o livro pelo nome e salva o resultado.</td>
+</tr>
+<tr>
+<td>📖 <b>Espiar o texto</b> de cada parte</td>
+<td><code>python -m gutendex_pro --id 11 --trechos 2</code></td>
+<td>A árvore com 2 parágrafos de amostra sob cada divisão.</td>
+</tr>
+<tr>
+<td>🌳 <b>Estrutura detalhada</b> (livros complexos)</td>
+<td><code>python -m gutendex_pro --id 55201 --v5 --arvore</code></td>
+<td>A árvore no formato <b>V5</b>, que preserva hierarquias profundas.</td>
+</tr>
+</table>
+
+> [!TIP]
+> Trocou `--id 11` por outro número, e pronto — funciona com qualquer livro do Gutenberg.
+> O primeiro download fica guardado em `.cache_gutendex/`, então rodar de novo é instantâneo.
+
+### 🖥️ Referência completa da linha de comando
 
 Forma geral: `python -m gutendex_pro <referencia> [opções]`, onde `<referencia>` é um
 **id** do Gutenberg (só dígitos) ou um **termo de busca**.
-
-```bash
-# imprime a árvore do livro (id do Gutenberg)
-python -m gutendex_pro --id 1497 --arvore
-python -m gutendex_pro 1497 --arvore            # id posicional também funciona
-
-# busca por termo (não-dígito vira busca) e salva JSON
-python -m gutendex_pro "dom casmurro" --idioma pt --json saida.json
-
-# N parágrafos de amostra por nó na árvore
-python -m gutendex_pro --id 11 --trechos 2
-
-# ignora o cache em disco
-python -m gutendex_pro "alice" --sem-cache
-
-# usa o contrato V5 (árvore recursiva) em vez do V4
-python -m gutendex_pro --id 55201 --v5 --arvore
-```
 
 #### 🎛️ Flags
 
@@ -112,7 +186,7 @@ python -m gutendex_pro --id 55201 --v5 --arvore
 | `--trechos N` | Mostra `N` parágrafos de amostra por nó na árvore. | Adiciona linhas `· <texto…>` sob cada divisão. |
 | `--json ARQ` | Grava o resultado completo em `ARQ`. | Escreve o JSON e imprime `JSON salvo em: ARQ`. |
 | `--v5` | Troca o contrato V4 pelo **V5** (`divisoes[]` recursivo). | Muda a forma da árvore impressa **e** do JSON gravado. |
-| `--sem-cache` | Ignora `.cache_gutendex/` e rebaixa da rede. | Não altera a forma da saída, só a origem do HTML. |
+| `--sem-cache` | Ignora `.cache_gutendex/` e baixa de novo da rede. | Não altera a forma da saída, só a origem do HTML. |
 
 > [!TIP]
 > A `referencia` posicional é tratada como **id** se for toda dígitos, senão como
