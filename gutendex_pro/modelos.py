@@ -6,7 +6,6 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-
 @dataclass
 class Autor:
     nome: str
@@ -14,32 +13,45 @@ class Autor:
     ano_nascimento: Optional[int] = None
     ano_morte: Optional[int] = None
 
-
 @dataclass
 class Ilustracao:
     src: str
     alt: str = ""
 
+@dataclass
+class Marca:
+    """Evento pontual ancorado ao texto de um parágrafo (chamada de nota, número de
+    página impressa, sidenote/nota de margem). Um mecanismo só para tudo que fica
+    'preso' a uma posição do texto sem ser o texto corrido."""
+    offset_palavra: int               # nº de palavras do texto antes da marca
+    tipo: str                         # nota|pagina|sidenote
+    valor: str                        # id da nota, número da página, ou texto do sidenote
 
 @dataclass
 class NotaRodape:
-    caminho: str          # caminho do parágrafo de origem
-    ancora: str
     texto: str
-
+    id: str = ""                      # âncora da nota (ex.: "Footnote_A_2")
+    rotulo: str = ""                  # "[A]", "1", ...
+    referencias: List[str] = field(default_factory=list)  # caminhos que a citam
+    caminho: str = ""                 # caminho do parágrafo onde a nota estava (origem)
+    ancora: str = ""
 
 @dataclass
 class Paragrafo:
     indice: int
     caminho: str
-    texto: str
-    tipo: str = "texto"               # texto|citacao|verso|nota|lista|tabela
+    texto: str                        # texto plano (sempre presente, pronto p/ busca)
+    tipo: str = "texto"               # texto|citacao|verso|nota|lista|tabela|pre
     tag: str = "p"
     classes: List[str] = field(default_factory=list)
     ancora: str = ""
     n_palavras: int = 0
     n_caracteres: int = 0
-
+    # payload estruturado, preenchido conforme o tipo (senão fica vazio):
+    linhas: List[str] = field(default_factory=list)        # verso/pre: uma linha por elemento
+    itens: List[str] = field(default_factory=list)         # lista: um item por li/dt+dd
+    celulas: List[List[str]] = field(default_factory=list)  # tabela: linha × célula
+    marcas: List["Marca"] = field(default_factory=list)     # notas/páginas/sidenotes no texto
 
 @dataclass
 class _Base:
@@ -57,7 +69,6 @@ class _Base:
     paragrafos: List[Paragrafo] = field(default_factory=list)
     ilustracoes: List[Ilustracao] = field(default_factory=list)
 
-
 @dataclass
 class Secao(_Base):
     subsecoes: List["Secao"] = field(default_factory=list)
@@ -67,16 +78,13 @@ class Secao(_Base):
         for s in self.subsecoes:
             yield from s.iter_nos()
 
-
 @dataclass
 class Subcapitulo(_Base):
     secoes: List[Secao] = field(default_factory=list)
 
-
 @dataclass
 class Capitulo(_Base):
     subcapitulos: List[Subcapitulo] = field(default_factory=list)
-
 
 @dataclass
 class EntradaIndice:
@@ -84,7 +92,6 @@ class EntradaIndice:
     ancora: str = ""
     nivel: int = 1
     encontrada_no_texto: bool = False
-
 
 @dataclass
 class Diagnostico:
@@ -94,8 +101,10 @@ class Diagnostico:
     entradas_indice: int = 0
     entradas_indice_localizadas: int = 0
     nos_sinteticos: int = 0
+    palavras_miolo: int = 0           # palavras visíveis no corpo (sem boilerplate/TOC)
+    palavras_capturadas: int = 0      # palavras que chegaram à árvore de saída
+    cobertura_texto: float = 0.0      # capturadas / miolo — abaixo de ~0.9 sinaliza perda
     avisos: List[str] = field(default_factory=list)
-
 
 @dataclass
 class Estatisticas:
@@ -109,7 +118,6 @@ class Estatisticas:
     n_notas_rodape: int = 0
     n_palavras: int = 0
     n_caracteres: int = 0
-
 
 @dataclass
 class Livro:
@@ -215,7 +223,6 @@ class Livro:
         bloco("pós-textual", self.pos_textual)
         return "\n".join(linhas)
 
-
 @dataclass
 class _No:
     rank: int
@@ -230,6 +237,5 @@ class _No:
     blocos: List[Paragrafo] = field(default_factory=list)
     ilustracoes: List[Ilustracao] = field(default_factory=list)
     filhos: List["_No"] = field(default_factory=list)
-
 
 NOMES_NIVEL = ["Capítulo", "Subcapítulo", "Seção", "Subseção"]

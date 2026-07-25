@@ -21,13 +21,16 @@ match that when editing. The package is dependency-light (only `requests` +
 Modules by responsibility, built bottom-up by dependency (each imports only from those
 above it):
 
-- `modelos.py` — all dataclasses (the JSON contract) + `_No` + `NOMES_NIVEL`.
+- `modelos.py` — all dataclasses (the JSON contract) + `_No` + `NOMES_NIVEL`. Includes
+  `Marca` (in-text event) and the rich `Paragrafo` payload (`linhas`/`itens`/`celulas`/
+  `marcas`).
 - `texto.py` — label/text parsing (`romano_para_int`, `sem_acento`, `analisar_titulo`,
   `classificar_papel`, the `RE_*`/`ORDINAIS` families). Leaf: stdlib only.
 - `html_util.py` — HTML utilities: `extrair_html_do_zip`, tag-text helpers
-  (`_texto`/`_classes`/`_epub_type`/`_tipo_paragrafo`/`_ancora_de`/`_paragrafo_de`),
-  `_headings_reais`, boilerplate removal, and the shared tag-set constants
-  `HEADINGS`/`BLOCOS_CONTEUDO`/`TAGS_INLINE`/`SELETORES_BOILERPLATE`.
+  (`_texto`/`_texto_com_marcas`/`_classes`/`_epub_type`/`_tipo_paragrafo`/`_ancora_de`/
+  `_paragrafo_de`), verse/pre/list/table extraction (`_eh_container_verso`/`_linhas_de`/
+  `_itens_de`/`_celulas_de`), `_headings_reais`, boilerplate removal, and the shared
+  tag-set constants `HEADINGS`/`BLOCOS_CONTEUDO`/`TAGS_INLINE`/`SELETORES_BOILERPLATE`.
 - `metadados.py` — `extrair_metadados_header`.
 - `indice.py` — `extrair_indice` + `_indice_inverte_headings` and TOC-row helpers.
 - `estrategias.py` — the segmentation cascade (`_estrategia_indice`,
@@ -65,6 +68,16 @@ python -m gutendex_pro "alice" --sem-cache           # bypass disk cache
 - Downloads are cached in `.cache_gutendex/` (`{id}-h.html`); `--sem-cache` bypasses it.
 - Importable too: `from gutendex_pro import GutendexClient; livro = GutendexClient().obter("dom casmurro")`.
 
+**Snapshot regression harness** (offline; no API/network — parses the cached HTMLs):
+
+```bash
+python tools/snapshot.py            # compare against tests/snapshots/ (exit !=0 on diff)
+python tools/snapshot.py --update   # (re)write baselines after an intended change
+```
+
+The 8 cached books cover the 5 observed HTML families (see `docs/modelo_estruturado_v5.md`).
+Run it before/after any heuristic change; only `--update` when the diff is expected.
+
 ## Output contract (the whole point of the script)
 
 Every book — regardless of how its HTML was structured — normalizes to the **same**
@@ -80,6 +93,27 @@ Nesting is fixed and named: **Capítulo → Subcapítulo → Seção (→ recurs
 Parágrafo** (`NOMES_NIVEL`). Every node carries a dotted `caminho` (`2.1`, paragraph
 `2.1.p3`; pre/pos get `pre.`/`pos.` prefixes). Pre/pos-textual nodes are `Capitulo`
 objects too — the split is by semantic `papel`, not by type.
+
+**Rich `Paragrafo` payload (zero-loss).** Beyond `texto` (plain, always present,
+search-ready), a paragraph carries structure by `tipo`:
+- `verso`/`pre` → `linhas[]` (poetry lines preserved; span-based poems in
+  `div.poem>div.stanza>span` and `<br>`-separated `p.poem` no longer flatten; `<pre>`
+  keeps indentation — see `_eh_container_verso`/`_linhas_de` in `html_util.py`).
+- `lista` → `itens[]`; `tabela` → `celulas[][]`.
+- `marcas[]` (`Marca`: `offset_palavra`, `tipo` = `nota|pagina|sidenote`, `valor`) —
+  events that used to be silently dropped from `_texto`: footnote calls, printed page
+  numbers (Stephanus/folio → canonical citation), and sidenotes/margin notes (their
+  text is preserved). Emitted by `_texto_com_marcas`.
+
+**`NotaRodape`** now carries `id`, `rotulo`, `texto`, and `referencias[]` — the
+`caminho`s of the paragraphs whose `marcas` (`tipo=nota`) point at this note id, so a
+note is **reinsertable** at its call sites (`coletar_notas` links call↔body via the
+`FNanchor_X`↔`Footnote_X` pair).
+
+**`diagnostico.cobertura_texto`** = `palavras_capturadas / palavras_miolo` (visible
+words of the body after boilerplate + TOC removal). Below ~0.9 the parser appends a
+warning — it is the guard that catches whole-block content loss (it flagged Voltairine
+dropping every span-based poem: 88% → 99% after the fix).
 
 **The dataclass field names ARE the JSON schema** consumers depend on. Preserve them
 when editing (`_Base` fields: `numero`, `caminho`, `titulo`, `rotulo`,

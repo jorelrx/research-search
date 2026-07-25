@@ -4,12 +4,12 @@ from __future__ import annotations
 import io
 import re
 import zipfile
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from bs4 import NavigableString
 from bs4.element import Tag
 
-from .modelos import Ilustracao, Paragrafo
+from .modelos import Ilustracao, Marca, Paragrafo
 from .texto import _normalizar
 
 
@@ -48,6 +48,10 @@ RE_TOC_TITULO = re.compile(r"^(contents?|table of contents|indice|sumario|conteu
                            r"table des mati.res)\b", re.I)
 RE_CLASSE_TITULO = re.compile(r"chap|head|titl|subtit|sect|divis|part\b|book", re.I)
 RE_CLASSE_NOTA = re.compile(r"footnote|fnote|endnote|sidenote|marginnote|nota", re.I)
+# Containers de verso: poesia costuma usar <div class="poem"><div class="stanza">
+# com as linhas em <span> — que não são BLOCOS_CONTEUDO, então sem tratamento
+# dedicado o texto do poema se perde por inteiro.
+RE_CLASSE_VERSO = re.compile(r"poem|verse|stanza|strophe|vers[oa]|poes|canto", re.I)
 
 
 TAGS_INLINE = {
@@ -66,8 +70,14 @@ RE_CLASSE_PAGINA = re.compile(r"page ?n(?:um|o)|pagenumber|pageno|folio", re.I)
 RE_REF_NOTA = re.compile(r"footnote|fnanchor|fnref|noteref|_ftn|#fn\d|#note", re.I)
 
 
-def _texto(el: Tag) -> str:
+def _texto_com_marcas(el: Tag) -> Tuple[str, List[Marca]]:
+    """Texto plano do elemento + as marcas (nota/página/sidenote) que antes eram
+    silenciosamente descartadas. Cada marca guarda quantas palavras vêm antes dela."""
     partes: List[str] = []
+    marcas: List[Marca] = []
+
+    def _offset() -> int:
+        return len("".join(partes).split())
 
     def _percorrer(no: Tag) -> None:
         for filho in no.children:
@@ -75,11 +85,21 @@ def _texto(el: Tag) -> str:
                 partes.append(str(filho))
             elif isinstance(filho, Tag):
                 classes = " ".join(_classes(filho))
-                if RE_CLASSE_NOTA.search(classes) or RE_CLASSE_PAGINA.search(classes):
-                    continue  # nota/sidenote/número de página não entra no texto
+                if RE_CLASSE_PAGINA.search(classes):
+                    num = filho.get_text(" ", strip=True)
+                    if num:
+                        marcas.append(Marca(_offset(), "pagina", num))
+                    continue
+                if RE_CLASSE_NOTA.search(classes):
+                    conteudo = filho.get_text(" ", strip=True)
+                    if conteudo:                 # sidenote/nota de margem carrega texto
+                        marcas.append(Marca(_offset(), "sidenote", _normalizar(conteudo)))
+                    continue
                 if filho.name == "a" and (
                         RE_REF_NOTA.search(filho.get("href") or "")
                         or RE_REF_NOTA.search(filho.get("id") or "")):
+                    alvo = (filho.get("href") or "").lstrip("#") or filho.get("id") or ""
+                    marcas.append(Marca(_offset(), "nota", alvo))
                     continue  # chamada de nota (sobrescrito) não entra no texto
                 if filho.name == "br":
                     partes.append("\n")
@@ -92,7 +112,11 @@ def _texto(el: Tag) -> str:
 
     _percorrer(el)
     linhas = [re.sub(r"\s+", " ", l).strip() for l in "".join(partes).split("\n")]
-    return "\n".join(l for l in linhas if l)
+    return "\n".join(l for l in linhas if l), marcas
+
+
+def _texto(el: Tag) -> str:
+    return _texto_com_marcas(el)[0]
 
 
 def _classes(el: Tag) -> List[str]:
@@ -156,17 +180,88 @@ def _ancora_de(el: Tag) -> str:
     return pai.get("id", "") if pai is not None else ""
 
 
+def _eh_container_verso(el: Tag) -> bool:
+    """div/section marcado como poema/estrofe cujo conteúdo real vive em <span>/<br>."""
+    if el.name not in {"div", "section", "p"}:
+        return False
+    if not RE_CLASSE_VERSO.search(" ".join(_classes(el))):
+        return False
+    pai = el.find_parent(["div", "section"])
+    while pai is not None:                       # estrofe dentro de poema já capturável
+        if RE_CLASSE_VERSO.search(" ".join(_classes(pai))):
+            return False
+        pai = pai.find_parent(["div", "section"])
+    return True
+
+
+def _linhas_de(el: Tag) -> List[str]:
+    """Linhas de um verso/pre. <pre> preserva indentação; verso usa as quebras de _texto."""
+    if el.name == "pre":
+        linhas = [l.rstrip() for l in el.get_text().split("\n")]
+    else:
+        linhas = [l for l in _texto(el).split("\n") if l]
+    while linhas and not linhas[0].strip():       # apara linhas vazias das bordas
+        linhas.pop(0)
+    while linhas and not linhas[-1].strip():
+        linhas.pop()
+    return linhas
+
+
+def _itens_de(el: Tag) -> List[str]:
+    itens: List[str] = []
+    for li in el.find_all(["li", "dt", "dd"], recursive=True):
+        if li.find_parent(["ul", "ol", "dl"]) is not el:
+            continue                             # só o nível de topo da lista
+        t = _normalizar(_texto(li).replace("\n", " "))
+        if t:
+            itens.append(t)
+    return itens
+
+
+def _celulas_de(el: Tag) -> List[List[str]]:
+    linhas: List[List[str]] = []
+    for tr in el.find_all("tr"):
+        celulas = [_normalizar(_texto(c).replace("\n", " "))
+                   for c in tr.find_all(["td", "th"], recursive=False)]
+        if any(celulas):
+            linhas.append(celulas)
+    return linhas
+
+
 def _paragrafo_de(el: Tag, destino_ilustracoes: Optional[List[Ilustracao]]) -> Optional[Paragrafo]:
     if destino_ilustracoes is not None:
         for img in el.find_all("img"):
             destino_ilustracoes.append(Ilustracao(src=img.get("src", ""),
                                                   alt=img.get("alt", "")))
-    texto = _normalizar(_texto(el).replace("\n", " "))
-    if not texto:
+    tipo = "pre" if el.name == "pre" else _tipo_paragrafo(el)
+    if _eh_container_verso(el):
+        tipo = "verso"
+
+    linhas: List[str] = []
+    itens: List[str] = []
+    celulas: List[List[str]] = []
+    marcas: List[Marca] = []
+    if tipo in ("verso", "pre"):
+        linhas = _linhas_de(el)
+        texto = _normalizar(" ".join(linhas))
+    elif tipo == "lista":
+        itens = _itens_de(el)
+        texto = _normalizar(_texto(el).replace("\n", " "))
+    elif tipo == "tabela":
+        celulas = _celulas_de(el)
+        texto = _normalizar(_texto(el).replace("\n", " "))
+    else:
+        bruto, marcas = _texto_com_marcas(el)
+        texto = _normalizar(bruto.replace("\n", " "))
+
+    if not texto and not itens and not celulas:
         return None
-    return Paragrafo(indice=0, caminho="", texto=texto, tipo=_tipo_paragrafo(el),
-                     tag=el.name, classes=_classes(el), ancora=el.get("id", ""),
-                     n_palavras=len(texto.split()), n_caracteres=len(texto))
+    # notas trazem a âncora no <a> interno; demais parágrafos usam o id próprio
+    ancora = el.get("id", "") or (_ancora_de(el) if tipo == "nota" else "")
+    return Paragrafo(indice=0, caminho="", texto=texto, tipo=tipo,
+                     tag=el.name, classes=_classes(el), ancora=ancora,
+                     n_palavras=len(texto.split()), n_caracteres=len(texto),
+                     linhas=linhas, itens=itens, celulas=celulas, marcas=marcas)
 
 
 def _headings_reais(corpo: Tag) -> List[Tag]:

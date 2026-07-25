@@ -1,6 +1,7 @@
 """Orquestra o pipeline de parsing: metadados → boilerplate → índice → estratégias → normalizar → estatísticas."""
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from bs4 import BeautifulSoup
@@ -16,10 +17,22 @@ from .estrategias import (_estrategia_indice, _construir_por_headings, _reconcil
 from .normalizar import normalizar
 
 
+RE_ROTULO_NOTA = re.compile(r"^\s*(\[[^\]]{1,5}\]|\(\d{1,4}\)|\d{1,4}[.\)])")
+
+
 def coletar_notas(livro: Livro) -> List[NotaRodape]:
-    notas = [NotaRodape(caminho=p.caminho, ancora=p.ancora, texto=p.texto)
-             for p in livro.iter_paragrafos() if p.tipo == "nota"]
-    # notas não permanecem como parágrafos do capítulo — remove e renumera
+    # 1. captura o conteúdo das notas antes de removê-las da árvore
+    notas: List[NotaRodape] = []
+    for p in livro.iter_paragrafos():
+        if p.tipo != "nota":
+            continue
+        m = RE_ROTULO_NOTA.match(p.texto)
+        notas.append(NotaRodape(texto=p.texto, id=p.ancora,
+                                rotulo=(m.group(1) if m else ""),
+                                caminho=p.caminho, ancora=p.ancora))
+    por_id = {n.id: n for n in notas if n.id}
+
+    # 2. notas não permanecem como parágrafos do capítulo — remove e renumera
     for no in livro.iter_nos():
         restantes = [p for p in no.paragrafos if p.tipo != "nota"]
         if len(restantes) != len(no.paragrafos):
@@ -27,6 +40,15 @@ def coletar_notas(livro: Livro) -> List[NotaRodape]:
                 p.indice = i
                 p.caminho = f"{no.caminho}.p{i}"
             no.paragrafos = restantes
+
+    # 3. liga cada chamada de nota (marca) ao caminho do parágrafo que a cita
+    for p in livro.iter_paragrafos():
+        for marca in p.marcas:
+            if marca.tipo != "nota":
+                continue
+            nota = por_id.get(marca.valor)
+            if nota is not None and p.caminho not in nota.referencias:
+                nota.referencias.append(p.caminho)
     return notas
 
 
@@ -46,6 +68,19 @@ def calcular_estatisticas(livro: Livro) -> Estatisticas:
     est.n_palavras = sum(p.n_palavras for p in todos)
     est.n_caracteres = sum(p.n_caracteres for p in todos)
     return est
+
+
+def _contar_palavras_capturadas(nos: List[Any]) -> int:
+    """Soma palavras de parágrafos + títulos de toda a árvore (pre+corpo+pos)."""
+    total = 0
+    for no in nos:
+        total += sum(p.n_palavras for p in no.paragrafos)
+        if no.titulo and not no.sintetico:
+            total += len(no.titulo.split())
+        filhos = (getattr(no, "subcapitulos", None) or getattr(no, "secoes", None)
+                  or getattr(no, "subsecoes", None) or [])
+        total += _contar_palavras_capturadas(filhos)
+    return total
 
 
 def calcular_confianca(diag: Diagnostico) -> float:
@@ -76,6 +111,10 @@ def parsear_html(html: str) -> Dict[str, Any]:
     entradas_indice, blocos_indice = extrair_indice(corpo)
     for el in blocos_indice:
         el.decompose()
+
+    # Denominador da cobertura: palavras visíveis do miolo, já sem boilerplate nem
+    # sumário. Medido aqui porque as estratégias adiante mutam a árvore.
+    palavras_miolo = len(corpo.get_text(" ", strip=True).split())
 
     estrategia = ""
     resultado: Optional[Tuple[List[Paragrafo], List[_No]]] = None
@@ -113,12 +152,22 @@ def parsear_html(html: str) -> Dict[str, Any]:
     preambulo, raizes = resultado
     pre, capitulos, pos = normalizar(preambulo, raizes, avisos)
 
+    palavras_capturadas = _contar_palavras_capturadas(pre + capitulos + pos)
+    cobertura = round(palavras_capturadas / palavras_miolo, 3) if palavras_miolo else 1.0
+    if cobertura < 0.9 and palavras_miolo > 200:
+        avisos.append(f"cobertura de texto baixa ({cobertura:.0%}): "
+                      f"{palavras_capturadas}/{palavras_miolo} palavras capturadas — "
+                      f"conteúdo possivelmente descartado (verso/tabela/aparato?)")
+
     niveis = sorted({int(h.name[1]) for h in corpo.find_all(HEADINGS)})
     diag = Diagnostico(
         estrategia=estrategia,
         niveis_html=[f"h{n}" for n in niveis],
         entradas_indice=len(entradas_indice),
         entradas_indice_localizadas=sum(1 for e in entradas_indice if e.encontrada_no_texto),
+        palavras_miolo=palavras_miolo,
+        palavras_capturadas=palavras_capturadas,
+        cobertura_texto=cobertura,
         avisos=avisos)
 
     return {"metadados": metadados, "indice_original": entradas_indice,

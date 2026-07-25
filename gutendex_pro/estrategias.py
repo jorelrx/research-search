@@ -9,8 +9,22 @@ from bs4.element import Tag
 from .modelos import _No, EntradaIndice, Ilustracao, Paragrafo
 from .texto import _normalizar, sem_acento
 from .html_util import (BLOCOS_CONTEUDO, HEADINGS, RE_CLASSE_TITULO, RE_TOC_TITULO,
-                        _ancora_de, _classes, _epub_type, _headings_reais, _paragrafo_de,
-                        _texto)
+                        _ancora_de, _classes, _eh_container_verso, _epub_type,
+                        _headings_reais, _paragrafo_de, _texto)
+
+
+def _eh_bloco_capturavel(el: Tag) -> bool:
+    return el.name in BLOCOS_CONTEUDO or _eh_container_verso(el)
+
+
+def _dentro_de_bloco(el: Tag, corpo: Tag) -> bool:
+    """True se el está aninhado dentro de outro bloco capturável (evita dupla captura)."""
+    for p in el.parents:
+        if p is corpo:
+            return False
+        if isinstance(p, Tag) and _eh_bloco_capturavel(p):
+            return True
+    return False
 
 
 # --- 6a. estratégia INDICE --------------------------------------------------
@@ -123,12 +137,13 @@ def _estrategia_indice(corpo: Tag, entradas: List[EntradaIndice],
                 break
         return atual
 
-    for el in corpo.find_all(list(BLOCOS_CONTEUDO)):
+    for el in corpo.descendants:
+        if not isinstance(el, Tag) or not _eh_bloco_capturavel(el):
+            continue
         if id(el) not in posicao:
             continue
-        # ignora blocos aninhados dentro de outro bloco de conteúdo
-        pai_bloco = el.find_parent(list(BLOCOS_CONTEUDO))
-        if pai_bloco is not None:
+        # ignora blocos aninhados dentro de outro bloco de conteúdo ou verso
+        if _dentro_de_bloco(el, corpo):
             continue
         # o elemento que É o marcador: se for título curto, ignora; se for um
         # parágrafo com <a name> dentro, é conteúdo da divisão que ali começa
@@ -191,7 +206,7 @@ def _construir_por_headings(corpo: Tag) -> Tuple[List[Paragrafo], List[_No]]:
                 continue
             if filho.name in HEADINGS:
                 abrir(filho)
-            elif filho.name in BLOCOS_CONTEUDO:
+            elif filho.name in BLOCOS_CONTEUDO or _eh_container_verso(filho):
                 destino = pilha[-1] if pilha else None
                 par = _paragrafo_de(filho, destino.ilustracoes if destino else None)
                 if par is not None:
