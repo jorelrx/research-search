@@ -31,10 +31,14 @@ class _ClienteCompativel:
                 "type": "json_schema",
                 "json_schema": {"name": "extracao", "strict": True, "schema": esquema},
             },
-            max_tokens=config.TOKENS_SAIDA_MAX,
+            max_completion_tokens=config.TOKENS_SAIDA_MAX,
             timeout=config.LLM_TIMEOUT,
         )
-        return json.loads(resposta.choices[0].message.content)
+        mensagem_resposta = resposta.choices[0].message
+        # modelos "thinking" (locais ou raciocínio) devolvem o JSON em
+        # reasoning_content quando content vem vazio
+        conteudo = mensagem_resposta.content or getattr(mensagem_resposta, "reasoning_content", None)
+        return json.loads(conteudo)
 
 
 def obter_provedor() -> Provedor:
