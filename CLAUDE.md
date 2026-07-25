@@ -204,6 +204,72 @@ counts, `nos_sinteticos`, and a human-readable `avisos[]` trail explaining every
 inference the parser made. The CLI prints stats + all `avisos` after every run — read
 them to understand why a given book parsed the way it did.
 
+## Acervo semântico (research / search)
+
+On top of `gutendex_pro/` the repository also has an **acervo semântico** (semantic
+library) layer, built at the repo root as three independently-executable packages:
+`infra`, `research`, `search`, plus a shared `comum/` module. This layer is **not**
+Portuguese-package-name-exempt in its internals — only the package names themselves
+(`research`, `search`, `infra`) are English (the commands the user asked for);
+everything inside them is Portuguese, same as the rest of the repo.
+
+**End of dependency-light.** `gutendex_pro/` itself stays dependency-light (only
+`requests` + `beautifulsoup4` + `lxml` — see above), but `requirements.txt` at the repo
+root now also pulls in, for the acervo layer:
+
+- `psycopg[binary]` — Postgres driver (`comum/postgres.py`): the relational store of
+  record for books/divisions/fragments/notes.
+- `qdrant-client` — Qdrant driver (`comum/qdrant.py`): vector store for dense+sparse
+  embeddings, one point per fragment.
+- `neo4j` — Neo4j driver (`comum/neo4j.py`): graph store for structural/entity
+  relationships (constraints are created by `infra`; the graph itself stays empty in
+  this plan — populated starting Plano 2).
+- `FlagEmbedding` + `torch` — the `BAAI/bge-m3` embedding model (`comum/bge.py`):
+  encodes dense (1024-dim, cosine) + sparse vectors in the same forward pass, for both
+  documents (`research`) and queries (`search`).
+- `openai` — generic LLM client, reserved for `comum/llm.py` (enrichment, Plano 3);
+  unused by the fundação plan.
+- `python-dotenv` — reads `.env` into `comum/config.py`, the single module authorized
+  to read environment variables.
+
+Fixed versions: `postgres:16`, `qdrant/qdrant:v1.12.4`, `neo4j:5.26` (see
+`docker-compose.yml`).
+
+**Three executable packages, one hard rule: `research` writes, `search` reads.**
+
+- `python -m infra {start|stop|status|reset}` — brings the three databases up/down,
+  applies the Postgres schema and Neo4j constraints, creates the Qdrant collections
+  (`fragmentos`, `divisoes`, `entidades`). `reset` is destructive and requires typing
+  `APAGAR` to confirm.
+- `python -m research {descobrir|ingerir|listar|remover}` — the **only** layer that
+  writes to the acervo. `descobrir` searches Gutendex (title/author **and**
+  topic/shelf); `ingerir` parses via `gutendex_pro` (V5 contract), fragments,
+  writes text to Postgres, then embeds+writes vectors to Qdrant, gated by a minimum
+  text-coverage threshold (`COBERTURA_MINIMA`, default 90%, `--forcar` to bypass).
+- `python -m search "<pergunta>"` — the **only** layer that reads to answer a
+  question. No LLM involved: it fans out across retrieval strategies (dense + sparse
+  in this plan; lexical/graph/structural in Plano 2), fuses with RRF, hydrates from
+  Postgres, and prints/serializes passages. Its **only** write permission is appending
+  unanswered questions to `dados/perguntas_sem_resposta.txt`
+  (`search/lacuna.py`) — never to the acervo itself.
+
+`research` and `search` never import from each other (acyclic dependency rule); both
+import from `comum`, never the reverse.
+
+**`gutendex_pro/` is unchanged and remains the sole source of book structure.** The
+acervo layer never re-implements HTML parsing or segmentation — `research/fonte.py` is
+the only bridge, calling `GutendexClient.obter_v5` and consuming the V5 `LivroV5`/
+`Divisao` contract described above (recursive `divisoes[]`, `papel`/`tipo`/`origem`/
+`confianca` per node, rich `Paragrafo`/`Marca`/`NotaRodape` payloads). Fragmentation,
+storage, and search are all built downstream of that contract, not a replacement for
+it.
+
+Full design spec: `docs/superpowers/specs/2026-07-25-acervo-semantico-design.md`.
+Implementation plan (task briefs + reports for this "acervo semântico — fundação"
+milestone): `.superpowers/sdd/2026-07-25-acervo-fundacao/`. User-facing docs:
+`README.md` (quickstart), `docs/COMO_USAR.md` (walkthrough), `docs/COMANDOS.md`
+(command/flag reference).
+
 ## Conventions
 
 - Portuguese identifiers, docstrings, and CLI help throughout — **do not translate to English**.

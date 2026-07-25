@@ -1,3 +1,28 @@
+## Começando (4 comandos)
+
+Pré-requisitos: Docker Desktop rodando, Python 3.11+.
+
+```bash
+pip install -r requirements.txt
+copy .env.example .env          # Linux/macOS: cp .env.example .env
+
+python -m infra start                        # 1. sobe os bancos
+python -m research descobrir "plato"         # 2. procura livros
+python -m research ingerir 1656              # 3. ingere um deles
+python -m search "what is justice?"          # 4. pergunta
+```
+
+Todos os comandos rodam a partir da raiz do repositório.
+
+Detalhes: [docs/COMO_USAR.md](docs/COMO_USAR.md) · [docs/COMANDOS.md](docs/COMANDOS.md)
+
+Isto é o **acervo semântico** — a camada que descobre, ingere e busca livros
+(pacotes `infra`/`research`/`search`, na raiz do repositório). Ele é construído
+**sobre** o `gutendex_pro/` documentado abaixo, que continua existindo como biblioteca
+independente de parsing. O restante deste README documenta o `gutendex_pro/`.
+
+---
+
 <div align="center">
 
 # 📚 gutendex_pro
