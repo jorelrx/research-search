@@ -8,7 +8,9 @@ import requests
 
 from .html_util import extrair_html_do_zip
 from .modelos import Autor, Livro
-from .parser import calcular_confianca, calcular_estatisticas, coletar_notas, parsear_html
+from .modelos_v5 import LivroV5
+from .parser import (calcular_confianca, calcular_estatisticas, calcular_estatisticas_v5,
+                     coletar_notas, coletar_notas_v5, parsear_html, parsear_html_v5)
 
 API_URL = "https://gutendex.com/books"
 ZIP_URL = "https://www.gutenberg.org/cache/epub/{id}/pg{id}-h.zip"
@@ -39,19 +41,24 @@ class GutendexClient:
 
     def obter(self, referencia: Any, idioma: Optional[str] = None,
               com_conteudo: bool = True) -> Livro:
-        """Aceita id (int/str numérica) ou termo de busca."""
-        if isinstance(referencia, int) or str(referencia).strip().isdigit():
-            return self.montar_livro(
-                self._get_json(f"{self.api_url}/{int(referencia)}"), com_conteudo)
-        encontrados = self.buscar(str(referencia), idioma=idioma, limite=1,
-                                  com_conteudo=com_conteudo)
-        if not encontrados:
-            raise LookupError(f"nada encontrado para {referencia!r}")
-        return encontrados[0]
+        """Aceita id (int/str numérica) ou termo de busca. Devolve o contrato V4."""
+        return self._obter(referencia, self.montar_livro, idioma, com_conteudo)
 
-    def buscar(self, termo: str = "", idioma: Optional[str] = None,
-               topico: Optional[str] = None, limite: int = 5,
-               com_conteudo: bool = True) -> List[Livro]:
+    def obter_v5(self, referencia: Any, idioma: Optional[str] = None,
+                 com_conteudo: bool = True) -> LivroV5:
+        """Igual a `obter`, mas devolve o contrato V5 (`divisoes[]` recursivo)."""
+        return self._obter(referencia, self.montar_livro_v5, idioma, com_conteudo)
+
+    def _obter(self, referencia: Any, montar, idioma: Optional[str], com_conteudo: bool):
+        if isinstance(referencia, int) or str(referencia).strip().isdigit():
+            return montar(self._get_json(f"{self.api_url}/{int(referencia)}"), com_conteudo)
+        dados = self._buscar_brutos(str(referencia), idioma=idioma, limite=1)
+        if not dados:
+            raise LookupError(f"nada encontrado para {referencia!r}")
+        return montar(dados[0], com_conteudo)
+
+    def _buscar_brutos(self, termo: str = "", idioma: Optional[str] = None,
+                       topico: Optional[str] = None, limite: int = 5) -> List[dict]:
         params: Dict[str, Any] = {}
         if termo:
             params["search"] = termo
@@ -66,7 +73,13 @@ class GutendexClient:
             brutos.extend(dados.get("results", []))
             url = dados.get("next")
             params = {}
-        return [self.montar_livro(d, com_conteudo) for d in brutos[:limite]]
+        return brutos[:limite]
+
+    def buscar(self, termo: str = "", idioma: Optional[str] = None,
+               topico: Optional[str] = None, limite: int = 5,
+               com_conteudo: bool = True) -> List[Livro]:
+        brutos = self._buscar_brutos(termo, idioma=idioma, topico=topico, limite=limite)
+        return [self.montar_livro(d, com_conteudo) for d in brutos]
 
     def obter_html(self, livro_id: int, formatos: Optional[Dict[str, str]] = None) -> Tuple[str, str]:
         cache = self.cache_dir / f"{livro_id}-h.html" if self.cache_dir else None
@@ -98,13 +111,13 @@ class GutendexClient:
                      nome_normalizado=" ".join(reversed(partes)) if len(partes) == 2 else nome,
                      ano_nascimento=d.get("birth_year"), ano_morte=d.get("death_year"))
 
-    def montar_livro(self, dados: dict, com_conteudo: bool = True) -> Livro:
+    def _novo(self, cls, dados: dict):
+        """Instancia Livro/LivroV5 com os campos bibliográficos comuns da API."""
         formatos = dict(dados.get("formats") or {})
         titulo_bruto = (dados.get("title") or "").strip()
         titulo, _, subtitulo = titulo_bruto.partition(":")
         livro_id = dados.get("id", 0)
-
-        livro = Livro(
+        return cls(
             id=livro_id, titulo=titulo.strip() or titulo_bruto, subtitulo=subtitulo.strip(),
             autores=[self._pessoa(a) for a in dados.get("authors", [])],
             tradutores=[self._pessoa(t) for t in dados.get("translators", [])],
@@ -113,10 +126,12 @@ class GutendexClient:
             estantes=sorted(dados.get("bookshelves", [])),
             direitos="domínio público" if dados.get("copyright") is False else "verificar",
             downloads=dados.get("download_count", 0), formatos=formatos,
-            url_gutenberg=f"https://www.gutenberg.org/ebooks/{livro_id}")
+            url_gutenberg=f"https://www.gutenberg.org/ebooks/{livro_id}"), formatos
 
+    def montar_livro(self, dados: dict, com_conteudo: bool = True) -> Livro:
+        livro, formatos = self._novo(Livro, dados)
         if com_conteudo:
-            html, url = self.obter_html(livro_id, formatos)
+            html, url = self.obter_html(livro.id, formatos)
             r = parsear_html(html)
             for chave, valor in r["metadados"].items():
                 if valor:
@@ -131,7 +146,24 @@ class GutendexClient:
             livro.diagnostico.nos_sinteticos = sum(1 for n in livro.iter_nos() if n.sintetico)
             livro.diagnostico.confianca = calcular_confianca(livro.diagnostico)
             livro.estatisticas = calcular_estatisticas(livro)
+        if not livro.editora:
+            livro.editora = "Project Gutenberg (edição digital)"
+        return livro
 
+    def montar_livro_v5(self, dados: dict, com_conteudo: bool = True) -> LivroV5:
+        livro, formatos = self._novo(LivroV5, dados)
+        if com_conteudo:
+            html, url = self.obter_html(livro.id, formatos)
+            r = parsear_html_v5(html)
+            for chave, valor in r["metadados"].items():
+                if valor:
+                    setattr(livro, chave, valor)
+            livro.url_html = url
+            livro.indice_original = r["indice_original"]
+            livro.divisoes = r["divisoes"]
+            livro.diagnostico = r["diagnostico"]     # confiança/sintéticos já vêm do parser V5
+            livro.notas_rodape = coletar_notas_v5(livro)
+            livro.estatisticas = calcular_estatisticas_v5(livro)
         if not livro.editora:
             livro.editora = "Project Gutenberg (edição digital)"
         return livro

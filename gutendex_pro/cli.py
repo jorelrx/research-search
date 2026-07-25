@@ -34,6 +34,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--trechos", type=int, default=0, help="N parágrafos por nó na árvore")
     parser.add_argument("--json", dest="saida", help="arquivo .json de saída")
     parser.add_argument("--sem-cache", action="store_true")
+    parser.add_argument("--v5", action="store_true",
+                        help="usa o contrato V5 (divisoes[] recursivo) em vez do V4")
     args = parser.parse_args(argv)
 
     referencia: Any = args.id if args.id else args.referencia
@@ -41,8 +43,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         parser.error("informe o id ou um termo de busca")
 
     cli = GutendexClient(cache_dir=None if args.sem_cache else ".cache_gutendex")
+    obter = cli.obter_v5 if args.v5 else cli.obter
     try:
-        livro = cli.obter(referencia, idioma=args.idioma)
+        livro = obter(referencia, idioma=args.idioma)
     except (requests.RequestException, RuntimeError, LookupError) as erro:
         print(f"[erro] {erro}", file=sys.stderr)
         return 1

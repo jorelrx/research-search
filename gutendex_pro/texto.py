@@ -133,3 +133,24 @@ def classificar_papel(titulo: str, classes: List[str], epub_type: str = "") -> T
 
 
 RE_SO_ROMANO_OU_NUM = re.compile(r"^[IVXLCDMivxlcdm\d]+$")
+
+
+# Rótulo detectado -> tipo canônico da divisão (informativo; a árvore é posicional).
+TIPO_POR_PALAVRA = {
+    "PART": "parte", "PARTE": "parte", "LIVRO": "livro", "BOOK": "livro",
+    "LIBRO": "livro", "TOMO": "tomo", "VOLUME": "volume", "VOL": "volume",
+    "CANTO": "canto", "CAPITULO": "capitulo", "CHAPTER": "capitulo",
+    "CHAPITRE": "capitulo", "CAPITOLO": "capitulo", "CAP": "capitulo",
+    "CARTA": "carta", "LETTER": "carta", "ATO": "ato", "ACT": "ato", "ACTE": "ato",
+    "CENA": "cena", "SCENE": "cena", "ESCENA": "cena", "SECAO": "secao",
+    "SECTION": "secao", "EPISODIO": "episodio",
+}
+
+
+def tipo_de_divisao(rotulo: str) -> str:
+    """Deriva o tipo (capitulo|parte|livro|…) da primeira palavra-chave do rótulo."""
+    for palavra in sem_acento(rotulo).upper().split():
+        tipo = TIPO_POR_PALAVRA.get(palavra.strip(".:-"))
+        if tipo:
+            return tipo
+    return ""

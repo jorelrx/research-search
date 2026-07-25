@@ -186,3 +186,28 @@ elementos não capturados + penalidade forte na confiança. Teria denunciado na 
 
 O v4 permanece gerável a partir do v5 por adaptador (achatar blocos em `Paragrafo`,
 recortar árvore nos 4 níveis) se algum consumidor ainda depender do contrato antigo.
+
+## 6. Status de implementação
+
+Entregue (V4 e V5 coexistem, chamáveis separadamente):
+
+- ✅ **Harness de snapshot** — `tools/snapshot.py`, congela `tests/snapshots/{v4,v5}/`.
+- ✅ **Cobertura de texto** — `diagnostico.cobertura_texto` + aviso < 0,9.
+- ✅ **Blocos ricos** — `Paragrafo.linhas/itens/celulas` (verso/pre/lista/tabela).
+  Voltairine 88% → 99%.
+- ✅ **Marcas** — `Marca(offset_palavra, tipo, valor)` para nota/página/sidenote
+  (República: 768 sidenotes + 2209 marcadores Stephanus preservados).
+- ✅ **Notas ancoradas** — `NotaRodape.referencias[]` (reinseríveis; 163/182 em M.
+  Aurelius, 93/131 na República).
+- ✅ **Árvore recursiva única (V5)** — `Divisao` de profundidade livre, `divisoes[]`,
+  pre/corpo/pós por `papel`; `tipo` do rótulo (República expõe `BOOK I/II…` como
+  `tipo=livro` aninhado); `origem` e **`confianca` por nó**; `_validar_sequencia`
+  penaliza buraco de numeração.
+- ✅ **Exposição** — `parsear_html`/`parsear_html_v5`, `GutendexClient.obter`/`obter_v5`,
+  CLI `--v5`.
+
+Pendente (não bloqueia; precisa de corpus/decisão):
+
+- ⏳ **`spans` inline** (itálico/negrito/versalete) — não é perda de texto, adiado.
+- ⏳ **`papel` multilíngue de/es/it/la** — sem livro não-en/pt no cache para validar.
+- ⏳ **`figura` como bloco no fluxo com legenda** — hoje ilustração fica pendurada no nó.

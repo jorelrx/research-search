@@ -20,7 +20,9 @@ from typing import Any, Dict, List
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 
-from gutendex_pro.parser import parsear_html  # noqa: E402
+from gutendex_pro.parser import (parsear_html, parsear_html_v5,  # noqa: E402
+                                 coletar_notas_v5)
+from gutendex_pro.modelos_v5 import LivroV5  # noqa: E402
 
 CACHE = RAIZ / ".cache_gutendex"
 SNAP_DIR = RAIZ / "tests" / "snapshots"
@@ -44,7 +46,7 @@ def ids_do_cache() -> List[str]:
 
 
 def parse_do_cache(livro_id: str) -> Dict[str, Any]:
-    """Serializa só a parte estrutural do parse (metadados vêm da API, irrelevantes aqui)."""
+    """Serializa só a parte estrutural do parse V4 (metadados vêm da API, irrelevantes)."""
     html = (CACHE / f"{livro_id}-h.html").read_text(encoding="utf-8")
     r = parsear_html(html)
     return {
@@ -56,8 +58,23 @@ def parse_do_cache(livro_id: str) -> Dict[str, Any]:
     }
 
 
-def caminho_snap(livro_id: str) -> Path:
-    return SNAP_DIR / f"{livro_id}.json"
+def parse_do_cache_v5(livro_id: str) -> Dict[str, Any]:
+    """Idem, contrato V5 (divisoes recursivas + notas ancoradas)."""
+    html = (CACHE / f"{livro_id}-h.html").read_text(encoding="utf-8")
+    r = parsear_html_v5(html)
+    lv = LivroV5(id=int(livro_id) if livro_id.isdigit() else 0, titulo="")
+    lv.divisoes = r["divisoes"]
+    lv.notas_rodape = coletar_notas_v5(lv)
+    return {
+        "indice_original": [asdict(e) for e in r["indice_original"]],
+        "divisoes": [asdict(d) for d in lv.divisoes],
+        "notas_rodape": [asdict(n) for n in lv.notas_rodape],
+        "diagnostico": asdict(r["diagnostico"]),
+    }
+
+
+def caminho_snap(livro_id: str, versao: str) -> Path:
+    return SNAP_DIR / versao / f"{livro_id}.json"
 
 
 def serializar(dados: Dict[str, Any]) -> str:
@@ -84,31 +101,34 @@ def main(argv: List[str] | None = None) -> int:
         print("nenhum HTML em .cache_gutendex/", file=sys.stderr)
         return 2
 
+    versoes = {"v4": parse_do_cache, "v5": parse_do_cache_v5}
     divergentes: List[str] = []
-    for livro_id in ids:
-        atual = serializar(parse_do_cache(livro_id))
-        alvo = caminho_snap(livro_id)
-        fam = FAMILIAS.get(livro_id, "?")
-        if args.update:
-            alvo.write_text(atual, encoding="utf-8")
-            print(f"  gravado {livro_id:>6}  [{fam}]")
-            continue
-        if not alvo.exists():
-            print(f"  FALTA   {livro_id:>6}  (rode --update)")
-            divergentes.append(livro_id)
-        elif alvo.read_text(encoding="utf-8") != atual:
-            print(f"  DIFERE  {livro_id:>6}  [{fam}]")
-            divergentes.append(livro_id)
-        else:
-            print(f"  ok      {livro_id:>6}")
+    for versao, gerar in versoes.items():
+        (SNAP_DIR / versao).mkdir(parents=True, exist_ok=True)
+        for livro_id in ids:
+            atual = serializar(gerar(livro_id))
+            alvo = caminho_snap(livro_id, versao)
+            fam = FAMILIAS.get(livro_id, "?")
+            if args.update:
+                alvo.write_text(atual, encoding="utf-8")
+                print(f"  gravado {versao} {livro_id:>6}  [{fam}]")
+                continue
+            if not alvo.exists():
+                print(f"  FALTA   {versao} {livro_id:>6}  (rode --update)")
+                divergentes.append(f"{versao}/{livro_id}")
+            elif alvo.read_text(encoding="utf-8") != atual:
+                print(f"  DIFERE  {versao} {livro_id:>6}  [{fam}]")
+                divergentes.append(f"{versao}/{livro_id}")
+            else:
+                print(f"  ok      {versao} {livro_id:>6}")
 
     if args.update:
-        print(f"\n{len(ids)} baselines gravadas em {SNAP_DIR}")
+        print(f"\n{2 * len(ids)} baselines gravadas em {SNAP_DIR}")
         return 0
     if divergentes:
         print(f"\n{len(divergentes)} divergência(s): {', '.join(divergentes)}")
         return 1
-    print(f"\n{len(ids)} snapshots conferem")
+    print(f"\n{2 * len(ids)} snapshots conferem")
     return 0
 
 
