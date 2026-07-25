@@ -5,6 +5,7 @@ O modelo é carregado uma vez por processo (leva 15-25 s em CPU). Por isso
 """
 from __future__ import annotations
 
+import sys
 import uuid
 
 from . import config
@@ -31,7 +32,8 @@ def modelo():
         from FlagEmbedding import BGEM3FlagModel
 
         config.DIRETORIO_MODELOS.mkdir(parents=True, exist_ok=True)
-        print(f"carregando {config.MODELO_EMBEDDING} em {_dispositivo()}…")
+        print(f"carregando {config.MODELO_EMBEDDING} em {_dispositivo()}…",
+              file=sys.stderr)
         _modelo = BGEM3FlagModel(
             config.MODELO_EMBEDDING,
             use_fp16=_dispositivo() == "cuda",
