@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: acervo-postgres
+    environment:
+      POSTGRES_USER: acervo
+      POSTGRES_PASSWORD: acervo
+      POSTGRES_DB: acervo
+    ports: ["5432:5432"]
+    volumes: ["./dados/postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acervo -d acervo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    container_name: acervo-qdrant
+    ports: ["6333:6333"]
+    volumes: ["./dados/qdrant:/qdrant/storage"]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  neo4j:
+    image: neo4j:5.26
+    container_name: acervo-neo4j
+    environment:
+      NEO4J_AUTH: neo4j/acervo123
+      NEO4J_PLUGINS: '["apoc"]'
+    ports: ["7474:7474", "7687:7687"]
+    volumes: ["./dados/neo4j:/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p acervo123 'RETURN 1' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
