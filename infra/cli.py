@@ -1,0 +1,60 @@
+"""Comandos de infraestrutura: python -m infra <comando>"""
+from __future__ import annotations
+
+import argparse
+import sys
+
+from comum import config, postgres
+from . import ciclo
+
+
+def _status() -> int:
+    problemas = 0
+    for nome, ok, detalhe in ciclo.situacao():
+        marca = "ok  " if ok else "FORA"
+        print(f"  {marca}  {nome:9s}  {detalhe}")
+        problemas += 0 if ok else 1
+
+    if problemas == 0:
+        with postgres.conectar() as conexao:
+            livros = conexao.execute("SELECT count(*) FROM livro").fetchone()[0]
+            fragmentos = conexao.execute("SELECT count(*) FROM fragmento").fetchone()[0]
+        print(f"\n  acervo: {livros} livros · {fragmentos} fragmentos")
+    else:
+        print(f"\n  {problemas} serviço(s) fora. rode:  python -m infra start")
+    return 1 if problemas else 0
+
+
+def _reset() -> int:
+    print("Isto APAGA todos os dados dos três bancos, sem volta.")
+    if input('digite "APAGAR" para confirmar: ').strip() != "APAGAR":
+        print("cancelado.")
+        return 1
+    ciclo.zerar()
+    ciclo.subir()
+    return 0
+
+
+def main(argumentos: list[str] | None = None) -> int:
+    analisador = argparse.ArgumentParser(
+        prog="python -m infra", description="Infraestrutura do acervo semântico."
+    )
+    analisador.add_argument(
+        "comando", choices=["start", "stop", "status", "reset"],
+        help="start: sobe e provisiona · stop: derruba · status: saúde · reset: apaga tudo",
+    )
+    lidos = analisador.parse_args(argumentos)
+
+    if lidos.comando == "start":
+        ciclo.subir()
+        return 0
+    if lidos.comando == "stop":
+        ciclo.derrubar()
+        return 0
+    if lidos.comando == "status":
+        return _status()
+    return _reset()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
