@@ -18,9 +18,14 @@ from comum import config
 from comum.modelos import Fragmento
 
 # papéis cujo texto é do aparato editorial, não do autor da obra
+# (lista completa dos papéis não-"conteudo" que classificar_papel produz, em
+# gutendex_pro/texto.py — PAPEIS e EPUB_TYPE_PARA_PAPEL)
 _PAPEIS_APARATO = {
-    "prefacio", "introducao", "analise", "notas", "apendice",
+    "prefacio", "introducao", "notas", "apendice",
     "glossario", "indice_remissivo", "bibliografia",
+    "dedicatoria", "epigrafe", "agradecimentos", "prologo", "epilogo",
+    "posfacio", "errata", "biografia", "sumario", "lista_ilustracoes",
+    "nota_transcritor",
 }
 
 
@@ -75,10 +80,15 @@ def _estrutura_de(paragrafos: list[Paragrafo]) -> dict:
     return estrutura
 
 
-def _marcas_de(paragrafos: list[Paragrafo], deslocamento_inicial: int) -> list[dict]:
-    """Marcas com offset recalculado para o texto concatenado do fragmento."""
+def _marcas_de(paragrafos: list[Paragrafo]) -> list[dict]:
+    """Marcas com offset recalculado para o texto concatenado do fragmento.
+
+    O deslocamento começa sempre em 0: `texto` é recomposto do zero a cada
+    fragmento (só com os parágrafos daquele grupo), então o offset tem que ser
+    relativo ao próprio fragmento — nunca à divisão inteira.
+    """
     marcas: list[dict] = []
-    deslocamento = deslocamento_inicial
+    deslocamento = 0
     for paragrafo in paragrafos:
         for marca in paragrafo.marcas:
             marcas.append({
@@ -165,13 +175,13 @@ def fragmentar(livro: LivroV5) -> list[Fragmento]:
         voz = voz_de(divisao.papel, tem_tradutor)
 
         grupos = _fundir_curtos(_agrupar(divisao.paragrafos))
-        deslocamento = 0
-        for indice, grupo in enumerate(grupos, start=1):
+        indice = 0
+        for grupo in grupos:
             texto = "\n\n".join(p.texto for p in grupo if p.texto).strip()
             n_palavras = sum(p.n_palavras for p in grupo)
             if not texto:
-                deslocamento += n_palavras
                 continue
+            indice += 1
             caminho = f"{divisao.caminho}.f{indice}"
             fragmentos.append(Fragmento(
                 livro_id=livro.id,
@@ -181,7 +191,7 @@ def fragmentar(livro: LivroV5) -> list[Fragmento]:
                 texto=texto,
                 texto_indexado=f"{trilha}\n\n{texto}",
                 estrutura=_estrutura_de(grupo),
-                marcas=_marcas_de(grupo, deslocamento),
+                marcas=_marcas_de(grupo),
                 trilha=trilha,
                 caminho_divisao=divisao.caminho,
                 titulo_divisao=titulo,
@@ -200,7 +210,6 @@ def fragmentar(livro: LivroV5) -> list[Fragmento]:
                 indexavel=n_palavras >= config.FRAGMENTO_MINIMO,
             ))
             ordem += 1
-            deslocamento += n_palavras
 
         for filha in divisao.filhos:
             descer(filha, [*ancestrais, titulo])
