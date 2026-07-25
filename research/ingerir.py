@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from comum import config
-from . import gravar_texto, gravar_vetores
+from . import gravar_grafo, gravar_texto, gravar_vetores
 from .fonte import obter_livro
 from .fragmentar import fragmentar
 
@@ -13,7 +13,7 @@ class CoberturaInsuficiente(RuntimeError):
 
 def ingerir(livro_id: int, forcar: bool = False) -> dict:
     print(f"\n=== livro {livro_id} ===")
-    print("1/4 obtendo e parseando…")
+    print("1/5 obtendo e parseando…")
     livro = obter_livro(livro_id)
 
     cobertura = livro.diagnostico.cobertura_texto
@@ -27,21 +27,29 @@ def ingerir(livro_id: int, forcar: bool = False) -> dict:
             f"use --forcar para ignorar."
         )
 
-    print("2/4 fragmentando…")
+    print("2/5 fragmentando…")
     fragmentos = fragmentar(livro)
     indexaveis = sum(1 for f in fragmentos if f.indexavel)
     print(f"    {len(fragmentos)} fragmentos ({indexaveis} indexáveis)")
 
-    print("3/4 gravando texto no Postgres…")
+    print("3/5 gravando texto no Postgres…")
     gravados = gravar_texto.gravar(livro, fragmentos)
     gravar_texto.marcar_etapa(livro_id, "texto", "ok")
 
-    print("4/4 vetorizando e gravando no Qdrant…")
+    print("4/5 vetorizando e gravando no Qdrant…")
     try:
         enviados = gravar_vetores.gravar(fragmentos)
         gravar_texto.marcar_etapa(livro_id, "vetores", "ok")
     except Exception as erro:                                      # noqa: BLE001
         gravar_texto.marcar_etapa(livro_id, "vetores", "erro", str(erro))
+        raise
+
+    print("5/5 gravando grafo estrutural no Neo4j…")
+    try:
+        gravar_grafo.gravar(livro, fragmentos)
+        gravar_texto.marcar_etapa(livro_id, "grafo", "ok")
+    except Exception as erro:                                      # noqa: BLE001
+        gravar_texto.marcar_etapa(livro_id, "grafo", "erro", str(erro))
         raise
 
     gravar_texto.marcar_etapa(livro_id, "concluido", "ok")
@@ -51,6 +59,7 @@ def ingerir(livro_id: int, forcar: bool = False) -> dict:
 
 
 def remover(livro_id: int) -> None:
-    """Ordem inversa da escrita, para nunca sobrar vetor órfão."""
+    """Ordem inversa da escrita, para nunca sobrar órfão: Neo4j → Qdrant → Postgres."""
+    gravar_grafo.remover(livro_id)
     gravar_vetores.remover(livro_id)
     gravar_texto.remover(livro_id)
