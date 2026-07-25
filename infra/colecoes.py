@@ -44,4 +44,8 @@ def criar_colecoes() -> list[str]:
             )
             criadas.append(nome)
 
+    qd.create_payload_index(
+        config.COLECAO_ENTIDADES, "tipo", field_schema=models.PayloadSchemaType.KEYWORD
+    )
+
     return criadas

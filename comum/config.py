@@ -77,3 +77,20 @@ def config_fts_de(idioma: str) -> str:
     erra. Latim e grego caem aqui de propósito.
     """
     return _DICIONARIOS.get((idioma or "").lower()[:2], "simple")
+
+
+# ---- LLM (enriquecimento) --------------------------------------------------
+LLM_PROVEDOR = _texto("LLM_PROVEDOR", "local")
+LLM_MODELO = _texto("LLM_MODELO", "qwen/qwen3.5-9b")
+LLM_BASE_URL = _texto("LLM_BASE_URL", "http://localhost:1234/v1")
+LLM_API_KEY = _texto("LLM_API_KEY", "lm-studio")
+LLM_TIMEOUT = _inteiro("LLM_TIMEOUT", 120)
+JANELA_EXTRACAO = _inteiro("JANELA_EXTRACAO", 3000)
+TOKENS_SAIDA_MAX = _inteiro("TOKENS_SAIDA_MAX", 1500)
+
+NIVEL_MODELO: dict[str, tuple[float, str]] = {
+    "local:qwen/qwen3.5-9b": (0.40, "baixo"),
+    "openai:gpt-4o-mini":    (0.60, "medio"),
+    "openai:gpt-4o":         (0.85, "alto"),
+}
+NIVEL_PADRAO: tuple[float, str] = (0.50, "medio")
