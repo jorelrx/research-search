@@ -110,18 +110,25 @@ def _mensagem(janela: list[tuple], conhecidas: list[str]) -> str:
     return cabecalho + corpo
 
 
-def _resolver_entidade(nome: str, tipo: str, cache: dict[str, str]) -> str:
+def _resolver_entidade(nome: str, tipo: str, cache: dict[str, str],
+                        nomes_por_chave: dict[str, str]) -> str:
     """Normalização → similaridade densa (>0,92, mesmo tipo) → nova entidade.
 
     `tipo` de uma entidade vista pela primeira vez só como ponta de relação
     (sem menção própria na mesma janela) fica aproximado — limitação aceita
     neste sub-projeto, ver spec §8.
+
+    `nomes_por_chave` (chave → nome canônico) é atualizado a cada chave
+    criada/reutilizada, para que `_mensagem` injete no prompt nomes legíveis
+    em vez das chaves internas normalizadas (ver finding do task-3-report.md).
     """
     normalizado = slug(nome)
     if not normalizado:
         return ""
     if normalizado in cache:
-        return cache[normalizado]
+        chave = cache[normalizado]
+        nomes_por_chave.setdefault(chave, nome)
+        return chave
 
     denso, _ = codificar_pergunta(nome)
     achados = cliente().query_points(
@@ -134,6 +141,7 @@ def _resolver_entidade(nome: str, tipo: str, cache: dict[str, str]) -> str:
     if achados and achados[0].score > _LIMIAR_SIMILARIDADE:
         chave = achados[0].payload["chave"]
         cache[normalizado] = chave
+        nomes_por_chave[chave] = achados[0].payload.get("nome_canonico", nome)
         return chave
 
     chave = f"entidade:{normalizado}"
@@ -146,6 +154,7 @@ def _resolver_entidade(nome: str, tipo: str, cache: dict[str, str]) -> str:
         wait=True,
     )
     cache[normalizado] = chave
+    nomes_por_chave[chave] = nome
     return chave
 
 
@@ -167,9 +176,10 @@ def _gravar_assercao(cursor, enriquecimento_id: int, livro_id: int, janela: int,
 
 def _processar_janela(cursor, enriquecimento_id: int, livro_id: int, numero: int,
                        janela: list[tuple], cache_entidades: dict[str, str],
+                       nomes_por_chave: dict[str, str],
                        nivel: float, provedor: Provedor) -> None:
     caminhos_validos = {f[0] for f in janela}
-    conhecidas = list(cache_entidades.values())
+    conhecidas = list(nomes_por_chave.values())
     resultado = provedor.estruturar(
         _SISTEMA, _mensagem(janela, conhecidas), _ESQUEMA_EXTRACAO
     )
@@ -177,7 +187,8 @@ def _processar_janela(cursor, enriquecimento_id: int, livro_id: int, numero: int
     for mencao in resultado.get("mencoes", []):
         if mencao.get("origem_caminho") not in caminhos_validos:
             continue
-        chave = _resolver_entidade(mencao["nome"], mencao["tipo"], cache_entidades)
+        chave = _resolver_entidade(mencao["nome"], mencao["tipo"], cache_entidades,
+                                    nomes_por_chave)
         if not chave:
             continue
         _gravar_assercao(cursor, enriquecimento_id, livro_id, numero, "mencao",
@@ -187,18 +198,26 @@ def _processar_janela(cursor, enriquecimento_id: int, livro_id: int, numero: int
     for relacao in resultado.get("relacoes", []):
         if relacao.get("origem_caminho") not in caminhos_validos:
             continue
-        chave_sujeito = _resolver_entidade(relacao["sujeito"], "conceito", cache_entidades)
-        chave_objeto = _resolver_entidade(relacao["objeto"], "conceito", cache_entidades)
+        chave_sujeito = _resolver_entidade(relacao["sujeito"], "conceito", cache_entidades,
+                                            nomes_por_chave)
+        chave_objeto = _resolver_entidade(relacao["objeto"], "conceito", cache_entidades,
+                                           nomes_por_chave)
         if not chave_sujeito or not chave_objeto:
             continue
         # garante que as duas pontas também viram nó Entidade na consolidação
+        # (mesmo shape das menções reais, com origem_caminho/confianca, para a
+        # consolidação e futuros consumidores tratarem os dois casos igual)
         _gravar_assercao(cursor, enriquecimento_id, livro_id, numero, "mencao",
                           chave_sujeito, None, None, relacao["origem_caminho"],
-                          {"nome": relacao["sujeito"], "tipo": "conceito"},
+                          {"nome": relacao["sujeito"], "tipo": "conceito",
+                           "origem_caminho": relacao["origem_caminho"],
+                           "confianca": relacao["confianca"]},
                           float(relacao["confianca"]), nivel)
         _gravar_assercao(cursor, enriquecimento_id, livro_id, numero, "mencao",
                           chave_objeto, None, None, relacao["origem_caminho"],
-                          {"nome": relacao["objeto"], "tipo": "conceito"},
+                          {"nome": relacao["objeto"], "tipo": "conceito",
+                           "origem_caminho": relacao["origem_caminho"],
+                           "confianca": relacao["confianca"]},
                           float(relacao["confianca"]), nivel)
         _gravar_assercao(cursor, enriquecimento_id, livro_id, numero, "relacao",
                           chave_sujeito, relacao["verbo"], chave_objeto,
@@ -237,11 +256,15 @@ def enriquecer(livro_id: int) -> dict:
                 )
 
             cache_entidades: dict[str, str] = {}
+            nomes_por_chave: dict[str, str] = {}
             for numero, janela in enumerate(janelas, start=1):
                 print(f"    janela {numero}/{total_janelas}…")
                 try:
+                    # Sem rollback por janela: livro-razão append-only — o que já
+                    # foi gravado antes do erro nesta janela permanece gravado.
                     _processar_janela(cursor, enriquecimento_id, livro_id, numero,
-                                       janela, cache_entidades, nivel, provedor)
+                                       janela, cache_entidades, nomes_por_chave,
+                                       nivel, provedor)
                     cursor.execute(
                         "UPDATE enriquecimento_janela SET estado='ok', atualizado_em=now() "
                         "WHERE enriquecimento_id=%s AND janela=%s",
