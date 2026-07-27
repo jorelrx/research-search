@@ -110,6 +110,17 @@ def _mensagem(janela: list[tuple], conhecidas: list[str]) -> str:
     return cabecalho + corpo
 
 
+def _normalizar_caminho(valor: object) -> str:
+    """`[2.f1]` → `2.f1`.
+
+    O prompt apresenta cada fragmento como `[caminho] texto`, e o modelo copia o
+    caminho **com** os colchetes. Sem tirá-los aqui, toda menção/relação era
+    descartada pela validação contra `caminhos_validos` (que guarda o caminho
+    puro) e o livro-razão ficava vazio, silenciosamente.
+    """
+    return str(valor or "").strip().strip("[]").strip()
+
+
 def _resolver_entidade(nome: str, tipo: str, cache: dict[str, str],
                         nomes_por_chave: dict[str, str]) -> str:
     """Normalização → similaridade densa (>0,92, mesmo tipo) → nova entidade.
@@ -185,7 +196,8 @@ def _processar_janela(cursor, enriquecimento_id: int, livro_id: int, numero: int
     )
 
     for mencao in resultado.get("mencoes", []):
-        if mencao.get("origem_caminho") not in caminhos_validos:
+        mencao["origem_caminho"] = _normalizar_caminho(mencao.get("origem_caminho"))
+        if mencao["origem_caminho"] not in caminhos_validos:
             continue
         chave = _resolver_entidade(mencao["nome"], mencao["tipo"], cache_entidades,
                                     nomes_por_chave)
@@ -196,7 +208,8 @@ def _processar_janela(cursor, enriquecimento_id: int, livro_id: int, numero: int
                           mencao, float(mencao["confianca"]), nivel)
 
     for relacao in resultado.get("relacoes", []):
-        if relacao.get("origem_caminho") not in caminhos_validos:
+        relacao["origem_caminho"] = _normalizar_caminho(relacao.get("origem_caminho"))
+        if relacao["origem_caminho"] not in caminhos_validos:
             continue
         chave_sujeito = _resolver_entidade(relacao["sujeito"], "conceito", cache_entidades,
                                             nomes_por_chave)
