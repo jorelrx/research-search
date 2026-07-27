@@ -2,27 +2,74 @@
 
 > **Para trabalhadores agênticos:** SUB-SKILL OBRIGATÓRIA: use `superpowers:subagent-driven-development` (recomendado) ou `superpowers:executing-plans` para implementar tarefa a tarefa. Os passos usam checkbox (`- [ ]`) para acompanhamento.
 
-**Objetivo:** Povoar o Neo4j (hoje vazio) com o grafo estrutural do V5 e a camada de conhecimento consolidado a partir de enriquecimento por LLM, e ligar isso à busca via E5 (grafo de entidades) e E7 (vizinhança).
+**Goal:** Povoar o Neo4j (Camada 1 estrutural + Camada 2 de conhecimento) durante o
+`ingerir`, sem depender de LLM em nenhum passo obrigatório — a extração de entidade/
+relação vem de spaCy+GLiNER+GLiREL (grátis, local, determinístico) — e ligar isso à
+busca via E5 (grafo de entidades) e E7 (vizinhança). LLM (`comum/llm.py`, local ou
+OpenAI) continua existindo só como passe **opcional**, disparado manualmente via
+`research enriquecer`, nunca pelo `ingerir`.
 
-**Arquitetura:** Continua sobre `research` (escreve) / `search` (lê) / `comum` (compartilhado) da fundação. `research/gravar_grafo.py` escreve a Camada 1 (determinística, sem LLM) no ingest. `research/enriquecer.py` chama um `Provedor` de LLM (`comum/llm.py`, local via LM Studio ou OpenAI real) por janelas de fragmentos, grava asserções append-only em Postgres (`assercao`, livro-razão). `research/consolidar.py` deriva `Entidade`/`MENCIONA`/`RELACIONA` no Neo4j a partir das asserções, sem gastar token, com fórmula noisy-OR. `search/estrategias/grafo.py` (E5) e `search/vizinhanca.py` (E7) leem esse grafo.
+**Architecture:** `research/gravar_grafo.py` escreve a Camada 1 (determinística) no
+ingest — já implementado, sem mudança. `research/extrair_entidades.py` (novo) roda
+**sempre** no ingest: por Fragmento, spaCy separa sentenças em grupos que cabem na
+janela do GLiNER, GLiNER extrai entidade tipada, GLiREL classifica relação tipada
+entre pares — tudo grátis, sem chamar API nenhuma. As asserções vão para a mesma
+tabela `assercao` (livro-razão) que o LLM já usa; `research/consolidar.py` (já
+implementado) deriva `Entidade`/`MENCIONA`/`RELACIONA` no Neo4j via noisy-OR, sem
+saber nem se importar com qual provedor gerou o voto. `research enriquecer` (LLM,
+já implementado) continua existindo como passe adicional e opcional sobre um livro
+já ingerido, somando peso na mesma consolidação. `search/estrategias/grafo.py` (E5)
+e `search/vizinhanca.py` (E7) leem o grafo consolidado sem saber a proveniência.
 
-**Tech Stack:** Python 3.11+, Neo4j 5 (já provisionado), `openai` (cliente genérico — fala tanto com LM Studio quanto com a API OpenAI real), psycopg 3, qdrant-client.
+**Tech Stack:** Python 3.11+, Neo4j 5 (já provisionado), spaCy (`pt_core_news_sm`/
+`en_core_web_sm`), `gliner` (zero-shot NER), `glirel` (zero-shot relation
+extraction), `openai` (só para o `research enriquecer` opcional), psycopg 3,
+qdrant-client.
 
-**Spec:** [`docs/superpowers/specs/2026-07-25-acervo-grafo-neo4j-design.md`](../specs/2026-07-25-acervo-grafo-neo4j-design.md) (sub-projeto) + [`docs/superpowers/specs/2026-07-25-acervo-semantico-design.md`](../specs/2026-07-25-acervo-semantico-design.md) §6.3/§7/§8/§9 (spec mestre — modelo de dados e regras detalhadas)
+**Spec:** [`docs/superpowers/specs/2026-07-25-acervo-grafo-neo4j-design.md`](../specs/2026-07-25-acervo-grafo-neo4j-design.md)
+(sub-projeto, **redesenhado** — Camada 2 agora nasce de extração grátis, LLM é
+opcional) + [`docs/superpowers/specs/2026-07-25-acervo-semantico-design.md`](../specs/2026-07-25-acervo-semantico-design.md)
+§6.3/§7/§8/§9 (spec mestre — modelo de dados; §7/§8 assumem Camada 2 só via LLM,
+o sub-projeto desvia disso deliberadamente, ver §1 do sub-projeto).
 
-## Restrições globais
+## Estado atual do branch (`feat/grafo-neo4j`)
 
-- **Sem testes automatizados.** Mesma decisão da fundação. Cada tarefa termina com um **comando de verificação real** cuja saída esperada está escrita no passo. Não criar `tests/`, `pytest`, `unittest` nem fixtures.
-- **Português em todo identificador, docstring, texto de CLI e prompt de sistema do LLM.** Mesma exceção da fundação: só os nomes dos pacotes `research`/`search`/`infra`.
+Já implementado e commitado, **sem mudança nesta versão do plano**:
+- `comum/llm.py` (`Provedor`, `obter_provedor`, `nivel_do_modelo`) — vira uso
+  exclusivo do `research enriquecer`, opcional.
+- `research/gravar_grafo.py` (Camada 1 estrutural) — sem mudança.
+- `research/consolidar.py` (noisy-OR, `assercao[]` → `Entidade`/`MENCIONA`/
+  `RELACIONA`) — sem mudança, é o ponto de encontro dos dois caminhos.
+- `research/enriquecer.py` (LLM, janelas, resolução de entidade, livro-razão) —
+  **modificado nesta Tarefa 3** (extrai resolução de entidade pro módulo
+  compartilhado; a mecânica de janela/LLM em si não muda).
+- `infra/colecoes.py` (índice `tipo` em `entidades`) — sem mudança.
+
+O que este plano acrescenta/rework: extração grátis obrigatória (Tarefas 1-4),
+desacoplar LLM do `ingerir` (Tarefa 5), consistência entre bancos (Tarefa 6),
+busca E5/E7 (Tarefas 7-8) — nenhuma delas foi implementada ainda.
+
+## Global Constraints
+
+- **Sem testes automatizados.** Cada tarefa termina com um **comando de
+  verificação real**, saída esperada escrita no passo. Não criar `tests/`,
+  `pytest`, `unittest` nem fixtures.
+- **Português em todo identificador, docstring, texto de CLI.** Só os nomes dos
+  pacotes `research`/`search`/`infra` ficam em inglês.
 - **Imports cruzados explícitos por nome.** Nunca `import *`.
-- **`gutendex_pro/` é imutável.** Nenhuma tarefa altera arquivo dentro dele (só importa `sem_acento`, `LivroV5`, `Divisao`, já usados na fundação).
-- **Ordem de dependência acíclica:** `comum` não importa de `infra`/`research`/`search`. `research` e `search` não importam um do outro.
+- **`gutendex_pro/` é imutável.** Nenhuma tarefa altera arquivo dentro dele.
+- **Ordem de dependência acíclica:** `comum` não importa de `infra`/`research`/
+  `search`. `research` e `search` não importam um do outro.
 - **Todos os comandos rodam a partir da raiz do repositório** (`c:\dev\research`).
 - **`search` nunca escreve no acervo.**
-- **Postgres, Qdrant e Neo4j já estão no ar** (containers `acervo-postgres`/`acervo-qdrant`/`acervo-neo4j`, deixados rodando pela fundação). Tabelas `enriquecimento`/`enriquecimento_janela`/`assercao` e coleções Qdrant `divisoes`/`entidades` já existem, vazias.
-- **Escopo deste plano exclui:** E4 lexical, E6 estrutural, E3 rerank, subcomandos `procedencia`/`lacunas`/`reindexar`. Ver spec do sub-projeto §2.
-- **`research enriquecer` precisa de um provedor de LLM respondendo.** Default: LM Studio local em `http://localhost:1234/v1` com um modelo carregado (ex. `qwen/qwen3.5-9b`). Para usar a OpenAI real, o usuário troca `LLM_PROVEDOR=openai` + `LLM_MODELO` + `LLM_API_KEY` no `.env` — nenhum código muda.
-- Commits frequentes, um por tarefa no mínimo, mensagem em português com prefixo convencional (`feat:`, `chore:`, `docs:`).
+- **`ingerir` nunca chama LLM.** Nenhum módulo importado por
+  `research/ingerir.py` (direta ou transitivamente) pode importar `comum.llm`.
+- **Postgres, Qdrant e Neo4j já estão no ar** (containers `acervo-postgres`/
+  `acervo-qdrant`/`acervo-neo4j`). Tabelas `enriquecimento`/`enriquecimento_janela`/
+  `assercao` e coleções Qdrant `divisoes`/`entidades` já existem (algumas com
+  dados desta sessão de desenvolvimento — não vazias).
+- Commits frequentes, um por tarefa no mínimo, mensagem em português com prefixo
+  convencional (`feat:`, `chore:`, `docs:`, `refactor:`).
 
 ---
 
@@ -30,430 +77,330 @@
 
 | Arquivo | Responsabilidade |
 |---|---|
-| `comum/config.py` | Modificado: variáveis de LLM, `NIVEL_MODELO`, `JANELA_EXTRACAO`, `TOKENS_SAIDA_MAX` |
-| `comum/llm.py` | Novo: `Provedor`, cliente compatível OpenAI (local e real), `nivel_do_modelo` |
-| `infra/colecoes.py` | Modificado: índice de payload `tipo` na coleção `entidades` |
-| `research/gravar_grafo.py` | Novo: Camada 1 estrutural → Neo4j |
-| `research/enriquecer.py` | Novo: janelas → LLM → `assercao[]` |
-| `research/consolidar.py` | Novo: `assercao[]` → `Entidade`/`MENCIONA`/`RELACIONA` no Neo4j |
-| `research/ingerir.py` | Modificado: passos `grafo` e `conhecimento`, `remover()` em ordem inversa completa |
-| `research/cli.py` | Modificado: `enriquecer`, `consolidar`, `--sem-enriquecer`, `listar` com 3 contagens |
+| `comum/config.py` | Modificado: `GLINER_MODELO`, `GLIREL_MODELO`, `SPACY_MODELO_PT/EN`, limiares, `NIVEL_MODELO["local:gliner_glirel"]` |
+| `comum/nlp_local.py` | Novo: carrega spaCy/GLiNER/GLiREL uma vez por processo |
+| `requirements.txt` | Modificado: `spacy`, `gliner`, `glirel` |
+| `.env.example` | Modificado: seção de extração grátis (opcional), comentário do LLM atualizado |
+| `research/resolver_entidade.py` | Novo: resolução de entidade extraída de `enriquecer.py`, compartilhada |
+| `research/enriquecer.py` | Modificado: usa `resolver_entidade` compartilhado, perde a versão local da função |
+| `research/extrair_entidades.py` | Novo: spaCy+GLiNER+GLiREL por fragmento → `assercao[]` → `consolidar` |
+| `research/ingerir.py` | Modificado: passo 6 chama `extrair_entidades` (obrigatório, sem LLM), perde parâmetro `enriquecer` |
+| `research/cli.py` | Modificado: remove `--sem-enriquecer`; `_listar` ganha colunas `pg`/`qd`/`neo` |
 | `infra/cli.py` | Modificado: `status` compara contagens Postgres × Qdrant × Neo4j |
 | `search/preparar.py` | Modificado: `Consulta.ngramas` |
 | `search/estrategias/grafo.py` | Novo: E5 |
 | `search/vizinhanca.py` | Novo: E7 |
 | `search/buscar.py` | Modificado: registra E5, chama E7 |
-| `search/apresentar.py` | Modificado: imprime notas |
+| `search/apresentar.py` | Modificado: imprime notas/vizinhos |
 | `search/serializar.py` | Modificado: `--json` inclui notas/vizinhos |
 
 ---
 
-## Tarefa 1: Configuração e Provedor de LLM
+## Tarefa 1: Configuração e dependências da extração local
 
 **Arquivos:**
 - Modificar: `comum/config.py`
-- Criar: `comum/llm.py`
-- Modificar: `infra/colecoes.py`
+- Modificar: `requirements.txt`
+- Modificar: `.env.example`
 
 **Interfaces:**
-- Consome: nada novo (usa `openai` já presente em `requirements.txt` desde a fundação).
-- Produz:
-  - `comum.config`: `LLM_PROVEDOR: str`, `LLM_MODELO: str`, `LLM_BASE_URL: str`, `LLM_API_KEY: str`, `LLM_TIMEOUT: int`, `JANELA_EXTRACAO: int`, `TOKENS_SAIDA_MAX: int`, `NIVEL_MODELO: dict[str, tuple[float, str]]`, `NIVEL_PADRAO: tuple[float, str]`.
-  - `comum.llm.Provedor` (protocolo com `estruturar(sistema: str, mensagem: str, esquema: dict) -> dict`).
-  - `comum.llm.obter_provedor() -> Provedor`.
-  - `comum.llm.nivel_do_modelo() -> tuple[float, str]`.
+- Consome: nada novo.
+- Produz: `comum.config.GLINER_MODELO`, `GLIREL_MODELO`, `SPACY_MODELO_PT`,
+  `SPACY_MODELO_EN`, `GLINER_LIMITE_PALAVRAS`, `GLINER_LIMIAR`, `GLIREL_LIMIAR`,
+  `GLIREL_TOP_K`, e a entrada `"local:gliner_glirel"` em `NIVEL_MODELO`.
 
 - [ ] **Passo 1: Acrescentar a `comum/config.py`**
 
-Acrescentar ao final do arquivo (depois de `config_fts_de`):
+Acrescentar ao final do arquivo (depois do bloco `NIVEL_PADRAO`):
 
 ```python
 
-# ---- LLM (enriquecimento) --------------------------------------------------
-LLM_PROVEDOR = _texto("LLM_PROVEDOR", "local")
-LLM_MODELO = _texto("LLM_MODELO", "qwen/qwen3.5-9b")
-LLM_BASE_URL = _texto("LLM_BASE_URL", "http://localhost:1234/v1")
-LLM_API_KEY = _texto("LLM_API_KEY", "lm-studio")
-LLM_TIMEOUT = _inteiro("LLM_TIMEOUT", 120)
-JANELA_EXTRACAO = _inteiro("JANELA_EXTRACAO", 3000)
-TOKENS_SAIDA_MAX = _inteiro("TOKENS_SAIDA_MAX", 1500)
+# ---- extração grátis (Camada 2, obrigatória no ingest, sem LLM) ------------
+# IDs de checkpoint abaixo são o melhor palpite no momento do design — confirmar
+# no Hugging Face Hub (huggingface.co/urchade, huggingface.co/jackboyla) no
+# Passo 4 desta tarefa, antes de seguir para as tarefas seguintes.
+GLINER_MODELO = _texto("GLINER_MODELO", "urchade/gliner_multi")
+GLIREL_MODELO = _texto("GLIREL_MODELO", "jackboyla/glirel-large-v0")
+SPACY_MODELO_PT = _texto("SPACY_MODELO_PT", "pt_core_news_sm")
+SPACY_MODELO_EN = _texto("SPACY_MODELO_EN", "en_core_web_sm")
 
-NIVEL_MODELO: dict[str, tuple[float, str]] = {
-    "local:qwen/qwen3.5-9b": (0.40, "baixo"),
-    "openai:gpt-4o-mini":    (0.60, "medio"),
-    "openai:gpt-4o":         (0.85, "alto"),
-}
-NIVEL_PADRAO: tuple[float, str] = (0.50, "medio")
+GLINER_LIMITE_PALAVRAS = _inteiro("GLINER_LIMITE_PALAVRAS", 250)
+GLINER_LIMIAR = _real("GLINER_LIMIAR", 0.5)
+GLIREL_LIMIAR = _real("GLIREL_LIMIAR", 0.3)
+GLIREL_TOP_K = _inteiro("GLIREL_TOP_K", 1)
+
+NIVEL_MODELO["local:gliner_glirel"] = (0.35, "baixo")
 ```
 
-- [ ] **Passo 2: Criar `comum/llm.py`**
+- [ ] **Passo 2: Acrescentar a `requirements.txt`**
 
-```python
-"""Provedor de LLM: um método só, `estruturar`. `search` nunca importa isto.
-
-LM Studio e a OpenAI real falam a mesma API (Chat Completions + JSON Schema
-estrito) — por isso um cliente só serve os dois, trocando base_url/chave.
-"""
-from __future__ import annotations
-
-import json
-from typing import Protocol
-
-from openai import OpenAI
-
-from . import config
-
-
-class Provedor(Protocol):
-    def estruturar(self, sistema: str, mensagem: str, esquema: dict) -> dict: ...
-
-
-class _ClienteCompativel:
-    def __init__(self, modelo: str, base_url: str | None, api_key: str, timeout: int):
-        self._modelo = modelo
-        self._cliente = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout)
-
-    def estruturar(self, sistema: str, mensagem: str, esquema: dict) -> dict:
-        resposta = self._cliente.chat.completions.create(
-            model=self._modelo,
-            messages=[{"role": "system", "content": sistema},
-                      {"role": "user", "content": mensagem}],
-            response_format={
-                "type": "json_schema",
-                "json_schema": {"name": "extracao", "strict": True, "schema": esquema},
-            },
-            max_tokens=config.TOKENS_SAIDA_MAX,
-            timeout=config.LLM_TIMEOUT,
-        )
-        return json.loads(resposta.choices[0].message.content)
-
-
-def obter_provedor() -> Provedor:
-    """Lê `LLM_PROVEDOR` do .env. 'local' (default) fala com LM Studio; 'openai' com a API real."""
-    if config.LLM_PROVEDOR == "openai":
-        return _ClienteCompativel(config.LLM_MODELO, None, config.LLM_API_KEY, config.LLM_TIMEOUT)
-    return _ClienteCompativel(config.LLM_MODELO, config.LLM_BASE_URL,
-                               config.LLM_API_KEY, config.LLM_TIMEOUT)
-
-
-def nivel_do_modelo() -> tuple[float, str]:
-    """(nível, rótulo) do modelo configurado — cai em NIVEL_PADRAO se não catalogado."""
-    chave = f"{config.LLM_PROVEDOR}:{config.LLM_MODELO}"
-    return config.NIVEL_MODELO.get(chave, config.NIVEL_PADRAO)
+```
+spacy>=3.7
+gliner>=0.2
+glirel>=0.1
 ```
 
-- [ ] **Passo 3: Modificar `infra/colecoes.py`**
+- [ ] **Passo 3: Atualizar `.env.example`**
 
-Acrescentar ao final da função `criar_colecoes`, antes do `return criadas` (garante o índice mesmo em coleção já existente — `create_payload_index` é idempotente):
+Trocar o comentário da seção de LLM (ele hoje diz "só o enriquecimento usa —
+Plano 3", o que ficou impreciso — o enriquecimento nunca fez parte do `ingerir`
+nesta versão do plano):
 
-```python
-    qd.create_payload_index(
-        config.COLECAO_ENTIDADES, "tipo", field_schema=models.PayloadSchemaType.KEYWORD
-    )
-
-    return criadas
+```
+# LLM (só o comando `research enriquecer`, manual — nunca roda no `ingerir`)
 ```
 
-- [ ] **Passo 4: Verificar configuração**
+Acrescentar, depois do bloco de LLM e antes de `# embeddings`:
 
-Rodar: `python -c "from comum import config; print(config.LLM_PROVEDOR, config.LLM_MODELO, config.NIVEL_MODELO)"`
-Esperado: `local qwen/qwen3.5-9b {'local:qwen/qwen3.5-9b': (0.4, 'baixo'), ...}`
+```
+# extração grátis (Camada 2, obrigatória no ingest) — raramente precisa mudar
+# GLINER_MODELO=urchade/gliner_multi
+# GLIREL_MODELO=jackboyla/glirel-large-v0
+# SPACY_MODELO_PT=pt_core_news_sm
+# SPACY_MODELO_EN=en_core_web_sm
+```
 
-Rodar: `python -m infra start`
-Esperado: `criadas: nenhuma (já existiam)` (idempotente) e sem erro — confirma que o índice `tipo` foi criado na coleção `entidades` sem quebrar nada.
+- [ ] **Passo 4: Instalar dependências e confirmar os IDs de modelo**
 
-Rodar (**pré-requisito: LM Studio aberto, servidor local ligado, modelo `qwen/qwen3.5-9b` carregado**):
+```bash
+pip install spacy gliner glirel
+python -m spacy download pt_core_news_sm
+python -m spacy download en_core_web_sm
+```
+
+Rodar:
 
 ```bash
 python -c "
-from comum.llm import obter_provedor
-p = obter_provedor()
-esquema = {'type': 'object', 'properties': {'ok': {'type': 'boolean'}},
-           'required': ['ok'], 'additionalProperties': False}
-print(p.estruturar('Responda sempre em JSON.', 'Responda ok=true.', esquema))
+from gliner import GLiNER
+m = GLiNER.from_pretrained('urchade/gliner_multi')
+print(m.predict_entities('Sócrates foi discípulo de ninguém, mas influenciou Platão.',
+                          ['pessoa', 'conceito', 'lugar', 'obra', 'escola'], threshold=0.3))
 "
 ```
 
-Esperado: `{'ok': True}` (ou equivalente). Se o LM Studio não estiver rodando, anotar isso e prosseguir — as tarefas seguintes dependem dele, mas a configuração em si está correta.
+Esperado: lista de dicts com chaves `text`, `label`, `start`, `end`, `score`,
+contendo pelo menos `Sócrates` e `Platão` como `pessoa`. Se `urchade/gliner_multi`
+não existir/carregar, procurar no Hugging Face Hub um checkpoint GLiNER
+multi-idioma equivalente e atualizar `GLINER_MODELO` no Passo 1 antes de seguir.
+
+Rodar:
+
+```bash
+python -c "
+import spacy
+from glirel import GLiREL
+nlp = spacy.load('en_core_web_sm')
+m = GLiREL.from_pretrained('jackboyla/glirel-large-v0')
+texto = 'Derren Nesbitt had a history of being cast in \"Doctor Who\", having played villainous warlord Tegana in the 1964 First Doctor serial \"Marco Polo\".'
+doc = nlp(texto)
+tokens = [t.text for t in doc]
+labels = ['country of origin', 'licensed to broadcast to', 'father', 'followed by', 'characters']
+ner = [[26, 27, 'PERSON', 'Marco Polo'], [22, 23, 'Q2989412', 'First Doctor']]
+for r in m.predict_relations(tokens, labels, threshold=0.0, ner=ner, top_k=1):
+    print(r)
+"
+```
+
+Esperado: pelo menos uma relação impressa, com chaves incluindo `head_pos`,
+`tail_pos`, `label`, `score`. **Anotar exatamente o formato de `head_pos`/
+`tail_pos`** (é uma lista de 2 índices `[inicio, fim]` **ambos inclusivos**,
+ex. `[26, 27]` cobrindo os tokens 26 e 27 = "Marco Polo"? confirmar contando
+os tokens do `texto` acima). Esse formato é o que a Tarefa 4 usa para casar a
+relação de volta com a entidade — se divergir do que a Tarefa 4 assume
+(documentado lá), ajustar `_indices_para_entidade`/o casamento antes de
+prosseguir.
 
 - [ ] **Passo 5: Commit**
 
 ```bash
-git add comum/config.py comum/llm.py infra/colecoes.py
-git commit -m "feat: configuracao e provedor de LLM (local LM Studio e OpenAI real)"
+git add comum/config.py requirements.txt .env.example
+git commit -m "chore: configuracao e dependencias da extracao gratis (spaCy+GLiNER+GLiREL)"
 ```
 
 ---
 
-## Tarefa 2: Camada 1 — grafo estrutural no Neo4j
+## Tarefa 2: Carregamento dos modelos locais
 
 **Arquivos:**
-- Criar: `research/gravar_grafo.py`
-- Modificar: `research/ingerir.py`
+- Criar: `comum/nlp_local.py`
 
 **Interfaces:**
-- Consome: `comum.neo4j.driver`, `comum.modelos.Fragmento`, `research.fragmentar.slug`, `research.fragmentar.obra_chave_de`, `gutendex_pro.modelos_v5.LivroV5`/`Divisao`.
-- Produz:
-  - `research.gravar_grafo.gravar(livro: LivroV5, fragmentos: list[Fragmento]) -> None`
-  - `research.gravar_grafo.remover(livro_id: int) -> None`
+- Consome: `comum.config.GLINER_MODELO`, `GLIREL_MODELO`, `SPACY_MODELO_PT`,
+  `SPACY_MODELO_EN`.
+- Produz: `comum.nlp_local.spacy_de(idioma: str) -> spacy.Language`,
+  `comum.nlp_local.gliner() -> GLiNER`, `comum.nlp_local.glirel() -> GLiREL`.
 
-- [ ] **Passo 1: Criar `research/gravar_grafo.py`**
-
-```python
-"""LivroV5 + Fragmento[] → Neo4j. Camada 1: estrutural, determinística, sem LLM."""
-from __future__ import annotations
-
-from gutendex_pro.modelos_v5 import Divisao, LivroV5
-
-from comum.modelos import Fragmento
-from comum.neo4j import driver
-from .fragmentar import obra_chave_de, slug
-
-
-def _gravar_livro_autores_assuntos(tx, livro: LivroV5) -> None:
-    tx.run(
-        "MERGE (l:Livro {id: $id}) "
-        "SET l.titulo = $titulo, l.obra_chave = $obra_chave, l.ano = $ano, "
-        "    l.idiomas = $idiomas",
-        id=livro.id, titulo=livro.titulo, obra_chave=obra_chave_de(livro),
-        ano=livro.ano_publicacao, idiomas=livro.idiomas,
-    )
-    for pessoa in livro.autores:
-        tx.run(
-            "MERGE (a:Autor {slug: $slug}) "
-            "SET a.nome = $nome, a.ano_nascimento = $nasc, a.ano_morte = $morte "
-            "WITH a MATCH (l:Livro {id: $id}) "
-            "MERGE (a)-[:ESCREVEU]->(l)",
-            slug=slug(pessoa.nome), nome=pessoa.nome,
-            nasc=pessoa.ano_nascimento, morte=pessoa.ano_morte, id=livro.id,
-        )
-    for pessoa in livro.tradutores:
-        tx.run(
-            "MERGE (a:Autor {slug: $slug}) "
-            "SET a.nome = $nome, a.ano_nascimento = $nasc, a.ano_morte = $morte "
-            "WITH a MATCH (l:Livro {id: $id}) "
-            "MERGE (a)-[:TRADUZIU]->(l)",
-            slug=slug(pessoa.nome), nome=pessoa.nome,
-            nasc=pessoa.ano_nascimento, morte=pessoa.ano_morte, id=livro.id,
-        )
-    for assunto in livro.assuntos:
-        tx.run(
-            "MERGE (s:Assunto {nome: $nome}) "
-            "WITH s MATCH (l:Livro {id: $id}) "
-            "MERGE (l)-[:TRATA_DE]->(s)",
-            nome=assunto, id=livro.id,
-        )
-
-
-def _gravar_divisoes(tx, livro: LivroV5) -> None:
-    def descer(divisao: Divisao, pai: Divisao | None) -> None:
-        chave = f"{livro.id}:{divisao.caminho}"
-        tx.run(
-            "MERGE (d:Divisao {chave: $chave}) "
-            "SET d.livro_id = $livro_id, d.caminho = $caminho, d.titulo = $titulo, "
-            "    d.tipo = $tipo, d.papel = $papel, d.profundidade = $profundidade",
-            chave=chave, livro_id=livro.id, caminho=divisao.caminho,
-            titulo=divisao.titulo or divisao.rotulo, tipo=divisao.tipo,
-            papel=divisao.papel, profundidade=divisao.profundidade,
-        )
-        if pai is None:
-            tx.run(
-                "MATCH (l:Livro {id: $id}), (d:Divisao {chave: $chave}) "
-                "MERGE (l)-[:TEM_DIVISAO]->(d)",
-                id=livro.id, chave=chave,
-            )
-        else:
-            tx.run(
-                "MATCH (p:Divisao {chave: $pai}), (d:Divisao {chave: $chave}) "
-                "MERGE (p)-[:TEM_FILHA]->(d)",
-                pai=f"{livro.id}:{pai.caminho}", chave=chave,
-            )
-        for filha in divisao.filhos:
-            descer(filha, divisao)
-
-    for raiz in livro.divisoes:
-        descer(raiz, None)
-
-
-def _gravar_fragmentos(tx, fragmentos: list[Fragmento]) -> None:
-    anterior: str | None = None
-    for fragmento in fragmentos:
-        tx.run(
-            "MERGE (f:Fragmento {chave: $chave}) "
-            "SET f.livro_id = $livro_id, f.caminho = $caminho, "
-            "    f.ordem_global = $ordem_global "
-            "WITH f MATCH (d:Divisao {chave: $div_chave}) "
-            "MERGE (d)-[:CONTEM]->(f)",
-            chave=fragmento.chave, livro_id=fragmento.livro_id,
-            caminho=fragmento.caminho, ordem_global=fragmento.ordem_global,
-            div_chave=f"{fragmento.livro_id}:{fragmento.caminho_divisao}",
-        )
-        if anterior is not None:
-            tx.run(
-                "MATCH (a:Fragmento {chave: $anterior}), (b:Fragmento {chave: $atual}) "
-                "MERGE (a)-[:PROXIMO]->(b)",
-                anterior=anterior, atual=fragmento.chave,
-            )
-        anterior = fragmento.chave
-
-
-def _gravar_notas(tx, livro: LivroV5) -> None:
-    for nota in livro.notas_rodape:
-        id_nota = nota.id or nota.ancora or nota.caminho
-        chave = f"{livro.id}:{id_nota}"
-        tx.run(
-            "MERGE (n:Nota {chave: $chave}) SET n.rotulo = $rotulo",
-            chave=chave, rotulo=nota.rotulo,
-        )
-        for caminho_ref in nota.referencias:
-            tx.run(
-                "MATCH (f:Fragmento {chave: $f_chave}) "
-                "MERGE (n:Nota {chave: $n_chave}) "
-                "MERGE (f)-[:CITA]->(n)",
-                f_chave=f"{livro.id}:{caminho_ref}", n_chave=chave,
-            )
-
-
-def gravar(livro: LivroV5, fragmentos: list[Fragmento]) -> None:
-    """MERGE em tudo — reingerir não duplica nó nem relação."""
-    with driver().session() as sessao:
-        sessao.execute_write(_gravar_livro_autores_assuntos, livro)
-        sessao.execute_write(_gravar_divisoes, livro)
-        sessao.execute_write(_gravar_fragmentos, fragmentos)
-        sessao.execute_write(_gravar_notas, livro)
-
-
-def remover(livro_id: int) -> None:
-    """Apaga Livro/Divisao/Fragmento/Nota do livro. Autor/Assunto sobrevivem
-    se outro livro ainda referencia (nunca são apagados aqui)."""
-    with driver().session() as sessao:
-        sessao.run("MATCH (f:Fragmento {livro_id: $id}) DETACH DELETE f", id=livro_id)
-        sessao.run("MATCH (d:Divisao {livro_id: $id}) DETACH DELETE d", id=livro_id)
-        sessao.run(
-            "MATCH (n:Nota) WHERE n.chave STARTS WITH $prefixo DETACH DELETE n",
-            prefixo=f"{livro_id}:",
-        )
-        sessao.run("MATCH (l:Livro {id: $id}) DETACH DELETE l", id=livro_id)
-```
-
-- [ ] **Passo 2: Modificar `research/ingerir.py`**
-
-Substituir o conteúdo inteiro por:
+- [ ] **Passo 1: Criar `comum/nlp_local.py`**
 
 ```python
-"""Orquestra o pipeline de ingestão. Cada etapa grava seu progresso antes da seguinte."""
+"""spaCy, GLiNER, GLiREL — carregados uma vez por processo e reaproveitados.
+
+Mesmo padrão de `comum/bge.py`: o custo de carregar fica pago uma vez só,
+mesmo processando muitos livros/fragmentos em sequência.
+"""
 from __future__ import annotations
 
-from comum import config
-from . import gravar_grafo, gravar_texto, gravar_vetores
-from .fonte import obter_livro
-from .fragmentar import fragmentar
+from . import config
+
+_spacy_pt = None
+_spacy_en = None
+_gliner = None
+_glirel = None
 
 
-class CoberturaInsuficiente(RuntimeError):
-    """O parser perdeu conteúdo demais — livro não entra no acervo."""
+def spacy_de(idioma: str):
+    """spaCy do idioma do fragmento. `pt` tem modelo próprio; qualquer outro
+    código cai no modelo em inglês — mesma convenção de degradação de
+    `config.config_fts_de` (idioma não mapeado não é erro, é aproximação)."""
+    global _spacy_pt, _spacy_en
+    import spacy
+
+    if (idioma or "").lower()[:2] == "pt":
+        if _spacy_pt is None:
+            _spacy_pt = spacy.load(config.SPACY_MODELO_PT)
+        return _spacy_pt
+    if _spacy_en is None:
+        _spacy_en = spacy.load(config.SPACY_MODELO_EN)
+    return _spacy_en
 
 
-def ingerir(livro_id: int, forcar: bool = False) -> dict:
-    print(f"\n=== livro {livro_id} ===")
-    print("1/5 obtendo e parseando…")
-    livro = obter_livro(livro_id)
+def gliner():
+    """GLiNER zero-shot NER, carregado sob demanda."""
+    global _gliner
+    if _gliner is None:
+        from gliner import GLiNER
 
-    cobertura = livro.diagnostico.cobertura_texto
-    print(f"    {livro.titulo} · cobertura {cobertura:.1%} · "
-          f"confiança {livro.diagnostico.confianca:.2f}")
-    if cobertura < config.COBERTURA_MINIMA and not forcar:
-        for aviso in livro.diagnostico.avisos[:5]:
-            print(f"    aviso: {aviso}")
-        raise CoberturaInsuficiente(
-            f"cobertura {cobertura:.1%} abaixo de {config.COBERTURA_MINIMA:.0%}. "
-            f"use --forcar para ignorar."
-        )
-
-    print("2/5 fragmentando…")
-    fragmentos = fragmentar(livro)
-    indexaveis = sum(1 for f in fragmentos if f.indexavel)
-    print(f"    {len(fragmentos)} fragmentos ({indexaveis} indexáveis)")
-
-    print("3/5 gravando texto no Postgres…")
-    gravados = gravar_texto.gravar(livro, fragmentos)
-    gravar_texto.marcar_etapa(livro_id, "texto", "ok")
-
-    print("4/5 vetorizando e gravando no Qdrant…")
-    try:
-        enviados = gravar_vetores.gravar(fragmentos)
-        gravar_texto.marcar_etapa(livro_id, "vetores", "ok")
-    except Exception as erro:                                      # noqa: BLE001
-        gravar_texto.marcar_etapa(livro_id, "vetores", "erro", str(erro))
-        raise
-
-    print("5/5 gravando grafo estrutural no Neo4j…")
-    try:
-        gravar_grafo.gravar(livro, fragmentos)
-        gravar_texto.marcar_etapa(livro_id, "grafo", "ok")
-    except Exception as erro:                                      # noqa: BLE001
-        gravar_texto.marcar_etapa(livro_id, "grafo", "erro", str(erro))
-        raise
-
-    gravar_texto.marcar_etapa(livro_id, "concluido", "ok")
-    print(f"    concluído: {gravados} fragmentos · {enviados} vetores\n")
-    return {"livro_id": livro_id, "titulo": livro.titulo,
-            "fragmentos": gravados, "vetores": enviados}
+        _gliner = GLiNER.from_pretrained(config.GLINER_MODELO)
+    return _gliner
 
 
-def remover(livro_id: int) -> None:
-    """Ordem inversa da escrita, para nunca sobrar órfão: Neo4j → Qdrant → Postgres."""
-    gravar_grafo.remover(livro_id)
-    gravar_vetores.remover(livro_id)
-    gravar_texto.remover(livro_id)
+def glirel():
+    """GLiREL zero-shot relation extraction, carregado sob demanda."""
+    global _glirel
+    if _glirel is None:
+        from glirel import GLiREL
+
+        _glirel = GLiREL.from_pretrained(config.GLIREL_MODELO)
+    return _glirel
 ```
 
-(A Tarefa 5 estende este arquivo de novo, acrescentando a etapa de enriquecimento.)
-
-- [ ] **Passo 3: Verificar com um livro já no acervo**
-
-Rodar: `python -m research ingerir 1656`
-Esperado: chega até `5/5 gravando grafo estrutural no Neo4j…` e `concluído: ...` sem erro.
-
-Rodar: `docker exec -i acervo-neo4j cypher-shell -u neo4j -p acervo123 "MATCH (l:Livro {id: 1656}) RETURN l.titulo, l.obra_chave"`
-Esperado: uma linha com o título do livro 1656 (Apology).
-
-Rodar: `docker exec -i acervo-neo4j cypher-shell -u neo4j -p acervo123 "MATCH (:Livro {id:1656})-[:TEM_DIVISAO]->(:Divisao)-[:CONTEM]->(f:Fragmento) RETURN count(f)"`
-Esperado: contagem igual à de fragmentos do livro 1656 no Postgres (`docker exec -i acervo-postgres psql -U acervo -d acervo -c "SELECT count(*) FROM fragmento WHERE livro_id=1656;"`).
-
-Rodar: `docker exec -i acervo-neo4j cypher-shell -u neo4j -p acervo123 "MATCH (:Fragmento {livro_id:1656})-[:PROXIMO]->(:Fragmento) RETURN count(*)"`
-Esperado: N-1, onde N é o número de fragmentos (uma cadeia contínua).
-
-Rodar: `python -m research ingerir 1656` de novo.
-Esperado: mesmas contagens acima (idempotente, `MERGE` não duplica).
-
-- [ ] **Passo 4: Commit**
+- [ ] **Passo 2: Verificar carregamento**
 
 ```bash
-git add research/gravar_grafo.py research/ingerir.py
-git commit -m "feat: grafo estrutural no Neo4j (camada 1) no pipeline de ingestao"
+python -c "
+from comum.nlp_local import spacy_de, gliner, glirel
+print(spacy_de('pt').meta['name'])
+print(spacy_de('en').meta['name'])
+print(type(gliner()).__name__)
+print(type(glirel()).__name__)
+"
+```
+
+Esperado: nomes dos modelos spaCy carregados, seguidos de `GLiNER` e `GLiREL`
+(ou o nome de classe real das bibliotecas — anotar se diferir).
+
+- [ ] **Passo 3: Commit**
+
+```bash
+git add comum/nlp_local.py
+git commit -m "feat: carregamento de spaCy/GLiNER/GLiREL como singletons de processo"
 ```
 
 ---
 
-## Tarefa 3: Enriquecimento — janelas, LLM, resolução de entidade, asserções
+## Tarefa 3: Resolução de entidade compartilhada
 
 **Arquivos:**
-- Criar: `research/enriquecer.py`
+- Criar: `research/resolver_entidade.py`
+- Modificar: `research/enriquecer.py`
 
 **Interfaces:**
-- Consome: `comum.config`, `comum.llm.obter_provedor`, `comum.llm.nivel_do_modelo`, `comum.bge.codificar_pergunta`, `comum.bge.ponto_id`, `comum.postgres.conectar`, `comum.qdrant.cliente`, `research.fragmentar.slug`, `research.consolidar.consolidar` (Tarefa 4).
-- Produz: `research.enriquecer.enriquecer(livro_id: int) -> dict` (com chaves `livro_id`, `janelas`, `ok`, `erro`).
+- Consome: `comum.config.COLECAO_ENTIDADES`, `comum.bge.codificar_pergunta`,
+  `comum.bge.ponto_id`, `comum.qdrant.cliente`, `research.fragmentar.slug`.
+- Produz: `research.resolver_entidade.resolver_entidade(nome: str, tipo: str,
+  cache: dict[str, str], nomes_por_chave: dict[str, str]) -> str` — usada tanto
+  pela extração grátis (Tarefa 4) quanto pelo enriquecimento por LLM.
 
-- [ ] **Passo 1: Criar `research/enriquecer.py`**
+Esta é a mesma função que hoje vive como `_resolver_entidade` dentro de
+`research/enriquecer.py` (linhas ~124-169) — só muda de arquivo e de nome
+(sem underscore, porque agora é compartilhada entre módulos).
+
+- [ ] **Passo 1: Criar `research/resolver_entidade.py`**
 
 ```python
-"""Janelas de fragmentos → LLM → assercao[] (append-only). Sem retry, sem backoff.
+"""Resolução de entidade — compartilhada entre a extração grátis (Tarefa 4) e o
+enriquecimento por LLM (`research/enriquecer.py`).
 
-Livro-razão, não cache: toda afirmação que o modelo faz fica gravada para sempre,
-com a assinatura de quem a fez. Erro numa janela não trava as outras — a próxima
-chamada de `research enriquecer <id>` reprocessa só o que não ficou 'ok'.
+Normalização → similaridade densa (>0,92, mesmo tipo) → nova entidade. A regra
+não muda conforme quem gerou a menção — a coleção Qdrant `entidades` é o
+dicionário canônico do acervo inteiro, e as duas vias escrevem/leem dele.
 """
+from __future__ import annotations
+
+from qdrant_client import models
+
+from comum import config
+from comum.bge import codificar_pergunta, ponto_id
+from comum.qdrant import cliente
+from .fragmentar import slug
+
+_LIMIAR_SIMILARIDADE = 0.92
+
+
+def resolver_entidade(nome: str, tipo: str, cache: dict[str, str],
+                       nomes_por_chave: dict[str, str]) -> str:
+    """Normalização → similaridade densa (>0,92, mesmo tipo) → nova entidade.
+
+    `tipo` de uma entidade vista pela primeira vez só como ponta de relação
+    (sem menção própria no mesmo grupo/janela) fica aproximado — limitação
+    aceita, ver spec mestre §8 e sub-spec §9.
+
+    `nomes_por_chave` (chave → nome canônico) é atualizado a cada chave
+    criada/reutilizada — quem monta prompt/contexto usa isto para injetar
+    nomes legíveis em vez das chaves internas normalizadas.
+    """
+    normalizado = slug(nome)
+    if not normalizado:
+        return ""
+    if normalizado in cache:
+        chave = cache[normalizado]
+        nomes_por_chave.setdefault(chave, nome)
+        return chave
+
+    denso, _ = codificar_pergunta(nome)
+    achados = cliente().query_points(
+        collection_name=config.COLECAO_ENTIDADES, query=denso, using="denso",
+        query_filter=models.Filter(must=[
+            models.FieldCondition(key="tipo", match=models.MatchValue(value=tipo))
+        ]),
+        limit=1, with_payload=True,
+    ).points
+    if achados and achados[0].score > _LIMIAR_SIMILARIDADE:
+        chave = achados[0].payload["chave"]
+        cache[normalizado] = chave
+        nomes_por_chave[chave] = achados[0].payload.get("nome_canonico", nome)
+        return chave
+
+    chave = f"entidade:{normalizado}"
+    cliente().upsert(
+        collection_name=config.COLECAO_ENTIDADES,
+        points=[models.PointStruct(
+            id=ponto_id(chave), vector={"denso": denso},
+            payload={"chave": chave, "nome_canonico": nome, "tipo": tipo},
+        )],
+        wait=True,
+    )
+    cache[normalizado] = chave
+    nomes_por_chave[chave] = nome
+    return chave
+```
+
+- [ ] **Passo 2: Modificar `research/enriquecer.py`**
+
+Trocar o bloco de imports (topo do arquivo):
+
+```python
 from __future__ import annotations
 
 import json
@@ -469,62 +416,124 @@ from . import consolidar as modulo_consolidar
 from .fragmentar import slug
 
 _LIMIAR_SIMILARIDADE = 0.92
+```
 
-_ESQUEMA_EXTRACAO = {
-    "type": "object",
-    "properties": {
-        "mencoes": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "nome": {"type": "string"},
-                    "tipo": {"type": "string",
-                             "enum": ["pessoa", "conceito", "lugar", "obra", "escola"]},
-                    "origem_caminho": {"type": "string"},
-                    "confianca": {"type": "number"},
-                },
-                "required": ["nome", "tipo", "origem_caminho", "confianca"],
-                "additionalProperties": False,
-            },
-        },
-        "relacoes": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "sujeito": {"type": "string"},
-                    "verbo": {"type": "string",
-                              "enum": ["DEFINE", "CRITICA", "CITA", "INFLUENCIA",
-                                       "OPOE", "EXEMPLIFICA"]},
-                    "objeto": {"type": "string"},
-                    "origem_caminho": {"type": "string"},
-                    "confianca": {"type": "number"},
-                },
-                "required": ["sujeito", "verbo", "objeto", "origem_caminho", "confianca"],
-                "additionalProperties": False,
-            },
-        },
-    },
-    "required": ["mencoes", "relacoes"],
-    "additionalProperties": False,
-}
+por:
 
-_SISTEMA = (
-    "Você extrai entidades e relações de um trecho de livro para um grafo de "
-    "conhecimento filosófico/literário. Tipos de entidade: pessoa, conceito, lugar, "
-    "obra, escola. Verbos de relação: DEFINE, CRITICA, CITA, INFLUENCIA, OPOE, "
-    "EXEMPLIFICA. Toda menção e toda relação DEVEM apontar, em origem_caminho, "
-    "exatamente um dos caminhos entre colchetes no texto que sustenta a afirmação — "
-    "nunca invente um caminho que não apareça no texto. Se o trecho não sustenta "
-    "nenhuma afirmação clara, devolva listas vazias. Responda só com o JSON do schema."
-)
+```python
+from __future__ import annotations
+
+import json
+
+from comum import config
+from comum.llm import Provedor, nivel_do_modelo, obter_provedor
+from comum.postgres import conectar
+from . import consolidar as modulo_consolidar
+from .resolver_entidade import resolver_entidade
+```
+
+Apagar inteira a função `_resolver_entidade` (o bloco `def _resolver_entidade(...)
+... return nome`, hoje entre a definição de `_normalizar_caminho` e
+`_gravar_assercao`).
+
+Trocar as duas chamadas que restaram, dentro de `_processar_janela`:
+
+```python
+        chave = _resolver_entidade(mencao["nome"], mencao["tipo"], cache_entidades,
+                                    nomes_por_chave)
+```
+por
+```python
+        chave = resolver_entidade(mencao["nome"], mencao["tipo"], cache_entidades,
+                                   nomes_por_chave)
+```
+
+e
+
+```python
+        chave_sujeito = _resolver_entidade(relacao["sujeito"], "conceito", cache_entidades,
+                                            nomes_por_chave)
+        chave_objeto = _resolver_entidade(relacao["objeto"], "conceito", cache_entidades,
+                                           nomes_por_chave)
+```
+por
+```python
+        chave_sujeito = resolver_entidade(relacao["sujeito"], "conceito", cache_entidades,
+                                           nomes_por_chave)
+        chave_objeto = resolver_entidade(relacao["objeto"], "conceito", cache_entidades,
+                                          nomes_por_chave)
+```
+
+- [ ] **Passo 3: Verificar que `enriquecer.py` ainda importa e roda**
+
+```bash
+python -c "from research import enriquecer; print(enriquecer.enriquecer)"
+```
+
+Esperado: imprime a referência da função sem `ImportError`/`AttributeError`
+(confirma que a extração da função não quebrou o módulo).
+
+Se LM Studio estiver rodando, opcionalmente confirmar o comportamento real:
+
+```bash
+python -m research enriquecer 1656
+```
+
+Esperado: mesmo comportamento de antes (janelas, balanço final) — a mudança foi
+só de onde a função mora, não da lógica.
+
+- [ ] **Passo 4: Commit**
+
+```bash
+git add research/resolver_entidade.py research/enriquecer.py
+git commit -m "refactor: extrai resolucao de entidade para modulo compartilhado"
+```
+
+---
+
+## Tarefa 4: Extração grátis — spaCy + GLiNER + GLiREL, por fragmento
+
+**Arquivos:**
+- Criar: `research/extrair_entidades.py`
+
+**Interfaces:**
+- Consome: `comum.config`, `comum.nlp_local.spacy_de/gliner/glirel`,
+  `comum.postgres.conectar`, `research.resolver_entidade.resolver_entidade`,
+  `research.consolidar.consolidar`.
+- Produz: `research.extrair_entidades.extrair(livro_id: int) -> dict` (chaves
+  `livro_id`, `fragmentos`, `ok`, `erro`).
+
+- [ ] **Passo 1: Criar `research/extrair_entidades.py`**
+
+```python
+"""Fragmento → spaCy (grupos de sentenças) → GLiNER (entidade) → GLiREL
+(relação) → assercao[]. Camada 2 grátis e obrigatória: roda sempre no
+`ingerir`, sem chamar LLM.
+
+Mesmo formato de asserção que o enriquecimento por LLM (mesma tabela
+`assercao`, mesmo `consolidar` noisy-OR) — só muda quem gera o voto e como.
+Erro num fragmento não trava os outros: a política é "pular", igual ao LLM.
+"""
+from __future__ import annotations
+
+import json
+
+from comum import config
+from comum.nlp_local import gliner, glirel, spacy_de
+from comum.postgres import conectar
+from .consolidar import consolidar
+from .resolver_entidade import resolver_entidade
+
+_TIPOS_ENTIDADE = ["pessoa", "conceito", "lugar", "obra", "escola"]
+_VERBOS_RELACAO = ["DEFINE", "CRITICA", "CITA", "INFLUENCIA", "OPOE", "EXEMPLIFICA"]
+_PROVEDOR = "local"
+_MODELO = "gliner_glirel"
 
 
 def _carregar_fragmentos(cursor, livro_id: int) -> list[tuple]:
     cursor.execute(
         """
-        SELECT caminho, ordem_global, n_palavras, texto
+        SELECT caminho, texto, idioma
           FROM fragmento
          WHERE livro_id = %s AND indexavel
          ORDER BY ordem_global
@@ -534,72 +543,47 @@ def _carregar_fragmentos(cursor, livro_id: int) -> list[tuple]:
     return cursor.fetchall()
 
 
-def _planejar_janelas(fragmentos: list[tuple]) -> list[list[tuple]]:
-    """Contíguas, ~JANELA_EXTRACAO tokens (aproximado por palavras × 1,3)."""
-    janelas: list[list[tuple]] = []
-    atual: list[tuple] = []
-    tokens = 0
-    for fragmento in fragmentos:
-        aprox = int(fragmento[2] * 1.3)
-        if atual and tokens + aprox > config.JANELA_EXTRACAO:
-            janelas.append(atual)
-            atual, tokens = [], 0
-        atual.append(fragmento)
-        tokens += aprox
-    if atual:
-        janelas.append(atual)
-    return janelas
+def _agrupar_sentencas(doc, limite_palavras: int) -> list:
+    """Sentenças contíguas até ~limite_palavras — cabe na janela de contexto do
+    GLiNER/GLiREL (bem menor que um Fragmento inteiro)."""
+    grupos = []
+    inicio_token: int | None = None
+    fim_token = 0
+    palavras = 0
+    for sentenca in doc.sents:
+        n = len(sentenca)
+        if inicio_token is not None and palavras + n > limite_palavras:
+            grupos.append(doc[inicio_token:fim_token])
+            inicio_token = None
+            palavras = 0
+        if inicio_token is None:
+            inicio_token = sentenca.start
+        fim_token = sentenca.end
+        palavras += n
+    if inicio_token is not None:
+        grupos.append(doc[inicio_token:fim_token])
+    return grupos
 
 
-def _mensagem(janela: list[tuple], conhecidas: list[str]) -> str:
-    corpo = "\n\n".join(f"[{caminho}] {texto}" for caminho, _, _, texto in janela)
-    if not conhecidas:
-        return corpo
-    cabecalho = ("Entidades já conhecidas neste livro (reuse o nome exato quando for "
-                 "a mesma entidade): " + ", ".join(sorted(conhecidas)[:30]) + "\n\n")
-    return cabecalho + corpo
+def _posicoes_token(grupo) -> list[tuple[int, int]]:
+    """(início, fim) em caractere de cada token do grupo, relativo a
+    `grupo.text` — mesma base de `grupo.start_char`, já que `Span.text` é
+    exatamente `doc.text[grupo.start_char:grupo.end_char]`."""
+    base = grupo.start_char
+    return [(token.idx - base, token.idx - base + len(token.text)) for token in grupo]
 
 
-def _resolver_entidade(nome: str, tipo: str, cache: dict[str, str]) -> str:
-    """Normalização → similaridade densa (>0,92, mesmo tipo) → nova entidade.
-
-    `tipo` de uma entidade vista pela primeira vez só como ponta de relação
-    (sem menção própria na mesma janela) fica aproximado — limitação aceita
-    neste sub-projeto, ver spec §8.
-    """
-    normalizado = slug(nome)
-    if not normalizado:
-        return ""
-    if normalizado in cache:
-        return cache[normalizado]
-
-    denso, _ = codificar_pergunta(nome)
-    achados = cliente().query_points(
-        collection_name=config.COLECAO_ENTIDADES, query=denso, using="denso",
-        query_filter=models.Filter(must=[
-            models.FieldCondition(key="tipo", match=models.MatchValue(value=tipo))
-        ]),
-        limit=1, with_payload=True,
-    ).points
-    if achados and achados[0].score > _LIMIAR_SIMILARIDADE:
-        chave = achados[0].payload["chave"]
-        cache[normalizado] = chave
-        return chave
-
-    chave = f"entidade:{normalizado}"
-    cliente().upsert(
-        collection_name=config.COLECAO_ENTIDADES,
-        points=[models.PointStruct(
-            id=ponto_id(chave), vector={"denso": denso},
-            payload={"chave": chave, "nome_canonico": nome, "tipo": tipo},
-        )],
-        wait=True,
-    )
-    cache[normalizado] = chave
-    return chave
+def _indices_para_entidade(posicoes: list[tuple[int, int]], inicio: int, fim: int
+                            ) -> tuple[int, int] | None:
+    """Índices de token (início, fim — AMBOS INCLUSIVOS, convenção do parâmetro
+    `ner` do GLiREL) cujo intervalo de caractere sobrepõe [inicio, fim) da
+    entidade devolvida pelo GLiNER."""
+    indices = [i for i, (ini_tok, fim_tok) in enumerate(posicoes)
+               if fim_tok > inicio and ini_tok < fim]
+    return (indices[0], indices[-1]) if indices else None
 
 
-def _gravar_assercao(cursor, enriquecimento_id: int, livro_id: int, janela: int,
+def _gravar_assercao(cursor, enriquecimento_id: int, livro_id: int, numero: int,
                       tipo: str, sujeito: str, verbo: str | None, objeto: str | None,
                       origem_caminho: str, conteudo: dict, confianca: float,
                       nivel: float) -> None:
@@ -609,89 +593,95 @@ def _gravar_assercao(cursor, enriquecimento_id: int, livro_id: int, janela: int,
             verbo, objeto, origem_caminho, conteudo, confianca, peso)
         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
         """,
-        (enriquecimento_id, livro_id, janela, tipo, sujeito, verbo, objeto,
+        (enriquecimento_id, livro_id, numero, tipo, sujeito, verbo, objeto,
          origem_caminho, json.dumps(conteudo, ensure_ascii=False),
          confianca, nivel * confianca),
     )
 
 
-def _processar_janela(cursor, enriquecimento_id: int, livro_id: int, numero: int,
-                       janela: list[tuple], cache_entidades: dict[str, str],
-                       nivel: float, provedor: Provedor) -> None:
-    caminhos_validos = {f[0] for f in janela}
-    conhecidas = list(cache_entidades.values())
-    resultado = provedor.estruturar(
-        _SISTEMA, _mensagem(janela, conhecidas), _ESQUEMA_EXTRACAO
-    )
+def _processar_fragmento(cursor, enriquecimento_id: int, livro_id: int, numero: int,
+                          caminho: str, texto: str, idioma: str,
+                          cache_entidades: dict[str, str],
+                          nomes_por_chave: dict[str, str], nivel: float) -> None:
+    doc = spacy_de(idioma)(texto)
 
-    for mencao in resultado.get("mencoes", []):
-        if mencao.get("origem_caminho") not in caminhos_validos:
+    for grupo in _agrupar_sentencas(doc, config.GLINER_LIMITE_PALAVRAS):
+        texto_grupo = grupo.text
+        entidades = gliner().predict_entities(
+            texto_grupo, _TIPOS_ENTIDADE, threshold=config.GLINER_LIMIAR
+        )
+        if not entidades:
             continue
-        chave = _resolver_entidade(mencao["nome"], mencao["tipo"], cache_entidades)
-        if not chave:
-            continue
-        _gravar_assercao(cursor, enriquecimento_id, livro_id, numero, "mencao",
-                          chave, None, None, mencao["origem_caminho"],
-                          mencao, float(mencao["confianca"]), nivel)
 
-    for relacao in resultado.get("relacoes", []):
-        if relacao.get("origem_caminho") not in caminhos_validos:
+        posicoes = _posicoes_token(grupo)
+        ner: list[list] = []
+        chaves_por_span: dict[tuple[int, int], str] = {}
+        for entidade in entidades:
+            indices = _indices_para_entidade(posicoes, entidade["start"], entidade["end"])
+            if indices is None:
+                continue
+            chave = resolver_entidade(entidade["text"], entidade["label"],
+                                       cache_entidades, nomes_por_chave)
+            if not chave:
+                continue
+            ner.append([indices[0], indices[1], entidade["label"], entidade["text"]])
+            chaves_por_span[indices] = chave
+            _gravar_assercao(cursor, enriquecimento_id, livro_id, numero, "mencao",
+                              chave, None, None, caminho,
+                              {"nome": entidade["text"], "tipo": entidade["label"]},
+                              float(entidade["score"]), nivel)
+
+        if len(ner) < 2:
             continue
-        chave_sujeito = _resolver_entidade(relacao["sujeito"], "conceito", cache_entidades)
-        chave_objeto = _resolver_entidade(relacao["objeto"], "conceito", cache_entidades)
-        if not chave_sujeito or not chave_objeto:
-            continue
-        # garante que as duas pontas também viram nó Entidade na consolidação
-        _gravar_assercao(cursor, enriquecimento_id, livro_id, numero, "mencao",
-                          chave_sujeito, None, None, relacao["origem_caminho"],
-                          {"nome": relacao["sujeito"], "tipo": "conceito"},
-                          float(relacao["confianca"]), nivel)
-        _gravar_assercao(cursor, enriquecimento_id, livro_id, numero, "mencao",
-                          chave_objeto, None, None, relacao["origem_caminho"],
-                          {"nome": relacao["objeto"], "tipo": "conceito"},
-                          float(relacao["confianca"]), nivel)
-        _gravar_assercao(cursor, enriquecimento_id, livro_id, numero, "relacao",
-                          chave_sujeito, relacao["verbo"], chave_objeto,
-                          relacao["origem_caminho"], relacao,
-                          float(relacao["confianca"]), nivel)
+        tokens = [token.text for token in grupo]
+        relacoes = glirel().predict_relations(
+            tokens, _VERBOS_RELACAO, threshold=config.GLIREL_LIMIAR,
+            ner=ner, top_k=config.GLIREL_TOP_K,
+        )
+        for relacao in relacoes:
+            posicao_sujeito = (relacao["head_pos"][0], relacao["head_pos"][-1])
+            posicao_objeto = (relacao["tail_pos"][0], relacao["tail_pos"][-1])
+            chave_sujeito = chaves_por_span.get(posicao_sujeito)
+            chave_objeto = chaves_por_span.get(posicao_objeto)
+            if not chave_sujeito or not chave_objeto:
+                continue
+            _gravar_assercao(cursor, enriquecimento_id, livro_id, numero, "relacao",
+                              chave_sujeito, relacao["label"], chave_objeto,
+                              caminho, relacao, float(relacao["score"]), nivel)
 
 
-def enriquecer(livro_id: int) -> dict:
-    nivel, rotulo = nivel_do_modelo()
-    provedor = obter_provedor()
-    ok, erro_n, total_janelas = 0, 0, 0
+def extrair(livro_id: int) -> dict:
+    nivel, rotulo = config.NIVEL_MODELO.get(f"{_PROVEDOR}:{_MODELO}", config.NIVEL_PADRAO)
+    ok, erro_n = 0, 0
 
     with conectar() as conexao:
         with conexao.cursor() as cursor:
             fragmentos = _carregar_fragmentos(cursor, livro_id)
-            janelas = _planejar_janelas(fragmentos)
-            total_janelas = len(janelas)
 
             cursor.execute(
                 """
                 INSERT INTO enriquecimento (livro_id, provedor, modelo, nivel, rotulo_nivel)
                 VALUES (%s,%s,%s,%s,%s) RETURNING id
                 """,
-                (livro_id, config.LLM_PROVEDOR, config.LLM_MODELO, nivel, rotulo),
+                (livro_id, _PROVEDOR, _MODELO, nivel, rotulo),
             )
             enriquecimento_id = cursor.fetchone()[0]
 
-            for numero, janela in enumerate(janelas, start=1):
+            cache_entidades: dict[str, str] = {}
+            nomes_por_chave: dict[str, str] = {}
+            for numero, (caminho, texto, idioma) in enumerate(fragmentos, start=1):
                 cursor.execute(
                     """
                     INSERT INTO enriquecimento_janela
                         (enriquecimento_id, janela, caminho_inicio, caminho_fim, estado)
                     VALUES (%s,%s,%s,%s,'pendente')
                     """,
-                    (enriquecimento_id, numero, janela[0][0], janela[-1][0]),
+                    (enriquecimento_id, numero, caminho, caminho),
                 )
-
-            cache_entidades: dict[str, str] = {}
-            for numero, janela in enumerate(janelas, start=1):
-                print(f"    janela {numero}/{total_janelas}…")
                 try:
-                    _processar_janela(cursor, enriquecimento_id, livro_id, numero,
-                                       janela, cache_entidades, nivel, provedor)
+                    _processar_fragmento(cursor, enriquecimento_id, livro_id, numero,
+                                          caminho, texto, idioma,
+                                          cache_entidades, nomes_por_chave, nivel)
                     cursor.execute(
                         "UPDATE enriquecimento_janela SET estado='ok', atualizado_em=now() "
                         "WHERE enriquecimento_id=%s AND janela=%s",
@@ -712,218 +702,75 @@ def enriquecer(livro_id: int) -> dict:
                 (ok, erro_n, enriquecimento_id),
             )
 
-    print(f"    enriquecimento {livro_id} · {config.LLM_PROVEDOR}:{config.LLM_MODELO} · "
-          f"{total_janelas} janelas · {ok} ok · {erro_n} erro")
-    if erro_n:
-        print(f"    para tentar de novo:  python -m research enriquecer {livro_id}")
-
-    modulo_consolidar.consolidar([livro_id])
-    return {"livro_id": livro_id, "janelas": total_janelas, "ok": ok, "erro": erro_n}
+    print(f"    conhecimento (grátis) {livro_id} · {_PROVEDOR}:{_MODELO} · "
+          f"{len(fragmentos)} fragmentos · {ok} ok · {erro_n} erro")
+    consolidar([livro_id])
+    return {"livro_id": livro_id, "fragmentos": len(fragmentos), "ok": ok, "erro": erro_n}
 ```
 
-Este arquivo importa `research.consolidar`, criado na Tarefa 4 — a ordem das tarefas importa aqui: **Tarefa 4 antes de rodar de verdade**, mas o arquivo pode ser criado agora (import só falha ao *executar*, não ao editar).
-
-- [ ] **Passo 2: Commit**
+- [ ] **Passo 2: Verificar em um livro já no acervo (sem LM Studio — confirma independência de LLM)**
 
 ```bash
-git add research/enriquecer.py
-git commit -m "feat: enriquecimento por LLM em janelas, com resolucao de entidade e livro-razao"
+python -c "
+from research.extrair_entidades import extrair
+print(extrair(1656))
+"
 ```
 
-(A verificação de execução real fica para o fim da Tarefa 4, que também precisa existir para `enriquecer()` completar sem erro de import.)
+Esperado: dict `{'livro_id': 1656, 'fragmentos': N, 'ok': N, 'erro': 0 (ou baixo)}`,
+sem nenhuma tentativa de conexão com LM Studio/OpenAI.
 
----
+Rodar:
 
-## Tarefa 4: Consolidação — asserções → grafo de conhecimento
-
-**Arquivos:**
-- Criar: `research/consolidar.py`
-
-**Interfaces:**
-- Consome: `comum.postgres.conectar`, `comum.neo4j.driver`.
-- Produz: `research.consolidar.consolidar(livro_ids: list[int]) -> dict` (com chave `entidades`).
-
-- [ ] **Passo 1: Criar `research/consolidar.py`**
-
-```python
-"""assercao[] → nós Entidade + arestas MENCIONA/RELACIONA no Neo4j.
-
-Puramente derivado do que já está em Postgres: não chama LLM, pode rodar de novo
-a qualquer momento (mudou NIVEL_MODELO ou a fórmula) sem gastar um token.
-Fórmula noisy-OR (§8 da spec): peso_final = 1 − Π(1 − pesoᵢ), onde pesoᵢ = nível
-do modelo × confiança declarada. Concordância acumula: dois modelos fracos
-concordando ultrapassam um forte sozinho.
-"""
-from __future__ import annotations
-
-from comum.neo4j import driver
-from comum.postgres import conectar
-
-
-def _entidades_afetadas(cursor, livro_ids: list[int]) -> set[str]:
-    cursor.execute(
-        """
-        SELECT sujeito FROM assercao WHERE livro_id = ANY(%s) AND tipo='mencao'
-        UNION
-        SELECT sujeito FROM assercao WHERE livro_id = ANY(%s) AND tipo='relacao'
-        UNION
-        SELECT objeto FROM assercao
-         WHERE livro_id = ANY(%s) AND tipo='relacao' AND objeto IS NOT NULL
-        """,
-        (livro_ids, livro_ids, livro_ids),
-    )
-    return {linha[0] for linha in cursor.fetchall()}
-
-
-def _noisy_or(linhas: list[tuple], indice_confianca: int, indice_nivel: int) -> float:
-    complemento = 1.0
-    for linha in linhas:
-        complemento *= (1 - linha[indice_nivel] * linha[indice_confianca])
-    return 1 - complemento
-
-
-def _linhas_mencao(cursor, chave: str) -> list[tuple]:
-    """(confianca, nivel, modelo, conteudo, enriquecimento_id, origem_caminho, livro_id)."""
-    cursor.execute(
-        """
-        SELECT a.confianca, e.nivel, e.modelo, a.conteudo, a.enriquecimento_id,
-               a.origem_caminho, a.livro_id
-          FROM assercao a JOIN enriquecimento e ON e.id = a.enriquecimento_id
-         WHERE a.sujeito = %s AND a.tipo = 'mencao'
-        """,
-        (chave,),
-    )
-    return cursor.fetchall()
-
-
-def _gravar_entidade(tx, chave: str, linhas: list[tuple]) -> None:
-    peso_final = _noisy_or(linhas, 0, 1)
-    nome_canonico = linhas[0][3].get("nome", chave)
-    tipo = linhas[0][3].get("tipo", "conceito")
-    aliases = sorted({l[3].get("nome", "") for l in linhas} - {nome_canonico, ""})
-    tx.run(
-        "MERGE (e:Entidade {chave: $chave}) "
-        "SET e.nome_canonico=$nome, e.tipo=$tipo, e.aliases=$aliases, e.peso=$peso, "
-        "    e.concordancia=$concordancia, e.nivel_max=$nivel_max, e.modelos=$modelos",
-        chave=chave, nome=nome_canonico, tipo=tipo, aliases=aliases, peso=peso_final,
-        concordancia=len({l[4] for l in linhas}),
-        nivel_max=max(l[1] for l in linhas), modelos=sorted({l[2] for l in linhas}),
-    )
-    por_fragmento: dict[str, list[tuple]] = {}
-    for linha in linhas:
-        por_fragmento.setdefault(f"{linha[6]}:{linha[5]}", []).append(linha)
-    for chave_fragmento, grupo in por_fragmento.items():
-        tx.run(
-            "MATCH (f:Fragmento {chave: $f_chave}), (e:Entidade {chave: $e_chave}) "
-            "MERGE (f)-[m:MENCIONA]->(e) "
-            "SET m.peso=$peso, m.concordancia=$concordancia, "
-            "    m.nivel_max=$nivel_max, m.modelos=$modelos",
-            f_chave=chave_fragmento, e_chave=chave, peso=_noisy_or(grupo, 0, 1),
-            concordancia=len({l[4] for l in grupo}),
-            nivel_max=max(l[1] for l in grupo), modelos=sorted({l[2] for l in grupo}),
-        )
-
-
-def _linhas_relacao(cursor, livro_ids: list[int]) -> dict[tuple[str, str, str], list[tuple]]:
-    cursor.execute(
-        """
-        SELECT a.sujeito, a.verbo, a.objeto, a.confianca, e.nivel, e.modelo,
-               a.origem_caminho, a.enriquecimento_id
-          FROM assercao a JOIN enriquecimento e ON e.id = a.enriquecimento_id
-         WHERE a.tipo = 'relacao'
-           AND (a.sujeito, a.verbo, a.objeto) IN (
-               SELECT DISTINCT sujeito, verbo, objeto FROM assercao
-                WHERE livro_id = ANY(%s) AND tipo = 'relacao'
-           )
-        """,
-        (livro_ids,),
-    )
-    grupos: dict[tuple[str, str, str], list[tuple]] = {}
-    for linha in cursor.fetchall():
-        grupos.setdefault((linha[0], linha[1], linha[2]), []).append(linha)
-    return grupos
-
-
-def _gravar_relacao(tx, sujeito: str, verbo: str, objeto: str, linhas: list[tuple]) -> None:
-    tx.run(
-        "MATCH (s:Entidade {chave: $sujeito}), (o:Entidade {chave: $objeto}) "
-        "MERGE (s)-[r:RELACIONA {verbo: $verbo}]->(o) "
-        "SET r.peso=$peso, r.concordancia=$concordancia, "
-        "    r.nivel_max=$nivel_max, r.modelos=$modelos, r.origens=$origens",
-        sujeito=sujeito, objeto=objeto, verbo=verbo, peso=_noisy_or(linhas, 3, 4),
-        concordancia=len({l[7] for l in linhas}),
-        nivel_max=max(l[4] for l in linhas), modelos=sorted({l[5] for l in linhas}),
-        origens=sorted({l[6] for l in linhas}),
-    )
-
-
-def consolidar(livro_ids: list[int]) -> dict:
-    with conectar() as conexao:
-        with conexao.cursor() as cursor:
-            chaves = _entidades_afetadas(cursor, livro_ids)
-            linhas_por_entidade = {chave: _linhas_mencao(cursor, chave) for chave in chaves}
-            grupos_relacao = _linhas_relacao(cursor, livro_ids)
-
-    with driver().session() as sessao:
-        for chave, linhas in linhas_por_entidade.items():
-            if linhas:
-                sessao.execute_write(_gravar_entidade, chave, linhas)
-        for (sujeito, verbo, objeto), linhas in grupos_relacao.items():
-            sessao.execute_write(_gravar_relacao, sujeito, verbo, objeto, linhas)
-
-    return {"entidades": len(chaves)}
+```bash
+docker exec -i acervo-postgres psql -U acervo -d acervo -c "SELECT provedor, modelo, count(*) FROM enriquecimento e JOIN assercao a ON a.enriquecimento_id=e.id WHERE e.livro_id=1656 GROUP BY provedor, modelo;"
 ```
 
-- [ ] **Passo 2: Verificar o enriquecimento e a consolidação ponta a ponta**
+Esperado: linha `local | gliner_glirel | <N> `, N > 0.
 
-**Pré-requisito:** LM Studio rodando em `http://localhost:1234/v1` com `qwen/qwen3.5-9b` (ou o modelo configurado em `LLM_MODELO`) carregado.
+Rodar:
 
-Rodar: `python -m research enriquecer 1656`
-Esperado: uma linha `janela N/M…` por janela, terminando em
-`enriquecimento 1656 · local:qwen/qwen3.5-9b · M janelas · X ok · Y erro`.
+```bash
+python -c "
+from research.consolidar import consolidar
+print(consolidar([1656]))
+"
+docker exec -i acervo-neo4j cypher-shell -u neo4j -p acervo123 "MATCH (e:Entidade) RETURN e.nome_canonico, e.tipo, e.peso ORDER BY e.peso DESC LIMIT 5"
+```
 
-Rodar: `docker exec -i acervo-postgres psql -U acervo -d acervo -c "SELECT tipo, count(*) FROM assercao WHERE livro_id=1656 GROUP BY tipo;"`
-Esperado: pelo menos uma linha `mencao` com contagem > 0 (se o livro tiver alguma entidade reconhecível — Apology de Platão deve mencionar `socrates`, `atenas`, etc).
-
-Rodar: `docker exec -i acervo-neo4j cypher-shell -u neo4j -p acervo123 "MATCH (e:Entidade) RETURN e.nome_canonico, e.tipo, e.peso ORDER BY e.peso DESC LIMIT 5"`
-Esperado: até 5 entidades com peso entre 0 e 1 (peso de um único modelo local ~0,36, conforme §8 da spec mestre).
-
-Rodar: `docker exec -i acervo-neo4j cypher-shell -u neo4j -p acervo123 "MATCH (:Fragmento)-[m:MENCIONA]->(:Entidade) RETURN count(m)"`
-Esperado: contagem > 0.
-
-Rodar: `python -m research consolidar 1656` de novo (sem reenriquecer).
-Esperado: `consolidado: N entidades afetadas` e as contagens acima **inalteradas** — confirma que reconsolidar sem novo enriquecimento é idempotente e não gasta token.
+Esperado: até 5 entidades, peso baixo (em torno de 0,1-0,35, condizente com um
+único provedor de nível "baixo" e confiança do GLiNER/GLiREL variável).
 
 - [ ] **Passo 3: Commit**
 
 ```bash
-git add research/consolidar.py
-git commit -m "feat: consolidacao noisy-OR de assercoes em Entidade/MENCIONA/RELACIONA"
+git add research/extrair_entidades.py
+git commit -m "feat: extracao gratis de entidade/relacao (spaCy+GLiNER+GLiREL) por fragmento"
 ```
 
 ---
 
-## Tarefa 5: CLI de enriquecimento e pipeline completo
+## Tarefa 5: Desacoplar o LLM do `ingerir`
 
 **Arquivos:**
-- Modificar: `research/cli.py`
 - Modificar: `research/ingerir.py`
+- Modificar: `research/cli.py`
 
 **Interfaces:**
-- Consome: `research.enriquecer.enriquecer`, `research.consolidar.consolidar`.
-- Produz: `research.ingerir.ingerir(livro_id: int, forcar: bool = False, enriquecer: bool = True) -> dict` (assinatura estendida); comandos `python -m research enriquecer`/`consolidar`; flag `--sem-enriquecer` em `ingerir`.
+- Consome: `research.extrair_entidades.extrair`.
+- Produz: `research.ingerir.ingerir(livro_id: int, forcar: bool = False) -> dict`
+  (perde o parâmetro `enriquecer`); CLI perde a flag `--sem-enriquecer`;
+  `research enriquecer`/`research consolidar` continuam existindo, inalterados,
+  como comandos manuais.
 
-- [ ] **Passo 1: Modificar `research/ingerir.py`**
-
-Substituir o conteúdo inteiro por:
+- [ ] **Passo 1: Substituir `research/ingerir.py`**
 
 ```python
 """Orquestra o pipeline de ingestão. Cada etapa grava seu progresso antes da seguinte."""
 from __future__ import annotations
 
 from comum import config
-from . import enriquecer as modulo_enriquecer
-from . import gravar_grafo, gravar_texto, gravar_vetores
+from . import extrair_entidades, gravar_grafo, gravar_texto, gravar_vetores
 from .fonte import obter_livro
 from .fragmentar import fragmentar
 
@@ -932,9 +779,9 @@ class CoberturaInsuficiente(RuntimeError):
     """O parser perdeu conteúdo demais — livro não entra no acervo."""
 
 
-def ingerir(livro_id: int, forcar: bool = False, enriquecer: bool = True) -> dict:
+def ingerir(livro_id: int, forcar: bool = False) -> dict:
     print(f"\n=== livro {livro_id} ===")
-    print("1/5 obtendo e parseando…")
+    print("1/6 obtendo e parseando…")
     livro = obter_livro(livro_id)
 
     cobertura = livro.diagnostico.cobertura_texto
@@ -948,16 +795,16 @@ def ingerir(livro_id: int, forcar: bool = False, enriquecer: bool = True) -> dic
             f"use --forcar para ignorar."
         )
 
-    print("2/5 fragmentando…")
+    print("2/6 fragmentando…")
     fragmentos = fragmentar(livro)
     indexaveis = sum(1 for f in fragmentos if f.indexavel)
     print(f"    {len(fragmentos)} fragmentos ({indexaveis} indexáveis)")
 
-    print("3/5 gravando texto no Postgres…")
+    print("3/6 gravando texto no Postgres…")
     gravados = gravar_texto.gravar(livro, fragmentos)
     gravar_texto.marcar_etapa(livro_id, "texto", "ok")
 
-    print("4/5 vetorizando e gravando no Qdrant…")
+    print("4/6 vetorizando e gravando no Qdrant…")
     try:
         enviados = gravar_vetores.gravar(fragmentos)
         gravar_texto.marcar_etapa(livro_id, "vetores", "ok")
@@ -965,7 +812,7 @@ def ingerir(livro_id: int, forcar: bool = False, enriquecer: bool = True) -> dic
         gravar_texto.marcar_etapa(livro_id, "vetores", "erro", str(erro))
         raise
 
-    print("5/5 gravando grafo estrutural no Neo4j…")
+    print("5/6 gravando grafo estrutural no Neo4j…")
     try:
         gravar_grafo.gravar(livro, fragmentos)
         gravar_texto.marcar_etapa(livro_id, "grafo", "ok")
@@ -973,14 +820,13 @@ def ingerir(livro_id: int, forcar: bool = False, enriquecer: bool = True) -> dic
         gravar_texto.marcar_etapa(livro_id, "grafo", "erro", str(erro))
         raise
 
-    if enriquecer:
-        print("    enriquecendo com LLM…")
-        try:
-            modulo_enriquecer.enriquecer(livro_id)
-            gravar_texto.marcar_etapa(livro_id, "conhecimento", "ok")
-        except Exception as erro:                                  # noqa: BLE001
-            gravar_texto.marcar_etapa(livro_id, "conhecimento", "erro", str(erro))
-            raise
+    print("6/6 extraindo conhecimento (spaCy+GLiNER+GLiREL, sem LLM)…")
+    try:
+        extrair_entidades.extrair(livro_id)
+        gravar_texto.marcar_etapa(livro_id, "conhecimento", "ok")
+    except Exception as erro:                                      # noqa: BLE001
+        gravar_texto.marcar_etapa(livro_id, "conhecimento", "erro", str(erro))
+        raise
 
     gravar_texto.marcar_etapa(livro_id, "concluido", "ok")
     print(f"    concluído: {gravados} fragmentos · {enviados} vetores\n")
@@ -997,176 +843,64 @@ def remover(livro_id: int) -> None:
 
 - [ ] **Passo 2: Modificar `research/cli.py`**
 
-Substituir o conteúdo inteiro por:
+Trocar a assinatura de chamada dentro de `_ingerir`:
 
 ```python
-"""Comandos de pesquisa: python -m research <comando>
-
-Esta camada só ESCREVE no acervo. Nunca lê para responder pergunta.
-"""
-from __future__ import annotations
-
-import argparse
-import sys
-
-from comum.postgres import conectar
-from . import consolidar as modulo_consolidar
-from . import enriquecer as modulo_enriquecer
-from . import ingerir as modulo_ingerir
-from .fonte import descobrir
-
-
-def _descobrir(lidos) -> int:
-    achados = descobrir(lidos.termo, idioma=lidos.idioma, limite=lidos.limite)
-    if not achados:
-        print("nada encontrado.")
-        return 1
-    print(f"\n {'id':>7}  {'título':45s} {'autor':28s} {'idi':4s} {'downloads':>10s}")
-    for bruto in achados:
-        autores = ", ".join(a["name"] for a in bruto.get("authors", [])) or "—"
-        idiomas = ",".join(bruto.get("languages", []))
-        print(f" {bruto['id']:>7}  {bruto['title'][:45]:45s} {autores[:28]:28s} "
-              f"{idiomas[:4]:4s} {bruto.get('download_count', 0):>10,}")
-    ids = " ".join(str(b["id"]) for b in achados[:5])
-    print(f"\n ingerir:  python -m research ingerir {ids}\n")
-
-    if lidos.ingerir_todos:
-        for bruto in achados:
-            modulo_ingerir.ingerir(bruto["id"], forcar=lidos.forcar)
-    return 0
-
-
-def _ingerir(lidos) -> int:
-    ok, falhos = 0, []
-    for livro_id in lidos.ids:
-        try:
             modulo_ingerir.ingerir(livro_id, forcar=lidos.forcar,
                                     enriquecer=not lidos.sem_enriquecer)
-            ok += 1
-        except Exception as erro:                                  # noqa: BLE001
-            print(f"    FALHOU: {erro}\n")
-            falhos.append(livro_id)
-    print(f"balanço: {ok} ingeridos · {len(falhos)} falhos"
-          + (f" ({', '.join(map(str, falhos))})" if falhos else ""))
-    return 1 if falhos else 0
-
-
-def _enriquecer(lidos) -> int:
-    for livro_id in lidos.ids:
-        modulo_enriquecer.enriquecer(livro_id)
-    return 0
-
-
-def _consolidar(lidos) -> int:
-    resultado = modulo_consolidar.consolidar(lidos.ids)
-    print(f"consolidado: {resultado['entidades']} entidades afetadas")
-    return 0
-
-
-def _listar() -> int:
-    with conectar() as conexao:
-        linhas = conexao.execute(
-            """
-            SELECT l.id, l.titulo, l.cobertura, count(f.caminho) AS fragmentos,
-                   coalesce(i.etapa, 'sem ingestão') AS etapa
-              FROM livro l
-              LEFT JOIN fragmento f ON f.livro_id = l.id
-              LEFT JOIN ingestao  i ON i.livro_id = l.id
-             GROUP BY l.id, l.titulo, l.cobertura, i.etapa
-             ORDER BY l.id
-            """
-        ).fetchall()
-    if not linhas:
-        print("acervo vazio. rode:  python -m research descobrir \"<termo>\"")
-        return 0
-    print(f"\n {'id':>7}  {'título':45s} {'cob':>6s} {'frag':>7s}  etapa")
-    for livro_id, titulo, cobertura, fragmentos, etapa in linhas:
-        print(f" {livro_id:>7}  {titulo[:45]:45s} {cobertura or 0:>6.1%} "
-              f"{fragmentos:>7}  {etapa}")
-    print()
-    return 0
-
-
-def _remover(lidos) -> int:
-    for livro_id in lidos.ids:
-        modulo_ingerir.remover(livro_id)
-        print(f"removido: {livro_id}")
-    return 0
-
-
-def main(argumentos: list[str] | None = None) -> int:
-    analisador = argparse.ArgumentParser(
-        prog="python -m research",
-        description="Pesquisa livros e escreve no acervo.",
-    )
-    sub = analisador.add_subparsers(dest="comando", required=True)
-
-    p = sub.add_parser("descobrir", help="procura candidatos no Gutendex")
-    p.add_argument("termo")
-    p.add_argument("--idioma", default=None)
-    p.add_argument("--limite", type=int, default=10)
-    p.add_argument("--ingerir-todos", action="store_true", dest="ingerir_todos")
-    p.add_argument("--forcar", action="store_true")
-
-    p = sub.add_parser("ingerir", help="estrutura e grava no acervo")
-    p.add_argument("ids", nargs="+", type=int)
-    p.add_argument("--forcar", action="store_true",
-                   help="ignora a porta de cobertura mínima")
-    p.add_argument("--sem-enriquecer", action="store_true", dest="sem_enriquecer",
-                   help="pula a etapa de enriquecimento por LLM (mais rápido, sem custo)")
-
-    p = sub.add_parser("enriquecer",
-                       help="roda só a etapa de conhecimento (LLM) sobre livro já ingerido")
-    p.add_argument("ids", nargs="+", type=int)
-
-    p = sub.add_parser("consolidar",
-                       help="reconsolida assercao[] -> grafo, sem chamar LLM")
-    p.add_argument("ids", nargs="+", type=int)
-
-    sub.add_parser("listar", help="mostra o acervo atual")
-
-    p = sub.add_parser("remover", help="apaga o livro dos bancos")
-    p.add_argument("ids", nargs="+", type=int)
-
-    lidos = analisador.parse_args(argumentos)
-    if lidos.comando == "descobrir":
-        return _descobrir(lidos)
-    if lidos.comando == "ingerir":
-        return _ingerir(lidos)
-    if lidos.comando == "enriquecer":
-        return _enriquecer(lidos)
-    if lidos.comando == "consolidar":
-        return _consolidar(lidos)
-    if lidos.comando == "listar":
-        return _listar()
-    return _remover(lidos)
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+```
+por
+```python
+            modulo_ingerir.ingerir(livro_id, forcar=lidos.forcar)
 ```
 
-- [ ] **Passo 3: Verificar o pipeline completo**
+Remover a linha da flag no parser de `ingerir` (dentro de `main`):
 
-**Pré-requisito:** LM Studio rodando (como na Tarefa 4).
+```python
+    p.add_argument("--sem-enriquecer", action="store_true", dest="sem_enriquecer",
+                   help="pula a etapa de enriquecimento por LLM (mais rápido, sem custo)")
+```
 
-Rodar: `python -m research ingerir 1656`
-Esperado: `1/5`...`5/5` + `enriquecendo com LLM…` + `enriquecimento 1656 · ... · N janelas · X ok · Y erro` + `concluído: ...`.
+(As linhas de `enriquecer`/`consolidar` sub-parsers e `_enriquecer`/`_consolidar`
+funções continuam exatamente como estão — não mudam.)
 
-Rodar: `docker exec -i acervo-postgres psql -U acervo -d acervo -c "SELECT etapa, estado FROM ingestao WHERE livro_id=1656;"`
+- [ ] **Passo 3: Verificar o pipeline completo sem LLM**
+
+**Sem LM Studio rodando** (confirma que o `ingerir` nunca depende de LLM):
+
+```bash
+python -m research ingerir 1656
+```
+
+Esperado: `1/6`...`6/6` + `concluído: ...`, sem nenhuma tentativa de rede para
+LM Studio/OpenAI, sem a palavra "enriquecendo" (não existe mais nesse caminho).
+
+```bash
+docker exec -i acervo-postgres psql -U acervo -d acervo -c "SELECT etapa, estado FROM ingestao WHERE livro_id=1656;"
+```
+
 Esperado: `concluido | ok`.
 
-Rodar: `python -m research ingerir 2680 --sem-enriquecer` (Meditations, também já no acervo)
-Esperado: pula direto de `5/5` para `concluído: ...`, sem a linha `enriquecendo com LLM…`. Confirma a flag.
+```bash
+python -m research ingerir 1656 --forcar
+```
 
-Rodar: `docker exec -i acervo-postgres psql -U acervo -d acervo -c "SELECT etapa FROM ingestao WHERE livro_id=2680;"`
-Esperado: `concluido` (chegou ao fim mesmo sem enriquecer).
+Esperado: roda de novo sem erro (idempotente — `gravar_grafo`/`extrair_entidades`
+usam `MERGE`/livro-razão append-only).
+
+Confirmar que a flag antiga sumiu:
+
+```bash
+python -m research ingerir --help
+```
+
+Esperado: **sem** `--sem-enriquecer` na lista de opções.
 
 - [ ] **Passo 4: Commit**
 
 ```bash
-git add research/cli.py research/ingerir.py
-git commit -m "feat: comandos enriquecer/consolidar e flag --sem-enriquecer no pipeline"
+git add research/ingerir.py research/cli.py
+git commit -m "refactor: desacopla LLM do ingerir, conhecimento gratis vira etapa obrigatoria"
 ```
 
 ---
@@ -1179,11 +913,10 @@ git commit -m "feat: comandos enriquecer/consolidar e flag --sem-enriquecer no p
 
 **Interfaces:**
 - Consome: `comum.qdrant.cliente`, `comum.neo4j.driver`.
-- Produz: `infra status` com contagem comparada Postgres × Qdrant × Neo4j; `research listar` com colunas `qd`/`neo` e etapa `parcial` quando divergem.
+- Produz: `infra status` com contagem comparada Postgres × Qdrant × Neo4j;
+  `research listar` com colunas `qd`/`neo` e etapa `parcial` quando divergem.
 
-- [ ] **Passo 1: Modificar `infra/cli.py`**
-
-Substituir o conteúdo inteiro por:
+- [ ] **Passo 1: Substituir `infra/cli.py`**
 
 ```python
 """Comandos de infraestrutura: python -m infra <comando>"""
@@ -1262,77 +995,19 @@ if __name__ == "__main__":
 
 - [ ] **Passo 2: Modificar `research/cli.py`**
 
-Substituir o conteúdo inteiro por:
+Acrescentar aos imports do topo:
 
 ```python
-"""Comandos de pesquisa: python -m research <comando>
-
-Esta camada só ESCREVE no acervo. Nunca lê para responder pergunta.
-"""
-from __future__ import annotations
-
-import argparse
-import sys
-
 from qdrant_client import models
 
 from comum import config
 from comum.neo4j import driver
-from comum.postgres import conectar
 from comum.qdrant import cliente
-from . import consolidar as modulo_consolidar
-from . import enriquecer as modulo_enriquecer
-from . import ingerir as modulo_ingerir
-from .fonte import descobrir
+```
 
+Substituir a função `_listar` inteira:
 
-def _descobrir(lidos) -> int:
-    achados = descobrir(lidos.termo, idioma=lidos.idioma, limite=lidos.limite)
-    if not achados:
-        print("nada encontrado.")
-        return 1
-    print(f"\n {'id':>7}  {'título':45s} {'autor':28s} {'idi':4s} {'downloads':>10s}")
-    for bruto in achados:
-        autores = ", ".join(a["name"] for a in bruto.get("authors", [])) or "—"
-        idiomas = ",".join(bruto.get("languages", []))
-        print(f" {bruto['id']:>7}  {bruto['title'][:45]:45s} {autores[:28]:28s} "
-              f"{idiomas[:4]:4s} {bruto.get('download_count', 0):>10,}")
-    ids = " ".join(str(b["id"]) for b in achados[:5])
-    print(f"\n ingerir:  python -m research ingerir {ids}\n")
-
-    if lidos.ingerir_todos:
-        for bruto in achados:
-            modulo_ingerir.ingerir(bruto["id"], forcar=lidos.forcar)
-    return 0
-
-
-def _ingerir(lidos) -> int:
-    ok, falhos = 0, []
-    for livro_id in lidos.ids:
-        try:
-            modulo_ingerir.ingerir(livro_id, forcar=lidos.forcar,
-                                    enriquecer=not lidos.sem_enriquecer)
-            ok += 1
-        except Exception as erro:                                  # noqa: BLE001
-            print(f"    FALHOU: {erro}\n")
-            falhos.append(livro_id)
-    print(f"balanço: {ok} ingeridos · {len(falhos)} falhos"
-          + (f" ({', '.join(map(str, falhos))})" if falhos else ""))
-    return 1 if falhos else 0
-
-
-def _enriquecer(lidos) -> int:
-    for livro_id in lidos.ids:
-        modulo_enriquecer.enriquecer(livro_id)
-    return 0
-
-
-def _consolidar(lidos) -> int:
-    resultado = modulo_consolidar.consolidar(lidos.ids)
-    print(f"consolidado: {resultado['entidades']} entidades afetadas")
-    return 0
-
-
+```python
 def _listar() -> int:
     with conectar() as conexao:
         linhas = conexao.execute(
@@ -1372,81 +1047,38 @@ def _listar() -> int:
               f"{fragmentos_pg:>6} {fragmentos_qd:>6} {fragmentos_neo:>6}  {etapa_exibida}")
     print()
     return 0
-
-
-def _remover(lidos) -> int:
-    for livro_id in lidos.ids:
-        modulo_ingerir.remover(livro_id)
-        print(f"removido: {livro_id}")
-    return 0
-
-
-def main(argumentos: list[str] | None = None) -> int:
-    analisador = argparse.ArgumentParser(
-        prog="python -m research",
-        description="Pesquisa livros e escreve no acervo.",
-    )
-    sub = analisador.add_subparsers(dest="comando", required=True)
-
-    p = sub.add_parser("descobrir", help="procura candidatos no Gutendex")
-    p.add_argument("termo")
-    p.add_argument("--idioma", default=None)
-    p.add_argument("--limite", type=int, default=10)
-    p.add_argument("--ingerir-todos", action="store_true", dest="ingerir_todos")
-    p.add_argument("--forcar", action="store_true")
-
-    p = sub.add_parser("ingerir", help="estrutura e grava no acervo")
-    p.add_argument("ids", nargs="+", type=int)
-    p.add_argument("--forcar", action="store_true",
-                   help="ignora a porta de cobertura mínima")
-    p.add_argument("--sem-enriquecer", action="store_true", dest="sem_enriquecer",
-                   help="pula a etapa de enriquecimento por LLM (mais rápido, sem custo)")
-
-    p = sub.add_parser("enriquecer",
-                       help="roda só a etapa de conhecimento (LLM) sobre livro já ingerido")
-    p.add_argument("ids", nargs="+", type=int)
-
-    p = sub.add_parser("consolidar",
-                       help="reconsolida assercao[] -> grafo, sem chamar LLM")
-    p.add_argument("ids", nargs="+", type=int)
-
-    sub.add_parser("listar", help="mostra o acervo atual")
-
-    p = sub.add_parser("remover", help="apaga o livro dos bancos")
-    p.add_argument("ids", nargs="+", type=int)
-
-    lidos = analisador.parse_args(argumentos)
-    if lidos.comando == "descobrir":
-        return _descobrir(lidos)
-    if lidos.comando == "ingerir":
-        return _ingerir(lidos)
-    if lidos.comando == "enriquecer":
-        return _enriquecer(lidos)
-    if lidos.comando == "consolidar":
-        return _consolidar(lidos)
-    if lidos.comando == "listar":
-        return _listar()
-    return _remover(lidos)
-
-
-if __name__ == "__main__":
-    sys.exit(main())
 ```
 
 - [ ] **Passo 3: Verificar**
 
-Rodar: `python -m infra status`
-Esperado: `acervo: N livros · M fragmentos`, sem linha de divergência (Postgres/Qdrant/Neo4j batendo, já que a Tarefa 2/5 ingeriu o grafo dos mesmos livros).
+```bash
+python -m infra status
+```
 
-Rodar: `python -m research listar`
-Esperado: colunas `pg`/`qd`/`neo` com o mesmo número em cada linha, etapa `concluido` (não `parcial`) para os livros já ingeridos com grafo.
+Esperado: `acervo: N livros · M fragmentos`, sem linha de divergência (Postgres/
+Qdrant/Neo4j batendo — Tarefa 5 já ingeriu o grafo dos livros de teste).
 
-Rodar: `docker exec -i acervo-neo4j cypher-shell -u neo4j -p acervo123 "MATCH (f:Fragmento {livro_id: 1656}) DETACH DELETE f"` (simula divergência de propósito)
-Rodar: `python -m research listar` de novo.
+```bash
+python -m research listar
+```
+
+Esperado: colunas `pg`/`qd`/`neo` com o mesmo número em cada linha, etapa
+`concluido` para os livros já ingeridos com grafo.
+
+Simular divergência de propósito:
+
+```bash
+docker exec -i acervo-neo4j cypher-shell -u neo4j -p acervo123 "MATCH (f:Fragmento {livro_id: 1656}) DETACH DELETE f"
+python -m research listar
+```
+
 Esperado: a linha do livro 1656 mostra `neo` menor que `pg`/`qd` e etapa `parcial`.
 
-Rodar: `python -m research ingerir 1656` (reingerir corrige)
-Rodar: `python -m research listar` de novo.
+```bash
+python -m research ingerir 1656
+python -m research listar
+```
+
 Esperado: `parcial` volta a `concluido`, três contagens batendo.
 
 - [ ] **Passo 4: Commit**
@@ -1466,12 +1098,14 @@ git commit -m "feat: consistencia entre postgres, qdrant e neo4j em infra status
 - Modificar: `search/buscar.py`
 
 **Interfaces:**
-- Consome: `comum.neo4j.driver`, `comum.qdrant.cliente`, `comum.bge.codificar_pergunta`, `research.fragmentar.slug`.
-- Produz: `search.preparar.Consulta.ngramas: list[str]`; `search.estrategias.grafo.executar(consulta, filtros, limite) -> list[Resultado]` (mesma assinatura de `densa`/`esparsa`); `search.buscar.ESTRATEGIAS` com `"grafo"` registrada.
+- Consome: `comum.neo4j.driver`, `comum.qdrant.cliente`, `comum.bge.codificar_pergunta`,
+  `research.fragmentar.slug`.
+- Produz: `search.preparar.Consulta.ngramas: list[str]`;
+  `search.estrategias.grafo.executar(consulta, filtros, limite) -> list[Resultado]`
+  (mesma assinatura de `densa`/`esparsa`); `search.buscar.ESTRATEGIAS` com
+  `"grafo"` registrada.
 
-- [ ] **Passo 1: Modificar `search/preparar.py`**
-
-Substituir o conteúdo inteiro por:
+- [ ] **Passo 1: Substituir `search/preparar.py`**
 
 ```python
 """Pergunta → representações consultáveis. Sem LLM, tudo determinístico."""
@@ -1546,7 +1180,8 @@ def filtro_qdrant(filtros: Filtros) -> models.Filter | None:
 
 Entrada determinística, sem LLM (§9 da spec mestre): casa n-gramas da pergunta
 contra Entidade.nome_canonico/aliases; se falhar, similaridade do vetor denso
-do nome na coleção `entidades` (>0,92). Não conhece nenhuma outra estratégia.
+do nome na coleção `entidades` (>0,92). Não conhece nenhuma outra estratégia,
+nem se a Entidade veio da extração grátis ou do LLM.
 """
 from __future__ import annotations
 
@@ -1617,27 +1252,48 @@ def executar(consulta: Consulta, filtros: Filtros, limite: int = 60) -> list[Res
 
 - [ ] **Passo 3: Modificar `search/buscar.py`**
 
-Trocar a linha de import das estratégias e o dicionário `ESTRATEGIAS`:
+Trocar a linha de import das estratégias:
 
+```python
+from .estrategias import densa, esparsa
+```
+por
 ```python
 from .estrategias import densa, esparsa, grafo
 ```
 
+Trocar o dicionário `ESTRATEGIAS`:
+
+```python
+ESTRATEGIAS = {densa.NOME: densa, esparsa.NOME: esparsa}
+```
+por
 ```python
 ESTRATEGIAS = {densa.NOME: densa, esparsa.NOME: esparsa, grafo.NOME: grafo}
 ```
 
-(O resto de `search/buscar.py` não muda nesta tarefa — a Tarefa 8 volta a este arquivo para acrescentar E7.)
-
 - [ ] **Passo 4: Verificar**
 
-Rodar: `python -c "from search.preparar import preparar; c = preparar('o que Sócrates disse sobre a justiça?'); print(c.ngramas[:10])"`
+```bash
+python -c "from search.preparar import preparar; c = preparar('o que Sócrates disse sobre a justiça?'); print(c.ngramas[:10])"
+```
+
 Esperado: lista de n-gramas sem stopwords, incluindo `"sócrates"` e `"justiça"`.
 
-Rodar: `python -m search "sócrates" --explicar --top 3`
-Esperado (assumindo que a Tarefa 4 já enriqueceu e consolidou o 1656 com uma entidade `socrates`): pelo menos uma passagem com `grafo` na lista de estratégias, e no bloco `--explicar` uma linha `grafo   score bruto ...`.
+```bash
+python -m search "sócrates" --explicar --top 3
+```
 
-Se nenhuma entidade tiver sido consolidada ainda (Tarefa 4 pulada ou LM Studio indisponível), o esperado é `0 passagens com estratégia grafo` e um aviso — **não** um erro/exceção. Confirmar rodando `python -m search "isto não deveria achar nada no grafo"` sem que o comando quebre.
+Esperado (assumindo que a Tarefa 4 já consolidou entidade `socrates` no 1656):
+pelo menos uma passagem com `grafo` na lista de estratégias, e no bloco
+`--explicar` uma linha `grafo   score bruto ...`.
+
+Se nenhuma entidade tiver sido consolidada ainda, o esperado é `0 passagens com
+estratégia grafo` e um aviso — **não** um erro/exceção:
+
+```bash
+python -m search "isto não deveria achar nada no grafo"
+```
 
 - [ ] **Passo 5: Commit**
 
@@ -1658,7 +1314,8 @@ git commit -m "feat: E5 grafo de entidades na busca"
 
 **Interfaces:**
 - Consome: `comum.postgres.conectar`, `comum.modelos.Fragmento`/`Passagem`.
-- Produz: `search.vizinhanca.expandir(passagens: list[Passagem]) -> None` (preenche `passagem.vizinhos`/`passagem.notas` no lugar, só para o top-3).
+- Produz: `search.vizinhanca.expandir(passagens: list[Passagem]) -> None`
+  (preenche `passagem.vizinhos`/`passagem.notas` no lugar, só para o top-3).
 
 - [ ] **Passo 1: Criar `search/vizinhanca.py`**
 
@@ -1666,7 +1323,7 @@ git commit -m "feat: E5 grafo de entidades na busca"
 """E7 — expansão de contexto: vizinhos por ordem_global e notas citadas.
 
 Como E3 (rerank) fica fora do escopo deste sub-projeto, "top" aqui é direto
-pós-fusão RRF, não pós-rerank (desvio documentado na spec do sub-projeto §4.2).
+pós-fusão RRF, não pós-rerank (desvio documentado na spec do sub-projeto).
 Sidenotes já vêm inline em `Fragmento.marcas` — não precisam de consulta extra.
 O título da divisão-pai já está em `Fragmento.trilha` — idem.
 """
@@ -1734,13 +1391,13 @@ def expandir(passagens: list[Passagem]) -> None:
 
 - [ ] **Passo 2: Modificar `search/buscar.py`**
 
-No import, acrescentar `vizinhanca`:
+Acrescentar ao import:
 
 ```python
 from . import vizinhanca
 ```
 
-E, na função `buscar`, chamar `vizinhanca.expandir(passagens)` logo antes do `return`:
+Chamar `vizinhanca.expandir(passagens)` logo antes do `return` de `buscar`:
 
 ```python
     vizinhanca.expandir(passagens)
@@ -1749,7 +1406,8 @@ E, na função `buscar`, chamar `vizinhanca.expandir(passagens)` logo antes do `
 
 - [ ] **Passo 3: Modificar `search/apresentar.py`**
 
-Acrescentar, depois do bloco `if explicar:` e antes de `print(f"└ {passagem.url}\n")`:
+Acrescentar, depois do bloco `if explicar:` e antes de
+`print(f"└ {passagem.url}\n")`:
 
 ```python
         if passagem.notas:
@@ -1761,26 +1419,9 @@ Acrescentar, depois do bloco `if explicar:` e antes de `print(f"└ {passagem.ur
 
 - [ ] **Passo 4: Modificar `search/serializar.py`**
 
-Substituir o conteúdo inteiro por:
+Acrescentar `"notas"` e `"vizinhos"` ao dict de cada passagem:
 
 ```python
-"""Saída --json: contrato estável para API, front-end e geração de resposta (fase 2)."""
-from __future__ import annotations
-
-import json
-from dataclasses import asdict
-
-from comum.modelos import Passagem
-
-
-def como_json(pergunta: str, passagens: list[Passagem], candidatos: int,
-              milissegundos: int, avisos: list[str] | None = None) -> str:
-    return json.dumps({
-        "pergunta": pergunta,
-        "candidatos": candidatos,
-        "milissegundos": milissegundos,
-        "avisos": avisos or [],
-        "passagens": [
             {
                 "score": p.score,
                 "estrategias": p.estrategias,
@@ -1792,20 +1433,31 @@ def como_json(pergunta: str, passagens: list[Passagem], candidatos: int,
                 "notas": p.notas,
                 "vizinhos": [asdict(v) for v in p.vizinhos],
             }
-            for p in passagens
-        ],
-    }, ensure_ascii=False, indent=2)
 ```
 
 - [ ] **Passo 5: Verificar**
 
-Rodar: `python -m search "the nature of the soul" --top 3`
-Esperado: até 3 passagens; para as que tiverem nota de rodapé próxima (ex. Meditations tem várias), uma linha `nota [X]: ...` aparece.
+```bash
+python -m search "the nature of the soul" --top 3
+```
 
-Rodar: `python -m search "the nature of the soul" --json | python -m json.tool | head -60`
-Esperado: cada passagem no JSON tem as chaves `notas` (lista, pode ser vazia) e `vizinhos` (lista de objetos `Fragmento` completos, 0 a 2 itens — só as 3 primeiras passagens têm vizinhos preenchidos, as demais têm lista vazia).
+Esperado: até 3 passagens; para as que tiverem nota de rodapé próxima, uma
+linha `nota [X]: ...` aparece.
 
-Rodar: `docker exec -i acervo-postgres psql -U acervo -d acervo -c "SELECT ordem_global FROM fragmento WHERE livro_id=1656 ORDER BY ordem_global LIMIT 5;"` e comparar com os `ordem_global` dos vizinhos retornados na passagem correspondente — confirma que são mesmo os fragmentos adjacentes.
+```bash
+python -m search "the nature of the soul" --json | python -m json.tool | head -60
+```
+
+Esperado: cada passagem no JSON tem `notas` (lista, pode ser vazia) e
+`vizinhos` (lista de `Fragmento`, 0-2 itens — só as 3 primeiras passagens têm
+vizinhos preenchidos).
+
+```bash
+docker exec -i acervo-postgres psql -U acervo -d acervo -c "SELECT ordem_global FROM fragmento WHERE livro_id=1656 ORDER BY ordem_global LIMIT 5;"
+```
+
+Comparar com os `ordem_global` dos vizinhos retornados na passagem
+correspondente — confirma que são mesmo os fragmentos adjacentes.
 
 - [ ] **Passo 6: Commit**
 
@@ -1818,10 +1470,21 @@ git commit -m "feat: E7 vizinhanca - fragmentos adjacentes e notas na apresentac
 
 ## Verificação final do plano
 
-Depois da Tarefa 8, rodar em sequência (com LM Studio ativo):
+Depois da Tarefa 8, rodar em sequência (**sem LM Studio** — confirma que o
+acervo inteiro funciona sem LLM; LM Studio só entra se alguém rodar
+`research enriquecer` manualmente):
 
 1. `python -m infra status` — três bancos `ok`, contagens batendo.
-2. `python -m research listar` — todos os livros `concluido` (não `parcial`), colunas `pg`/`qd`/`neo` iguais.
-3. `python -m search "sócrates" --explicar --top 5` — pelo menos uma passagem com `grafo` na composição, se houver entidade consolidada com esse nome.
-4. `python -m search "o que é justiça?" --top 3` — passagens com `notas`/vizinhos quando aplicável, sem erro mesmo que E5 devolva vazio.
-5. `docker exec -i acervo-neo4j cypher-shell -u neo4j -p acervo123 "MATCH (n) RETURN labels(n)[0] AS rotulo, count(*) ORDER BY rotulo"` — confirma nós de todos os rótulos esperados (`Livro`, `Autor`, `Assunto`, `Divisao`, `Fragmento`, `Nota`, `Entidade`) presentes e com contagem > 0 (exceto `Assunto`, que pode ficar vazio se os livros ingeridos não tiverem `assuntos` no Gutendex — não bloqueante, ver spec do sub-projeto §8).
+2. `python -m research listar` — todos os livros `concluido` (não `parcial`),
+   colunas `pg`/`qd`/`neo` iguais.
+3. `python -m search "sócrates" --explicar --top 5` — pelo menos uma passagem
+   com `grafo` na composição, se houver entidade consolidada com esse nome.
+4. `python -m search "o que é justiça?" --top 3` — passagens com
+   `notas`/vizinhos quando aplicável, sem erro mesmo que E5 devolva vazio.
+5. `docker exec -i acervo-neo4j cypher-shell -u neo4j -p acervo123 "MATCH (n) RETURN labels(n)[0] AS rotulo, count(*) ORDER BY rotulo"`
+   — confirma nós de todos os rótulos esperados (`Livro`, `Autor`, `Assunto`,
+   `Divisao`, `Fragmento`, `Nota`, `Entidade`) presentes e com contagem > 0
+   (exceto `Assunto`, que pode ficar vazio — não bloqueante).
+6. (Opcional, com LM Studio ligado) `python -m research enriquecer 1656` — passe
+   adicional por cima da extração grátis; reconferir passo 5 e ver o peso das
+   entidades concordantes subir (`docker exec -i acervo-neo4j cypher-shell -u neo4j -p acervo123 "MATCH (e:Entidade) RETURN e.nome_canonico, e.peso, e.concordancia ORDER BY e.peso DESC LIMIT 5"`).
