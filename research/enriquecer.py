@@ -8,17 +8,11 @@ from __future__ import annotations
 
 import json
 
-from qdrant_client import models
-
 from comum import config
-from comum.bge import codificar_pergunta, ponto_id
 from comum.llm import Provedor, nivel_do_modelo, obter_provedor
 from comum.postgres import conectar
-from comum.qdrant import cliente
 from . import consolidar as modulo_consolidar
-from .fragmentar import slug
-
-_LIMIAR_SIMILARIDADE = 0.92
+from .resolver_entidade import resolver_entidade
 
 _ESQUEMA_EXTRACAO = {
     "type": "object",
@@ -121,54 +115,6 @@ def _normalizar_caminho(valor: object) -> str:
     return str(valor or "").strip().strip("[]").strip()
 
 
-def _resolver_entidade(nome: str, tipo: str, cache: dict[str, str],
-                        nomes_por_chave: dict[str, str]) -> str:
-    """Normalização → similaridade densa (>0,92, mesmo tipo) → nova entidade.
-
-    `tipo` de uma entidade vista pela primeira vez só como ponta de relação
-    (sem menção própria na mesma janela) fica aproximado — limitação aceita
-    neste sub-projeto, ver spec §8.
-
-    `nomes_por_chave` (chave → nome canônico) é atualizado a cada chave
-    criada/reutilizada, para que `_mensagem` injete no prompt nomes legíveis
-    em vez das chaves internas normalizadas (ver finding do task-3-report.md).
-    """
-    normalizado = slug(nome)
-    if not normalizado:
-        return ""
-    if normalizado in cache:
-        chave = cache[normalizado]
-        nomes_por_chave.setdefault(chave, nome)
-        return chave
-
-    denso, _ = codificar_pergunta(nome)
-    achados = cliente().query_points(
-        collection_name=config.COLECAO_ENTIDADES, query=denso, using="denso",
-        query_filter=models.Filter(must=[
-            models.FieldCondition(key="tipo", match=models.MatchValue(value=tipo))
-        ]),
-        limit=1, with_payload=True,
-    ).points
-    if achados and achados[0].score > _LIMIAR_SIMILARIDADE:
-        chave = achados[0].payload["chave"]
-        cache[normalizado] = chave
-        nomes_por_chave[chave] = achados[0].payload.get("nome_canonico", nome)
-        return chave
-
-    chave = f"entidade:{normalizado}"
-    cliente().upsert(
-        collection_name=config.COLECAO_ENTIDADES,
-        points=[models.PointStruct(
-            id=ponto_id(chave), vector={"denso": denso},
-            payload={"chave": chave, "nome_canonico": nome, "tipo": tipo},
-        )],
-        wait=True,
-    )
-    cache[normalizado] = chave
-    nomes_por_chave[chave] = nome
-    return chave
-
-
 def _gravar_assercao(cursor, enriquecimento_id: int, livro_id: int, janela: int,
                       tipo: str, sujeito: str, verbo: str | None, objeto: str | None,
                       origem_caminho: str, conteudo: dict, confianca: float,
@@ -199,8 +145,8 @@ def _processar_janela(cursor, enriquecimento_id: int, livro_id: int, numero: int
         mencao["origem_caminho"] = _normalizar_caminho(mencao.get("origem_caminho"))
         if mencao["origem_caminho"] not in caminhos_validos:
             continue
-        chave = _resolver_entidade(mencao["nome"], mencao["tipo"], cache_entidades,
-                                    nomes_por_chave)
+        chave = resolver_entidade(mencao["nome"], mencao["tipo"], cache_entidades,
+                                   nomes_por_chave)
         if not chave:
             continue
         _gravar_assercao(cursor, enriquecimento_id, livro_id, numero, "mencao",
@@ -211,10 +157,10 @@ def _processar_janela(cursor, enriquecimento_id: int, livro_id: int, numero: int
         relacao["origem_caminho"] = _normalizar_caminho(relacao.get("origem_caminho"))
         if relacao["origem_caminho"] not in caminhos_validos:
             continue
-        chave_sujeito = _resolver_entidade(relacao["sujeito"], "conceito", cache_entidades,
-                                            nomes_por_chave)
-        chave_objeto = _resolver_entidade(relacao["objeto"], "conceito", cache_entidades,
+        chave_sujeito = resolver_entidade(relacao["sujeito"], "conceito", cache_entidades,
                                            nomes_por_chave)
+        chave_objeto = resolver_entidade(relacao["objeto"], "conceito", cache_entidades,
+                                          nomes_por_chave)
         if not chave_sujeito or not chave_objeto:
             continue
         # garante que as duas pontas também viram nó Entidade na consolidação
