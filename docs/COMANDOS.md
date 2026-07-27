@@ -71,10 +71,12 @@ Exemplo de saída — `python -m infra status` com os containers derrubados:
 | | | `--limite N` | Quantos resultados trazer da API (padrão `10`). |
 | | | `--ingerir-todos` | Depois de listar, ingere automaticamente todos os resultados encontrados. |
 | | | `--forcar` | Combinado com `--ingerir-todos`, ignora a porta de cobertura mínima em cada ingestão. |
-| `ingerir` | `ids` (um ou mais, obrigatório) | | Para cada id: obtém e parseia o livro (`gutendex_pro` V5), fragmenta, grava texto no Postgres e vetoriza+grava no Qdrant. Para na etapa 1 se a cobertura de texto ficar abaixo de `COBERTURA_MINIMA` (padrão 90%). Imprime `balanço: N ingeridos · M falhos` ao final; sai com código `1` se `M > 0`. |
+| `ingerir` | `ids` (um ou mais, obrigatório) | | Para cada id, roda os 6 passos: obtém e parseia o livro (`gutendex_pro` V5), fragmenta, grava texto no Postgres, vetoriza+grava no Qdrant, grava o grafo estrutural no Neo4j e extrai o grafo de conhecimento (spaCy+GLiNER+GLiREL, sem LLM). Para na etapa 1 se a cobertura de texto ficar abaixo de `COBERTURA_MINIMA` (padrão 90%). Imprime `balanço: N ingeridos · M falhos` ao final; sai com código `1` se `M > 0`. |
 | | | `--forcar` | Ignora a porta de cobertura mínima (ingere mesmo com texto parcialmente perdido pelo parser). |
-| `listar` | | | Lista os livros já no acervo: id, título, cobertura, nº de fragmentos e etapa da ingestão (`concluido`, `texto`, `vetores`, ou `sem ingestão`). |
-| `remover` | `ids` (um ou mais, obrigatório) | | Remove um ou mais livros do acervo — vetores do Qdrant primeiro, depois texto do Postgres (ordem inversa da escrita, para nunca sobrar vetor órfão). |
+| `listar` | | | Lista os livros já no acervo: id, título, cobertura, contagem de fragmentos nos três bancos e etapa da ingestão (`concluido`, `texto`, `vetores`, `grafo`, `conhecimento` ou `sem ingestão`). Mostra `parcial` quando as contagens não fecham. |
+| `enriquecer` | `ids` (um ou mais, obrigatório) | | **Opcional.** Passe de LLM sobre um livro já ingerido: monta janelas de fragmentos (~`JANELA_EXTRACAO` tokens), pede ao modelo entidades e relações, grava tudo como asserções e consolida no grafo ao final. Custa tokens. Configurado por `LLM_PROVEDOR`/`LLM_MODELO` no `.env`. |
+| `consolidar` | `ids` (um ou mais, obrigatório) | | Recalcula `Entidade`/`MENCIONA`/`RELACIONA` no Neo4j a partir das asserções já gravadas no Postgres. Não chama LLM e não custa nada — rode depois de mudar `NIVEL_MODELO` ou a fórmula de peso. Já roda sozinho no fim de `ingerir` e de `enriquecer`. |
+| `remover` | `ids` (um ou mais, obrigatório) | | Remove um ou mais livros do acervo — Neo4j primeiro, depois Qdrant, depois Postgres (ordem inversa da escrita, para nunca sobrar órfão). |
 
 Exemplo de saída — `python -m research descobrir "plato"`:
 
@@ -94,18 +96,28 @@ Exemplo de saída — `python -m research ingerir 1656`:
 
 ```
 === livro 1656 ===
-1/4 obtendo e parseando…
+1/6 obtendo e parseando…
     Apology · cobertura 100.0% · confiança 0.88
-2/4 fragmentando…
+2/6 fragmentando…
     34 fragmentos (34 indexáveis)
-3/4 gravando texto no Postgres…
-4/4 vetorizando e gravando no Qdrant…
+3/6 gravando texto no Postgres…
+4/6 vetorizando e gravando no Qdrant…
   vetores: 32/34
   vetores: 34/34
+5/6 gravando grafo estrutural no Neo4j…
+6/6 extraindo conhecimento (spaCy+GLiNER+GLiREL, sem LLM)…
+    conhecimento (grátis) 1656 · local:gliner_glirel · 34 fragmentos · 34 ok · 0 erro
     concluído: 34 fragmentos · 34 vetores
 
 balanço: 1 ingeridos · 0 falhos
 ```
+
+As etapas 5 e 6 povoam o Neo4j: a **5** escreve a Camada 1 (grafo estrutural — nós
+`Livro`/`Divisao`/`Fragmento` e suas arestas) e a **6** escreve a Camada 2 (grafo de
+conhecimento — `Entidade`, `MENCIONA`, `RELACIONA`). As duas são **obrigatórias**: não
+há flag para pular. A etapa 6 depende dos modelos de idioma do spaCy
+(`python -m spacy download pt_core_news_sm en_core_web_sm`); sem eles ela falha em
+todos os fragmentos e a ingestão do livro é abortada com erro.
 
 Quando a cobertura fica abaixo de `COBERTURA_MINIMA` e `--forcar` não foi passado, a
 etapa 1 imprime até 5 avisos do parser e levanta `CoberturaInsuficiente`; `research
@@ -116,11 +128,41 @@ entre os falhos.
 Exemplo de saída — `python -m research listar`:
 
 ```
-      id  título                                           cob    frag  etapa
-      11  Alice's Adventures in Wonderland               99.6%      92  concluido
-    1656  Apology                                       100.0%      34  concluido
-    2680  Meditations                                    99.8%     184  concluido
+      id  título                                      cob     pg    idx     qd    neo  etapa
+      11  Alice's Adventures in Wonderland          99.6%     92     91     91     92  concluido
+    1656  Apology                                  100.0%     34     34     34     34  concluido
+    2680  Meditations                               99.8%    184    184    184    184  concluido
 ```
+
+As quatro contagens são o teste de consistência entre bancos: `pg` é o total de
+fragmentos no Postgres, `idx` são só os **indexáveis**, `qd` são os pontos no Qdrant e
+`neo` são os nós `Fragmento` no Neo4j. O esperado é `idx == qd` e `pg == neo` — o
+Qdrant só recebe fragmentos indexáveis, enquanto o Neo4j recebe todos. Quando a etapa
+está `concluido` mas alguma dessas igualdades não fecha, a coluna vira `parcial`;
+reingerir o livro (`python -m research ingerir <id>`) costuma resolver.
+
+### Enriquecimento por LLM e consolidação
+
+O grafo de conhecimento (`Entidade`, `MENCIONA`, `RELACIONA`) é povoado de graça na
+etapa 6 de `ingerir`. `enriquecer` é um passe **opcional e adicional**, que paga tokens
+para um LLM ler o mesmo livro e votar de novo:
+
+```bash
+python -m research enriquecer 1656      # passe de LLM (custa tokens)
+python -m research consolidar 1656      # recalcula os pesos (de graça)
+```
+
+Os dois caminhos gravam na mesma tabela `assercao` — nenhum sobrescreve o outro, é um
+livro-razão append-only. `consolidar` combina os votos por **noisy-OR**: agrega
+primeiro dentro de cada `(provedor, modelo)`, pegando o voto mais forte daquele modelo,
+e só então combina modelos **distintos**. Por isso rodar o mesmo modelo várias vezes
+não aumenta o peso de nada — só um segundo modelo concordando aumenta. As propriedades
+`peso`, `concordancia` (quantos modelos distintos) e `modelos` de cada nó `Entidade`
+registram esse cálculo.
+
+> `enriquecer` **não é resumível**: cada chamada abre um passe novo e reprocessa o
+> livro inteiro do zero, inclusive as janelas que já tinham dado certo antes. Depois de
+> uma falha parcial, rodar de novo custa o livro inteiro em tokens.
 
 ## `search` — só lê do acervo, nunca escreve (exceto o registro de lacunas)
 

@@ -4,6 +4,7 @@ Pré-requisitos: Docker Desktop rodando, Python 3.11+.
 
 ```bash
 pip install -r requirements.txt
+python -m spacy download pt_core_news_sm en_core_web_sm   # modelos de idioma
 copy .env.example .env          # Linux/macOS: cp .env.example .env
 
 python -m infra start                        # 1. sobe os bancos
@@ -13,6 +14,10 @@ python -m search "what is justice?"          # 4. pergunta
 ```
 
 Todos os comandos rodam a partir da raiz do repositório.
+
+Os dois modelos do spaCy são **obrigatórios**: a última etapa de `research ingerir`
+extrai entidades e relações (spaCy + GLiNER + GLiREL) para povoar o grafo, e sem eles
+essa etapa falha para todos os fragmentos e a ingestão do livro é abortada com erro.
 
 Detalhes: [docs/COMO_USAR.md](docs/COMO_USAR.md) · [docs/COMANDOS.md](docs/COMANDOS.md)
 
@@ -128,6 +133,15 @@ pip install requests beautifulsoup4 lxml
 ```
 
 Pronto — não há mais nada para compilar ou configurar. Requer **Python 3.10 ou mais novo**.
+
+Isto basta para o `gutendex_pro/` sozinho. Para usar também o **acervo semântico**
+(`infra`/`research`/`search`), instale por `requirements.txt` — que traz as
+dependências pesadas — e baixe os modelos de idioma do spaCy, exigidos pela etapa de
+extração de conhecimento de `research ingerir`:
+
+```bash
+python -m spacy download pt_core_news_sm en_core_web_sm
+```
 
 ---
 

@@ -17,14 +17,23 @@ raiz do repositório (`c:\dev\research`).
 
 ```bash
 pip install -r requirements.txt
+python -m spacy download pt_core_news_sm en_core_web_sm
 copy .env.example .env          # Linux/macOS: cp .env.example .env
 ```
 
 `requirements.txt` traz, além das três dependências leves do `gutendex_pro/`
 (`requests`, `beautifulsoup4`, `lxml`), as dependências do acervo semântico:
 `psycopg[binary]` (Postgres), `qdrant-client` (Qdrant), `neo4j` (driver do grafo),
-`FlagEmbedding` + `torch` (o modelo de embedding BGE-M3), `openai` (cliente genérico,
-usado só pelo enriquecimento do Plano 3) e `python-dotenv` (leitura do `.env`).
+`FlagEmbedding` + `torch` (o modelo de embedding BGE-M3), `spacy` (segmentação em
+sentenças), `gliner` (reconhecimento de entidades) e `glirel` (extração de relações) —
+os três da extração de conhecimento —, `loguru` (log dessa etapa), `openai` (cliente
+genérico, usado pelo enriquecimento opcional por LLM) e `python-dotenv` (leitura do
+`.env`).
+
+Os dois modelos de idioma do spaCy são **obrigatórios**, não opcionais: a última etapa
+de `research ingerir` extrai entidades e relações para povoar o grafo, e sem eles ela
+falha em todos os fragmentos e a ingestão do livro é abortada com erro. Baixe-os antes
+da primeira ingestão.
 
 O `.env` copiado já traz valores padrão que funcionam com o `docker-compose.yml` do
 repositório — não é preciso editar nada para rodar localmente.
@@ -64,8 +73,12 @@ O que cada linha significa:
   `divisoes` e `entidades` se ainda não existirem. Numa segunda execução aparece
   `criadas: nenhuma (já existiam)`.
 - `aplicando as constraints do Neo4j…` — aplica `infra/constraints.cypher`
-  (`IF NOT EXISTS`); o grafo em si fica vazio neste plano (ver
-  [`docs/superpowers/…`](../CLAUDE.md) — escrita no Neo4j é do Plano 2).
+  (`IF NOT EXISTS`). O grafo começa vazio e é povoado por `research ingerir`, nas
+  etapas 5 e 6: a **Camada 1** (estrutural — `Livro`, `Divisao`, `Fragmento`) e a
+  **Camada 2** (conhecimento — `Entidade`, `MENCIONA`, `RELACIONA`, extraída de graça
+  com spaCy+GLiNER+GLiREL). As duas são obrigatórias no ingest; o enriquecimento por
+  LLM (`research enriquecer`) é um passe opcional **por cima** disso, não um
+  pré-requisito.
 - `infraestrutura pronta.` — os três bancos estão no ar e provisionados.
 
 `python -m infra start` é **idempotente**: rodar de novo com os containers já no ar
@@ -130,20 +143,23 @@ Exemplo: `python -m research ingerir 1656`
 
 ```
 === livro 1656 ===
-1/4 obtendo e parseando…
+1/6 obtendo e parseando…
     Apology · cobertura 100.0% · confiança 0.88
-2/4 fragmentando…
+2/6 fragmentando…
     34 fragmentos (34 indexáveis)
-3/4 gravando texto no Postgres…
-4/4 vetorizando e gravando no Qdrant…
+3/6 gravando texto no Postgres…
+4/6 vetorizando e gravando no Qdrant…
   vetores: 32/34
   vetores: 34/34
+5/6 gravando grafo estrutural no Neo4j…
+6/6 extraindo conhecimento (spaCy+GLiNER+GLiREL, sem LLM)…
+    conhecimento (grátis) 1656 · local:gliner_glirel · 34 fragmentos · 34 ok · 0 erro
     concluído: 34 fragmentos · 34 vetores
 
 balanço: 1 ingeridos · 0 falhos
 ```
 
-As quatro etapas:
+As seis etapas:
 
 1. **obtendo e parseando** — baixa o livro do Gutendex/Project Gutenberg e parseia
    com `gutendex_pro` (contrato V5, `divisoes[]` recursivo). Imprime o título, a
@@ -153,10 +169,20 @@ As quatro etapas:
    palavras) prontos para indexação.
 3. **gravando texto no Postgres** — grava livro, autores, divisões, fragmentos e
    notas nas tabelas relacionais (o texto é a fonte de verdade).
-4. **vetorizando e gravando no Qdrant** — codifica cada fragmento com BGE-M3 (denso +
-   esparso, mesmo forward pass) e grava na coleção `fragmentos`. Na primeira execução
-   do processo baixa o modelo (~2,3 GB) — as barras de progresso `Fetching … files` e
-   `Inference Embeddings` são esse download + a codificação.
+4. **vetorizando e gravando no Qdrant** — codifica cada fragmento **indexável** com
+   BGE-M3 (denso + esparso, mesmo forward pass) e grava na coleção `fragmentos`. Na
+   primeira execução do processo baixa o modelo (~2,3 GB) — as barras de progresso
+   `Fetching … files` e `Inference Embeddings` são esse download + a codificação.
+5. **gravando grafo estrutural no Neo4j** — a Camada 1 do grafo: um nó `Livro`, um
+   `Divisao` por divisão do contrato V5 e um `Fragmento` por fragmento (todos, não só
+   os indexáveis), ligados pela hierarquia e pela ordem de leitura.
+6. **extraindo conhecimento** — a Camada 2, e de graça: spaCy divide cada fragmento em
+   sentenças, GLiNER acha as entidades e GLiREL as relações entre elas. Cada achado
+   vira uma linha na tabela `assercao` e, ao final, `consolidar` transforma essas
+   asserções em nós `Entidade` e arestas `MENCIONA`/`RELACIONA`. Nenhum LLM é chamado
+   e nada é cobrado. **Requer os modelos do spaCy** (`python -m spacy download
+   pt_core_news_sm en_core_web_sm`): se nenhum fragmento passar, a ingestão do livro
+   falha com erro em vez de ser marcada como concluída.
 
 **Porta de cobertura de 90%:** se `cobertura_texto < COBERTURA_MINIMA` (padrão 0.90,
 configurável em `.env`), a ingestão **para na etapa 1** e nada é gravado —
@@ -196,7 +222,8 @@ Cada bloco `┌ … └` é uma passagem:
 
 - **`┌ N ─ score … ─ estratégias`** — posição no ranking, score final (fusão RRF —
   Reciprocal Rank Fusion — das estratégias que a encontraram) e quais estratégias a
-  encontraram (`densa`, `esparsa`, e no Plano 2: `lexical`, `grafo`, `estrutural`).
+  encontraram: hoje `densa` (vetor semântico), `esparsa` (vetor lexical) e `grafo`
+  (entidade da pergunta → fragmentos que a mencionam, via Neo4j).
 - **`Obra › Divisão`** — a trilha até o fragmento (título do livro, título da divisão).
 - **`Título · Autor(es)`** — bibliografia.
 - **`caminho …`** — o endereço `{livro_id}:{caminho}` do fragmento (ex. `3.f18` =
