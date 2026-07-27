@@ -5,6 +5,17 @@
 Mesmo formato de asserção que o enriquecimento por LLM (mesma tabela
 `assercao`, mesmo `consolidar` noisy-OR) — só muda quem gera o voto e como.
 Erro num fragmento não trava os outros: a política é "pular", igual ao LLM.
+Se, porém, NENHUM fragmento passar, `extrair` levanta — falha total do passo
+(modelo que não carregou, por exemplo) não pode virar "livro concluído" com a
+Camada 2 vazia.
+
+**Não é resumível**, igual ao enriquecimento por LLM: cada chamada abre um passe
+novo (uma linha nova em `enriquecimento`) e reprocessa todos os fragmentos
+indexáveis do zero, inclusive os que já tinham ficado 'ok'. O estado em
+`enriquecimento_janela` é registro histórico, nunca é lido para pular nada. Como
+o custo aqui é só CPU (sem token), repetir é barato — mas `research.consolidar`
+agrega por `(provedor, modelo)` justamente para essas repetições não contarem
+como corroboração independente.
 """
 from __future__ import annotations
 
@@ -199,5 +210,21 @@ def extrair(livro_id: int) -> dict:
 
     print(f"    conhecimento (grátis) {livro_id} · {_PROVEDOR}:{_MODELO} · "
           f"{len(fragmentos)} fragmentos · {ok} ok · {erro_n} erro")
+
+    # Falha TOTAL não é "concluído com zero resultado": se havia fragmento para
+    # processar e nenhum passou, o defeito é do passo inteiro (modelo spaCy que
+    # não carregou, GLiNER sem peso baixado, banco fora) e não de um fragmento
+    # difícil. Sem este raise, `ingerir` marcava a etapa 'conhecimento' como ok e
+    # o livro como 'concluido' com a Camada 2 vazia, sem nenhum sinal. Livro sem
+    # fragmento indexável (`fragmentos` vazio) continua sendo sucesso legítimo.
+    if fragmentos and ok == 0:
+        raise RuntimeError(
+            f"extração de conhecimento falhou em todos os {len(fragmentos)} "
+            f"fragmentos do livro {livro_id} ({erro_n} erros). Verifique se os "
+            f"modelos estão instalados (python -m spacy download pt_core_news_sm "
+            f"en_core_web_sm) e consulte enriquecimento_janela.erro para o "
+            f"motivo exato de cada fragmento."
+        )
+
     consolidar([livro_id])
     return {"livro_id": livro_id, "fragmentos": len(fragmentos), "ok": ok, "erro": erro_n}
