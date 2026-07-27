@@ -42,4 +42,9 @@ def imprimir(pergunta: str, passagens: list[Passagem], candidatos: int,
             print("│")
             for estrategia, score in sorted(passagem.scores_por_estrategia.items()):
                 print(f"│   {estrategia:11s} score bruto {score:.4f}")
+        if passagem.notas:
+            for nota in passagem.notas:
+                print(f"│ nota [{nota['rotulo']}]: {_cortar(nota['texto'], 30)}")
+        if passagem.vizinhos:
+            print(f"│ {len(passagem.vizinhos)} fragmento(s) vizinho(s) — ver --json")
         print(f"└ {passagem.url}\n")

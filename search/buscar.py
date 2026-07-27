@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as TempoEsgotado
 from comum import config
 from comum.modelos import Filtros, Fragmento, Passagem
 from comum.postgres import conectar
+from . import vizinhanca
 from .estrategias import densa, esparsa, grafo
 from .fusao import fundir
 from .preparar import preparar
@@ -107,4 +108,5 @@ def buscar(pergunta: str, filtros: Filtros, top: int = None) -> tuple[list[Passa
         ))
         if len(passagens) >= top:
             break
+    vizinhanca.expandir(passagens)
     return passagens, candidatos, avisos

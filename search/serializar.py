@@ -23,6 +23,8 @@ def como_json(pergunta: str, passagens: list[Passagem], candidatos: int,
                 "autores": p.autores_nomes,
                 "url": p.url,
                 "fragmento": asdict(p.fragmento),
+                "notas": p.notas,
+                "vizinhos": [asdict(v) for v in p.vizinhos],
             }
             for p in passagens
         ],
