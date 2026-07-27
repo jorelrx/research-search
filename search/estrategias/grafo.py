@@ -12,7 +12,7 @@ from comum.bge import codificar_pergunta
 from comum.modelos import Filtros, Resultado
 from comum.neo4j import driver
 from comum.qdrant import cliente
-from research.fragmentar import slug
+from comum.texto import slug
 from ..preparar import Consulta
 
 NOME = "grafo"
@@ -20,18 +20,29 @@ _LIMIAR_SIMILARIDADE = 0.92
 
 
 def _casar_por_nome(ngramas: list[str]) -> str | None:
-    normalizados = list({slug(n) for n in ngramas if n})
+    """Compara os n-gramas normalizados contra nome_canonico/aliases.
+
+    `Entidade.chave` já é `"entidade:" + slug(nome)` (ver
+    `research.resolver_entidade`) — mas `nome_canonico`/`aliases` gravados no
+    nó (`research.consolidar`) são texto bruto, sem normalização. Cypher não
+    tem `sem_acento`/unicode-fold nativo sem APOC, então a comparação é feita
+    aqui, em Python, com a mesma `slug()` usada na escrita. O acervo é
+    pequeno — cabe trazer todas as entidades por consulta.
+    """
+    normalizados = {slug(n) for n in ngramas if n}
     if not normalizados:
         return None
     with driver().session() as sessao:
-        registro = sessao.run(
+        entidades = sessao.run(
             "MATCH (e:Entidade) "
-            "WHERE toLower(e.nome_canonico) IN $normalizados "
-            "   OR any(alias IN coalesce(e.aliases, []) WHERE toLower(alias) IN $normalizados) "
-            "RETURN e.chave AS chave LIMIT 1",
-            normalizados=normalizados,
-        ).single()
-    return registro["chave"] if registro else None
+            "RETURN e.chave AS chave, e.nome_canonico AS nome_canonico, "
+            "       coalesce(e.aliases, []) AS aliases"
+        ).data()
+    for entidade in entidades:
+        nomes = [entidade["nome_canonico"], *entidade["aliases"]]
+        if any(nome and slug(nome) in normalizados for nome in nomes):
+            return entidade["chave"]
+    return None
 
 
 def _casar_por_similaridade(pergunta: str) -> str | None:

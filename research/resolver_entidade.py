@@ -12,7 +12,7 @@ from qdrant_client import models
 from comum import config
 from comum.bge import codificar_pergunta, ponto_id
 from comum.qdrant import cliente
-from .fragmentar import slug
+from comum.texto import slug
 
 _LIMIAR_SIMILARIDADE = 0.92
 

@@ -5,7 +5,8 @@ from gutendex_pro.modelos_v5 import Divisao, LivroV5
 
 from comum.modelos import Fragmento
 from comum.neo4j import driver
-from .fragmentar import obra_chave_de, slug
+from comum.texto import slug
+from .fragmentar import obra_chave_de
 
 
 def _gravar_livro_autores_assuntos(tx, livro: LivroV5) -> None:

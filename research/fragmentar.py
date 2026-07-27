@@ -12,10 +12,10 @@ from __future__ import annotations
 
 from gutendex_pro.modelos import Paragrafo
 from gutendex_pro.modelos_v5 import Divisao, LivroV5
-from gutendex_pro.texto import sem_acento
 
 from comum import config
 from comum.modelos import Fragmento
+from comum.texto import slug
 
 # papéis cujo texto é do aparato editorial, não do autor da obra
 # (lista completa dos papéis não-"conteudo" que classificar_papel produz, em
@@ -27,14 +27,6 @@ _PAPEIS_APARATO = {
     "posfacio", "errata", "biografia", "sumario", "lista_ilustracoes",
     "nota_transcritor",
 }
-
-
-def slug(texto: str) -> str:
-    """'Machado de Assis' → 'machado-de-assis'."""
-    limpo = sem_acento(texto or "").lower()
-    return "-".join(p for p in "".join(
-        c if c.isalnum() else " " for c in limpo
-    ).split())
 
 
 def obra_chave_de(livro: LivroV5) -> str:
