@@ -1,11 +1,12 @@
 # Acervo semântico — Plano 2: grafo estrutural + conhecimento (Neo4j)
 
 Sub-projeto derivado de `docs/superpowers/specs/2026-07-25-acervo-semantico-design.md`
-("spec mestre"), que já detalha o modelo de dados, os schemas e as regras deste
-sub-projeto em §6.3, §7, §8 e §9. Este documento **não redefine** essas seções — ele
-recorta a fronteira exata do que este sub-projeto entrega, resolve as decisões que a
-spec mestre deixou em aberto para "Plano 2"/"Plano 3", e serve de entrada para o
-`writing-plans`.
+("spec mestre"), que detalha o modelo de dados e os schemas deste sub-projeto em §6.3,
+§7, §8 e §9. Este documento **não redefine** essas seções por completo — recorta a
+fronteira do que este sub-projeto entrega e resolve as decisões que a spec mestre
+deixou em aberto, mas **desvia deliberadamente** de uma premissa da spec mestre:
+§7/§8 assumem que a Camada 2 (conhecimento) só existe via LLM. Este sub-projeto muda
+isso — ver §2 e §8 abaixo.
 
 ## 1. Contexto
 
@@ -13,26 +14,32 @@ A "acervo-fundação" (`.superpowers/sdd/2026-07-25-acervo-fundacao/`) entregou
 `infra`/`research`/`search` com Postgres + Qdrant (denso + esparso). O Neo4j já está
 provisionado (containers no ar, constraints aplicadas, tabelas `enriquecimento` /
 `enriquecimento_janela` / `assercao` e coleções Qdrant `divisoes` / `entidades` já
-criadas, todas vazias) mas nada escreve nem lê nele. `CLAUDE.md` registra:
+criadas, todas vazias) mas nada escreve nem lê nele.
 
-> "Neo4j... graph store for structural/entity relationships (constraints are created
-> by infra; the graph itself stays empty in this plan — populated starting Plano 2)."
-> "openai — generic LLM client, reserved for comum/llm.py (enrichment, Plano 3)."
+Decisão original (spec mestre) era povoar a Camada 2 só via LLM. Decisão revisada
+neste sub-projeto: **o pipeline de ingestão nunca chama LLM.** A Camada 2 nasce de
+extração local, determinística e gratuita (spaCy + GLiNER + GLiREL), que roda como
+parte fixa do `ingerir`. O enriquecimento por LLM (`comum/llm.py`, local via LM
+Studio ou OpenAI real) continua existindo, mas como um **passe adicional e opcional**,
+disparado manualmente via `research enriquecer <id>`, nunca pelo `ingerir`.
 
-Este sub-projeto funde as duas frentes: decisão do usuário foi implementar o grafo
-estrutural (Camada 1) **e** o enriquecimento por LLM que povoa a camada de
-conhecimento (Camada 2), porque E5 (grafo de entidades) não tem o que buscar sem
-entidades — e entidades só existem via LLM.
+Os dois caminhos gravam na mesma tabela `assercao` e passam pelo mesmo `consolidar()`
+noisy-OR — a extração grátis é só mais um "provedor" de baixa confiança na mesma
+mecânica de livro-razão já desenhada para múltiplos modelos LLM concordando/discordando
+(spec mestre §8).
 
 ## 2. Fronteira do sub-projeto
 
 **Dentro do escopo:**
 
 - Camada 1 — grafo estrutural (`Livro`/`Autor`/`Assunto`/`Divisao`/`Fragmento`/`Nota` +
-  relações), escrito no ingest, sem LLM.
-- Camada 2 — conhecimento consolidado (`Entidade` + `MENCIONA`/`RELACIONA`), via
-  enriquecimento por LLM (local LM Studio **e** OpenAI real, alternável).
-- `search/estrategias/grafo.py` (E5) e `search/vizinhanca.py` (E7).
+  relações), escrito no ingest, sem LLM. (Sem mudança em relação à versão anterior
+  deste documento.)
+- Camada 2 — conhecimento consolidado (`Entidade` + `MENCIONA`/`RELACIONA`), povoada
+  **obrigatoriamente no ingest** por extração local grátis (spaCy + GLiNER + GLiREL,
+  sem LLM), e **opcionalmente** por enriquecimento via LLM (comando à parte).
+- `search/estrategias/grafo.py` (E5) e `search/vizinhanca.py` (E7) — sem mudança,
+  leem `Entidade`/`MENCIONA`/`RELACIONA` sem saber de onde vieram.
 - Comparação de contagens entre os três bancos (`infra status`, `research listar`).
 
 **Fora do escopo (adiado para sub-projetos seguintes):**
@@ -40,175 +47,197 @@ entidades — e entidades só existem via LLM.
 - E4 lexical (Postgres FTS) e E6 estrutural (Qdrant `divisoes`) — não tocam Neo4j.
 - E3 rerank (`bge-reranker-v2-m3`).
 - Subcomandos `research procedencia` / `lacunas` / `reindexar`.
+- Calibração fina de `NIVEL_MODELO["local:gliner_glirel"]` — entra com valor inicial
+  conservador, ajustar depois de ver resultado real em livros de referência.
 
 ## 3. Escrita — pipeline de ingestão
 
-Adiciona os passos 6 e 7 da spec mestre (§7) ao `research/ingerir.py`, entre
-`etapa='vetores'` (já existe) e `etapa='concluido'`:
-
 ```
-5. grafo         → Neo4j estrutural + :PROXIMO       [etapa='grafo']
-6. enriquecer    LLM → assercao[] → consolidar        [etapa='conhecimento']  padrão ON
-7. concluir                                            [etapa='concluido']
+5. grafo          → Neo4j estrutural + :PROXIMO                [etapa='grafo']
+6. conhecimento   spaCy+GLiNER+GLiREL → assercao[] → consolidar [etapa='conhecimento']  obrigatório, sem LLM
+7. concluir                                                     [etapa='concluido']
 ```
 
-### 3.1 `research/gravar_grafo.py` (novo)
+`research enriquecer <id>` (LLM) **não é passo do `ingerir`**. É comando separado,
+sob demanda, que soma mais um passe de asserções sobre um livro já ingerido
+(estrutura + conhecimento grátis já existem) e re-roda `consolidar` ao final.
 
-Camada 1, determinística, sem LLM. Assinatura análoga a `gravar_vetores.gravar`:
-recebe `livro: LivroV5` + `fragmentos: list[Fragmento]`, grava via Cypher `MERGE`
-(idempotente — reingestão não duplica) os nós e relações de §6.3 Camada 1:
+### 3.1 `research/gravar_grafo.py` (sem mudança)
 
-```
-(:Livro) (:Autor) (:Assunto) (:Divisao) (:Fragmento) (:Nota)
-(:Autor)-[:ESCREVEU|TRADUZIU]->(:Livro)
-(:Livro)-[:TRATA_DE]->(:Assunto)
-(:Livro)-[:TEM_DIVISAO]->(:Divisao)
-(:Divisao)-[:TEM_FILHA]->(:Divisao)
-(:Divisao)-[:CONTEM]->(:Fragmento)
-(:Fragmento)-[:PROXIMO]->(:Fragmento)     -- por ordem_global, dentro do livro inteiro
-(:Fragmento)-[:CITA]->(:Nota)
-```
+Camada 1, determinística, sem LLM. Recebe `livro: LivroV5` + `fragmentos:
+list[Fragmento]`, grava via Cypher `MERGE` (idempotente) os nós/relações de §6.3
+Camada 1 da spec mestre. `remover(livro_id)` apaga por `livro_id`.
 
-`Autor`/`Assunto` vêm de `livro.autores`/`livro.tradutores`/`livro.assuntos`, já
-gravados em Postgres por `gravar_texto.py` — mesma fonte, sem re-derivar nada.
+### 3.2 `research/extrair_entidades.py` (novo — substitui o papel do LLM no ingest)
 
-`remover(livro_id: int) -> None` apaga por `livro_id` (`DETACH DELETE` nos nós que
-carregam `livro_id`; `Autor`/`Assunto` sobrevivem se referenciados por outro livro).
+Roda por **Fragmento indexável direto** — não por janela de tokens. A janela do LLM
+existia só por causa de custo/limite de contexto por chamada de API; aqui não há
+custo por chamada, então a unidade natural é o Fragmento (já cortado a ~700 palavras
+por `fragmentar()`).
 
-`research/ingerir.py` chama isso como passo 5 (`etapa='grafo'`), no mesmo padrão
-try/`marcar_etapa` já usado para vetores.
+Por fragmento:
 
-### 3.2 `comum/llm.py` (novo)
+1. **spaCy** (`pt_core_news_sm`/`en_core_web_sm`, conforme `livro.idiomas`) separa o
+   texto em sentenças e agrupa sentenças até o limite de contexto do GLiNER
+   (~384 tokens) — só pré-processamento, não vota em entidade nem relação.
+2. **GLiNER** (zero-shot NER, `GLINER_MODELO`) roda em cada grupo de sentenças com os
+   mesmos 5 tipos do schema original: `pessoa|conceito|lugar|obra|escola`.
+3. **GLiREL** (zero-shot relation extraction, `GLIREL_MODELO`) roda no mesmo grupo de
+   sentenças, classificando pares de entidade encontrados pelo GLiNER contra os
+   mesmos 6 verbos: `DEFINE|CRITICA|CITA|INFLUENCIA|OPOE|EXEMPLIFICA`.
+4. Cada menção/relação vira linha em `assercao`, sob **um único `enriquecimento`**
+   por chamada de `ingerir` (`provedor='local'`, `modelo='gliner_glirel'`,
+   `nivel=NIVEL_MODELO["local:gliner_glirel"]`). `origem_caminho` é sempre o próprio
+   `fragmento.caminho` — não precisa validação contra "caminhos válidos da janela"
+   como no LLM, já que a granularidade é 1:1.
+5. Resolução de entidade via `research/resolver_entidade.py` (3.3).
+6. Erro num grupo de sentenças = pular, sem retry — mesma política do LLM. Usa
+   `enriquecimento_janela` pra resumabilidade (granularidade = grupo de sentenças
+   dentro do fragmento, não o fragmento inteiro).
+
+**Limite aceito:** relação só é detectada entre entidades que caem no mesmo grupo de
+sentenças (janela do GLiNER/GLiREL), não no fragmento inteiro. Mesma classe de
+limitação que o LLM já tinha com `origem_caminho` — documentado, não bloqueante.
+
+`research/ingerir.py` chama isso como passo 6 (`etapa='conhecimento'`), sempre,
+sem flag pra pular — seguido de `consolidar()` automático.
+
+### 3.3 `research/resolver_entidade.py` (novo — extraído/compartilhado)
+
+Os 3 passos de resolução de entidade (spec mestre §8): normalização (`sem_acento`,
+minúsculo) → similaridade do vetor denso do nome na coleção Qdrant `entidades`
+(>0,92, mesmo tipo) → cache de entidades já canonizadas no livro. Usado tanto por
+`extrair_entidades.py` (grátis) quanto por `enriquecer.py` (LLM) — evita duplicar a
+mesma lógica de resolução em dois módulos.
+
+### 3.4 `comum/llm.py` (sem mudança de conteúdo — muda o papel: opcional, não ingest)
 
 ```python
 class Provedor(Protocol):
     def estruturar(self, sistema: str, mensagem: str, esquema: dict) -> dict: ...
 ```
 
-Duas implementações, escolhidas por `LLM_PROVEDOR` (`.env`, default `local`):
+`ProvedorLocal` (LM Studio) / `ProvedorOpenAI`, escolhido por `LLM_PROVEDOR`. Usado
+exclusivamente por `research enriquecer` — nunca importado por `ingerir.py` nem por
+`extrair_entidades.py`.
 
-- `ProvedorLocal` — cliente `openai` apontado para `LLM_BASE_URL` (LM Studio,
-  `http://localhost:1234/v1`), modelo `LLM_MODELO` (default `qwen/qwen3.5-9b`).
-- `ProvedorOpenAI` — cliente `openai` real, `LLM_API_KEY` obrigatória, modelo
-  `LLM_MODELO` apontado pelo usuário (ex. `gpt-4o-mini`).
+### 3.5 `research/enriquecer.py` (sem mudança de mecânica — muda o gatilho)
 
-O usuário troca de provedor só editando `.env` (`LLM_PROVEDOR=openai` +
-`LLM_MODELO`/`LLM_API_KEY`); nenhum código muda. `NIVEL_MODELO` (§8, em
-`comum/config.py`) mapeia `"{provedor}:{modelo}"` → `(nivel, rotulo)`; modelo não
-catalogado cai em `NIVEL_PADRAO`.
+Continua com janelas de ~`JANELA_EXTRACAO` tokens, chamada isolada por janela, saída
+`json_schema` estrita, trava de `origem_caminho`, resolução de entidade (agora via
+`resolver_entidade.py` compartilhado). Único comando que o dispara: `research
+enriquecer <ids...>`, rodado manualmente sobre um livro já ingerido (estrutura +
+conhecimento grátis já existem). Ao final, chama `consolidar()` — soma peso em cima
+do que a extração grátis já gravou (noisy-OR).
 
-`response_format={"type": "json_schema", "strict": true}` sempre. Erro de rede/timeout/
-JSON inválido é exceção capturada pelo chamador — `estruturar` não engole erro.
+### 3.6 `research/consolidar.py` (sem mudança)
 
-### 3.3 `research/enriquecer.py` (novo)
+`assercao[]` (de qualquer provedor — grátis ou LLM) → `Entidade`/`MENCIONA`/
+`RELACIONA` no Neo4j, fórmula noisy-OR de §8 da spec mestre. Puramente derivado do
+Postgres, sem chamar nada externo, reexecutável a qualquer momento.
 
-Implementa §8 literalmente:
+### 3.7 Remoção
 
-- Planeja as janelas (contíguas, ~`JANELA_EXTRACAO` tokens de entrada, corte em
-  fronteira de fragmento) e grava `enriquecimento` + `enriquecimento_janela` (estado
-  `pendente`) **antes** da primeira chamada.
-- Cada janela é uma chamada isolada (sem histórico acumulado entre janelas).
-  Entidades já canonizadas do livro (dos passes/janelas anteriores) entram no prompt
-  para o modelo reaproveitar nomes.
-- `erro → estado='erro', PRÓXIMA JANELA` — sem retry, sem backoff, sem recarga de
-  modelo. `research enriquecer <id>` reprocessa só o que não ficou `ok`.
-- Asserção sem `origem_caminho` é descartada antes de gravar (trava contra
-  grafo-lixo). Resolução de entidade em 3 passos: normalização → similaridade densa
-  >0,92 na coleção Qdrant `entidades` **e mesmo tipo** → reuso via prompt.
-- Grava em `assercao` (append-only, nunca UPDATE/DELETE).
-- Ao final do passe, chama `consolidar` automaticamente (mesma regra da spec mestre).
-
-CLI: `research enriquecer <ids...> [--forcar]` roda a etapa isoladamente sobre um
-livro já ingerido (não repete texto/vetores/grafo). `research ingerir` roda por padrão;
-`--sem-enriquecer` pula (chamadas de LLM custam tempo e, no caso OpenAI, dinheiro).
-
-### 3.4 `research/consolidar.py` (novo)
-
-`assercao[]` (todas, de todos os passes/modelos já gravados) → nós `Entidade` +
-arestas `MENCIONA`/`RELACIONA` no Neo4j, fórmula noisy-OR de §8
-(`peso_final = 1 − Π(1 − pesoᵢ)`). Puramente derivado do que já está em Postgres —
-roda sem chamar LLM, pode ser re-executado a qualquer momento (ex. depois de mudar
-`NIVEL_MODELO` ou a fórmula) sem gastar token. CLI: `research consolidar <ids...>`.
-
-### 3.5 Remoção
-
-`research/ingerir.py:remover()` passa a ordem inversa completa da spec mestre §6.4:
-Neo4j → Qdrant → Postgres (hoje só faz Qdrant → Postgres).
+`research/ingerir.py:remover()` — ordem inversa completa: Neo4j → Qdrant → Postgres
+(sem mudança em relação à versão anterior).
 
 ## 4. Leitura — pipeline de busca
 
-### 4.1 `search/estrategias/grafo.py` (E5, novo)
+Sem mudança em relação à versão anterior deste documento: `search/estrategias/
+grafo.py` (E5) e `search/vizinhanca.py` (E7) leem `Entidade`/`MENCIONA`/`RELACIONA`
+sem saber se vieram da extração grátis ou do LLM — o grafo consolidado é a única
+interface que importa pra busca.
 
-Mesma assinatura das estratégias existentes: `executar(consulta, filtros, limite) ->
-list[Resultado]`. Entrada determinística (sem LLM, §9): n-gramas 1–3 da pergunta
-(já extraídos em `preparar.py`) casados contra `Entidade.nome_canonico`/`aliases`
-(exato/normalizado); se não achar, similaridade do vetor denso do nome na coleção
-`entidades` (>0,92). A partir da entidade: Cypher busca fragmentos que `MENCIONA`,
-mais um salto de `RELACIONA` para entidades vizinhas. Registrada em
-`search/buscar.py:ESTRATEGIAS` junto com `densa`/`esparsa`. `PESOS["grafo"]` já existe
-em `comum/config.py` (0.7) — nada muda ali.
+### 4.1 `search/estrategias/grafo.py` (E5)
 
-### 4.2 `search/vizinhanca.py` (E7, novo)
+Mesma assinatura das estratégias existentes. N-gramas da pergunta casados contra
+`Entidade.nome_canonico`/`aliases`; se não achar, similaridade do vetor denso do nome
+(>0,92). A partir da entidade: Cypher busca fragmentos que `MENCIONA`, mais um salto
+de `RELACIONA`.
 
-Como E3 (rerank) está fora do escopo, a expansão de vizinhança se aplica direto sobre
-o **top-3 pós-fusão RRF** (em vez de pós-rerank, como a spec mestre descreve — desvio
-documentado, revisitar quando E3 entrar). Para cada uma das 3 passagens: vizinhos
-`ordem_global ±1` (consulta Postgres, já tem o índice), notas citadas + sidenotes
-(já vêm em `Fragmento.marcas`, sem consulta extra), título da divisão-pai (Postgres
-`divisao.caminho_pai`, mesma informação que `CONTEM`/`TEM_FILHA` no Neo4j —
-usa Postgres por ser mais simples e já disponível). Chamado em `search/buscar.py`
-depois de `fundir`, antes de `_hidratar`.
+### 4.2 `search/vizinhanca.py` (E7)
+
+Sem mudança: vizinhos por `ordem_global ±1`, notas citadas, título da divisão-pai —
+tudo via Postgres, aplicado ao top-3 pós-fusão RRF (E3 rerank fora de escopo).
 
 ### 4.3 Degradação graciosa
 
-Já é o comportamento padrão de `_rodar_estrategias` (timeout/exceção → lista vazia +
-aviso). Neo4j fora do ar não derruba a busca — E5 some, E1/E2 seguem.
+Sem mudança: timeout/exceção em qualquer estratégia → lista vazia + aviso, resto da
+busca segue.
 
 ## 5. Consistência entre os três bancos
 
-Por §6.4: Postgres é o árbitro. `infra status` e `research listar` passam a comparar,
-por livro: `count(fragmento)` (Postgres) × `points_count` filtrado por `livro_id`
-(Qdrant) × `count(:Fragmento {livro_id})` (Neo4j). Divergência aparece como `parcial`
-na coluna de etapa, com uma linha sugerindo o comando de correção (reingerir ou
-`consolidar`). Isto não é opcional: é o que torna o grafo confiável em vez de "mais um
-banco que pode estar desatualizado sem ninguém notar".
+Sem mudança: Postgres é o árbitro. `infra status` e `research listar` comparam
+`count(fragmento)` × pontos Qdrant × nós `:Fragmento` no Neo4j. Divergência aparece
+como `parcial`.
 
 ## 6. Configuração nova (`.env` / `comum/config.py`)
 
-Já existe em `.env.example` (criado na fundação, "só o enriquecimento usa — Plano 3"):
-`LLM_PROVEDOR`, `LLM_MODELO`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_TIMEOUT`. Falta em
-`comum/config.py`: ler essas variáveis, mais `NIVEL_MODELO` (dict) e `NIVEL_PADRAO`
-(§8), `JANELA_EXTRACAO`, `TOKENS_SAIDA_MAX`.
+```python
+# ---- extração grátis (Camada 2, obrigatória no ingest) ---------------------
+# IDs de checkpoint abaixo são placeholder — confirmar nome exato no Hugging Face
+# Hub (busca "GLiNER"/"GLiREL") na Tarefa de implementação, antes de codificar.
+GLINER_MODELO = "urchade/gliner_multi-v2.1"     # zero-shot NER, multi-idioma
+GLIREL_MODELO = "jackboyla/glirel_base"          # zero-shot relation extraction
+SPACY_MODELO_PT = "pt_core_news_sm"
+SPACY_MODELO_EN = "en_core_web_sm"
 
-## 7. Verificação (sem testes automatizados)
+NIVEL_MODELO: dict[str, tuple[float, str]] = {
+    "local:gliner_glirel": (0.35, "baixo"),      # chute inicial — calibrar depois
+    "local:qwen/qwen3.5-9b": (0.40, "baixo"),
+    "openai:gpt-4o-mini":    (0.60, "medio"),
+    "openai:gpt-4o":         (0.85, "alto"),
+}
+```
 
-Segue a convenção da fundação (`restricoes-globais.md`): cada tarefa termina com
-comando real, sem `tests/`/`pytest`. Roteiro de verificação deste sub-projeto:
+`LLM_PROVEDOR`/`LLM_MODELO`/`LLM_BASE_URL`/`LLM_API_KEY`/`LLM_TIMEOUT`/
+`JANELA_EXTRACAO`/`TOKENS_SAIDA_MAX` — sem mudança, só usados por `research
+enriquecer`, nunca por `ingerir`.
 
-1. `python -m research ingerir 1656` (livro pequeno, já no acervo) — confirma etapa
-   `grafo` grava e `cypher-shell` mostra contagem de nós/relações batendo com os
-   fragmentos/divisões do Postgres.
-2. `python -m research enriquecer 1656` contra LM Studio local rodando — confirma
-   `enriquecimento`/`enriquecimento_janela`/`assercao` populados, balanço final
-   (`N janelas · M ok · K erro`) impresso.
-3. `python -m research consolidar 1656` — confirma `Entidade`/`MENCIONA`/`RELACIONA`
-   no Neo4j, e que rodar de novo sem reenriquecer não muda o resultado (idempotente,
-   zero chamadas de LLM).
-4. `python -m search "<pergunta que bate com entidade conhecida do 1656>" --explicar`
-   — confirma E5 aparece na composição do score de pelo menos uma passagem.
-5. `python -m infra status` / `python -m research listar` — confirma as três
-   contagens batendo (sem `parcial`).
-6. Repetir 2–3 com `LLM_PROVEDOR=openai` + chave real, sobre o mesmo livro — confirma
-   o segundo modelo consolidando por cima do primeiro (peso final sobe conforme §8).
+## 7. Dependências novas
 
-## 8. Riscos e decisões assumidas
+`requirements.txt` ganha `spacy`, `gliner`, `glirel` — além dos modelos de idioma do
+spaCy (`python -m spacy download pt_core_news_sm en_core_web_sm`) e dos pesos do
+GLiNER/GLiREL (baixados do Hugging Face na primeira execução, cache local — mesmo
+padrão do `comum/bge.py` com `BAAI/bge-m3`: carrega uma vez, reusa entre livros).
 
-- **Custo do LLM em todo `ingerir`.** Como o enriquecimento é "padrão ON" (spec
-  mestre), cada ingestão nova passa a chamar o modelo. Mitigado por `--sem-enriquecer`
-  e pelo fato de local (LM Studio) ser o default — custo real só com
-  `LLM_PROVEDOR=openai` explícito.
-- **E7 usa top-3 pós-RRF, não pós-rerank** (E3 fora do escopo) — desvio documentado
-  em §4.2, revisitar quando o rerank entrar.
+## 8. Verificação (sem testes automatizados)
+
+Cada tarefa termina com comando real, sem `tests/`/`pytest`. Roteiro deste
+sub-projeto (LM Studio **desligado** — confirma que o ingest não depende de LLM):
+
+1. `python -m research ingerir 1656` — chega em `concluído` sem nenhuma tentativa de
+   rede pra LLM (LM Studio fora do ar não quebra o ingest).
+2. `docker exec -i acervo-postgres psql -U acervo -d acervo -c "SELECT provedor, modelo, count(*) FROM enriquecimento e JOIN assercao a ON a.enriquecimento_id=e.id WHERE e.livro_id=1656 GROUP BY provedor, modelo;"`
+   — confirma `provedor='local' modelo='gliner_glirel'` com contagem > 0.
+3. `docker exec -i acervo-neo4j cypher-shell -u neo4j -p acervo123 "MATCH (e:Entidade) RETURN e.nome_canonico, e.tipo, e.peso ORDER BY e.peso DESC LIMIT 5"`
+   — até 5 entidades, peso baixo (~0,3, condizente com nível "baixo" de um único
+   provedor grátis).
+4. Ligar LM Studio, rodar `python -m research enriquecer 1656` — passe adicional.
+5. Reconsolidar (`research consolidar 1656` já roda automático no fim do
+   `enriquecer`) e reconferir passo 3 — peso das entidades que os dois caminhos
+   concordam **sobe** (noisy-OR acumulando grátis + LLM).
+6. `python -m infra status` / `python -m research listar` — três contagens batendo,
+   sem `parcial`.
+
+## 9. Riscos e decisões assumidas
+
+- **IDs de modelo GLiNER/GLiREL em §6 são placeholder.** Não verificados contra o
+  Hugging Face Hub nesta sessão de design — primeira tarefa de implementação deve
+  confirmar o checkpoint exato (nome, licença, idioma suportado) antes de codificar.
+- **Nível do provedor grátis é chute inicial.** `NIVEL_MODELO["local:gliner_glirel"]
+  = 0.35` não tem calibração empírica ainda — ajustar depois de rodar em alguns
+  livros de referência e olhar a taxa de acerto manualmente.
+- **GLiNER/GLiREL majoritariamente treinados em inglês.** Qualidade em livros em
+  português pode ser sensivelmente pior que em inglês — não bloqueante (nível baixo
+  já reflete isso), mas fica registrado como expectativa, não bug.
+- **Janela de contexto do GLiNER (~384 tokens) < Fragmento (~700 palavras).**
+  Relação só é detectada dentro do mesmo grupo de sentenças, não do fragmento
+  inteiro — desvio aceito, mesma classe do limite que o LLM já tinha.
+- **Custo de CPU/GPU no ingest.** Toda ingestão agora sempre roda 3 modelos locais
+  (spaCy + GLiNER + GLiREL) — mais lento que antes (quando Camada 2 era opcional),
+  mas sem custo monetário e sem dependência de serviço externo no caminho padrão.
 - **`Assunto` como nó separado** depende de `livro.assuntos` (Gutendex bookshelves)
-  ser uma lista utilizável — se vier vazia ou ruidosa para muitos livros, o nó fica
-  raro; não é bloqueante, apenas menos útil no início.
+  ser utilizável — sem mudança em relação à versão anterior deste documento.
+- **E7 usa top-3 pós-RRF, não pós-rerank** (E3 fora do escopo) — desvio já
+  documentado, revisitar quando o rerank entrar.
