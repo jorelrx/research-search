@@ -26,8 +26,19 @@ class Consulta:
 
 
 def _ngramas(texto: str, tamanho_max: int = 3) -> list[str]:
-    """1 a 3 palavras, sem stopword — candidatos a nome de entidade (E5)."""
-    palavras = [p for p in re.findall(r"[\wÀ-ÿ]+", texto.lower()) if p not in _STOPWORDS]
+    """1 a 3 palavras, sem stopword — candidatos a nome de entidade (E5).
+
+    Preserva a CAIXA original (só a comparação com stopword é rebaixada). Quem
+    casa por nome (`search.estrategias.grafo._casar_por_nome`) normaliza com
+    `slug()`, que já rebaixa a caixa — para esse caminho tanto faz. Já o
+    fallback por similaridade compara o vetor BGE-M3 do n-grama contra o vetor
+    do NOME da entidade, gravado com a caixa original ("Aristophanes"): medido
+    neste acervo, rebaixar a caixa custa de 0,05 a 0,40 de similaridade e chega
+    a trocar o vizinho mais próximo por outra entidade ("Aristofanes" acha
+    `entidade:aristophanes` com 0,94, mas "aristofanes" acha `entidade:aeschines`
+    com 0,53), o que sozinho já mantinha o fallback abaixo do limiar.
+    """
+    palavras = [p for p in re.findall(r"[\wÀ-ÿ]+", texto) if p.lower() not in _STOPWORDS]
     ngramas = []
     for tamanho in range(1, tamanho_max + 1):
         for inicio in range(len(palavras) - tamanho + 1):
