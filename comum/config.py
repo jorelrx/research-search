@@ -94,3 +94,19 @@ NIVEL_MODELO: dict[str, tuple[float, str]] = {
     "openai:gpt-4o":         (0.85, "alto"),
 }
 NIVEL_PADRAO: tuple[float, str] = (0.50, "medio")
+
+# ---- extração grátis (Camada 2, obrigatória no ingest, sem LLM) ------------
+# IDs de checkpoint abaixo são o melhor palpite no momento do design — confirmar
+# no Hugging Face Hub (huggingface.co/urchade, huggingface.co/jackboyla) no
+# Passo 4 desta tarefa, antes de seguir para as tarefas seguintes.
+GLINER_MODELO = _texto("GLINER_MODELO", "urchade/gliner_multi")
+GLIREL_MODELO = _texto("GLIREL_MODELO", "jackboyla/glirel-large-v0")
+SPACY_MODELO_PT = _texto("SPACY_MODELO_PT", "pt_core_news_sm")
+SPACY_MODELO_EN = _texto("SPACY_MODELO_EN", "en_core_web_sm")
+
+GLINER_LIMITE_PALAVRAS = _inteiro("GLINER_LIMITE_PALAVRAS", 250)
+GLINER_LIMIAR = _real("GLINER_LIMIAR", 0.5)
+GLIREL_LIMIAR = _real("GLIREL_LIMIAR", 0.3)
+GLIREL_TOP_K = _inteiro("GLIREL_TOP_K", 1)
+
+NIVEL_MODELO["local:gliner_glirel"] = (0.35, "baixo")
