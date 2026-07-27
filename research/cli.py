@@ -7,7 +7,12 @@ from __future__ import annotations
 import argparse
 import sys
 
+from qdrant_client import models
+
+from comum import config
+from comum.neo4j import driver
 from comum.postgres import conectar
+from comum.qdrant import cliente
 from . import consolidar as modulo_consolidar
 from . import enriquecer as modulo_enriquecer
 from . import ingerir as modulo_ingerir
@@ -76,10 +81,27 @@ def _listar() -> int:
     if not linhas:
         print("acervo vazio. rode:  python -m research descobrir \"<termo>\"")
         return 0
-    print(f"\n {'id':>7}  {'título':45s} {'cob':>6s} {'frag':>7s}  etapa")
-    for livro_id, titulo, cobertura, fragmentos, etapa in linhas:
-        print(f" {livro_id:>7}  {titulo[:45]:45s} {cobertura or 0:>6.1%} "
-              f"{fragmentos:>7}  {etapa}")
+
+    print(f"\n {'id':>7}  {'título':40s} {'cob':>6s} {'pg':>6s} {'qd':>6s} "
+          f"{'neo':>6s}  etapa")
+    for livro_id, titulo, cobertura, fragmentos_pg, etapa in linhas:
+        fragmentos_qd = cliente().count(
+            collection_name=config.COLECAO_FRAGMENTOS,
+            count_filter=models.Filter(must=[
+                models.FieldCondition(key="livro_id", match=models.MatchValue(value=livro_id))
+            ]),
+        ).count
+        with driver().session() as sessao:
+            fragmentos_neo = sessao.run(
+                "MATCH (f:Fragmento {livro_id: $id}) RETURN count(f) AS n", id=livro_id
+            ).single()["n"]
+
+        etapa_exibida = etapa
+        if etapa == "concluido" and (fragmentos_pg != fragmentos_qd
+                                      or fragmentos_pg != fragmentos_neo):
+            etapa_exibida = "parcial"
+        print(f" {livro_id:>7}  {titulo[:40]:40s} {cobertura or 0:>6.1%} "
+              f"{fragmentos_pg:>6} {fragmentos_qd:>6} {fragmentos_neo:>6}  {etapa_exibida}")
     print()
     return 0
 

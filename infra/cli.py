@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from comum import config, postgres
+from comum import config, neo4j, postgres, qdrant
 from . import ciclo
 
 
@@ -18,8 +18,20 @@ def _status() -> int:
     if problemas == 0:
         with postgres.conectar() as conexao:
             livros = conexao.execute("SELECT count(*) FROM livro").fetchone()[0]
-            fragmentos = conexao.execute("SELECT count(*) FROM fragmento").fetchone()[0]
-        print(f"\n  acervo: {livros} livros · {fragmentos} fragmentos")
+            fragmentos_pg = conexao.execute("SELECT count(*) FROM fragmento").fetchone()[0]
+        fragmentos_qd = qdrant.cliente().count(
+            collection_name=config.COLECAO_FRAGMENTOS
+        ).count
+        with neo4j.driver().session() as sessao:
+            fragmentos_neo = sessao.run(
+                "MATCH (f:Fragmento) RETURN count(f) AS n"
+            ).single()["n"]
+
+        print(f"\n  acervo: {livros} livros · {fragmentos_pg} fragmentos")
+        if fragmentos_pg != fragmentos_qd or fragmentos_pg != fragmentos_neo:
+            print(f"  ! divergência entre bancos: postgres={fragmentos_pg} "
+                  f"qdrant={fragmentos_qd} neo4j={fragmentos_neo}")
+            print("    rode:  python -m research listar   (mostra por livro)")
     else:
         print(f"\n  {problemas} serviço(s) fora. rode:  python -m infra start")
     return 1 if problemas else 0
