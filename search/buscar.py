@@ -10,11 +10,11 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError as TempoEsgotado
 from comum import config
 from comum.modelos import Filtros, Fragmento, Passagem
 from comum.postgres import conectar
-from .estrategias import densa, esparsa
+from .estrategias import densa, esparsa, grafo
 from .fusao import fundir
 from .preparar import preparar
 
-ESTRATEGIAS = {densa.NOME: densa, esparsa.NOME: esparsa}
+ESTRATEGIAS = {densa.NOME: densa, esparsa.NOME: esparsa, grafo.NOME: grafo}
 
 
 def _rodar_estrategias(consulta, filtros: Filtros) -> tuple[dict, list[str]]:

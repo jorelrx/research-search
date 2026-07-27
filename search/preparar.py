@@ -1,6 +1,7 @@
 """Pergunta → representações consultáveis. Sem LLM, tudo determinístico."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from qdrant_client import models
@@ -8,18 +9,37 @@ from qdrant_client import models
 from comum.bge import codificar_pergunta
 from comum.modelos import Filtros
 
+_STOPWORDS = {
+    "a", "o", "os", "as", "de", "da", "do", "das", "dos", "e", "em", "um", "uma",
+    "para", "por", "com", "que", "se", "não", "é", "são", "the", "an", "of", "in",
+    "on", "at", "to", "and", "is", "are", "for", "with", "that", "this", "it",
+    "as", "by", "or", "be", "was", "were",
+}
+
 
 @dataclass
 class Consulta:
     texto: str
     denso: list[float] = field(default_factory=list)
     esparso: dict[int, float] = field(default_factory=dict)
+    ngramas: list[str] = field(default_factory=list)
+
+
+def _ngramas(texto: str, tamanho_max: int = 3) -> list[str]:
+    """1 a 3 palavras, sem stopword — candidatos a nome de entidade (E5)."""
+    palavras = [p for p in re.findall(r"[\wÀ-ÿ]+", texto.lower()) if p not in _STOPWORDS]
+    ngramas = []
+    for tamanho in range(1, tamanho_max + 1):
+        for inicio in range(len(palavras) - tamanho + 1):
+            ngramas.append(" ".join(palavras[inicio:inicio + tamanho]))
+    return ngramas
 
 
 def preparar(pergunta: str) -> Consulta:
     """Um forward pass do BGE-M3 produz denso e esparso de uma vez."""
     denso, esparso = codificar_pergunta(pergunta)
-    return Consulta(texto=pergunta, denso=denso, esparso=esparso)
+    return Consulta(texto=pergunta, denso=denso, esparso=esparso,
+                     ngramas=_ngramas(pergunta))
 
 
 def filtro_qdrant(filtros: Filtros) -> models.Filter | None:
