@@ -1,8 +1,18 @@
 """Janelas de fragmentos → LLM → assercao[] (append-only). Sem retry, sem backoff.
 
 Livro-razão, não cache: toda afirmação que o modelo faz fica gravada para sempre,
-com a assinatura de quem a fez. Erro numa janela não trava as outras — a próxima
-chamada de `research enriquecer <id>` reprocessa só o que não ficou 'ok'.
+com a assinatura de quem a fez. Erro numa janela não trava as outras: a janela
+fica com estado 'erro' em `enriquecimento_janela` e as seguintes continuam.
+
+**Não é resumível.** Cada chamada de `research enriquecer <id>` abre um passe
+novo (uma linha nova em `enriquecimento`) e reprocessa o livro INTEIRO do zero,
+inclusive as janelas que já tinham ficado 'ok' num passe anterior — o estado
+gravado em `enriquecimento_janela` é registro histórico, nunca é lido para
+decidir o que pular. Rodar de novo depois de um erro parcial custa o livro
+inteiro em tokens, e as asserções do passe anterior continuam lá (append-only).
+Isso é intencional no livro-razão, mas quem consolida precisa saber: ver a nota
+sobre agregação por `(provedor, modelo)` em `research.consolidar`, que existe
+justamente para repetições de passe não virarem falsa corroboração.
 """
 from __future__ import annotations
 
@@ -247,7 +257,8 @@ def enriquecer(livro_id: int) -> dict:
     print(f"    enriquecimento {livro_id} · {config.LLM_PROVEDOR}:{config.LLM_MODELO} · "
           f"{total_janelas} janelas · {ok} ok · {erro_n} erro")
     if erro_n:
-        print(f"    para tentar de novo:  python -m research enriquecer {livro_id}")
+        print(f"    para tentar de novo (reprocessa o livro INTEIRO, num passe "
+              f"novo):  python -m research enriquecer {livro_id}")
 
     modulo_consolidar.consolidar([livro_id])
     return {"livro_id": livro_id, "janelas": total_janelas, "ok": ok, "erro": erro_n}
