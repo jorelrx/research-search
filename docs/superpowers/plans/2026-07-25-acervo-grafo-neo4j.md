@@ -224,12 +224,28 @@ git commit -m "chore: configuracao e dependencias da extracao gratis (spaCy+GLiN
 
 **Arquivos:**
 - Criar: `comum/nlp_local.py`
+- Modificar: `requirements.txt`
 
 **Interfaces:**
 - Consome: `comum.config.GLINER_MODELO`, `GLIREL_MODELO`, `SPACY_MODELO_PT`,
   `SPACY_MODELO_EN`.
 - Produz: `comum.nlp_local.spacy_de(idioma: str) -> spacy.Language`,
   `comum.nlp_local.gliner() -> GLiNER`, `comum.nlp_local.glirel() -> GLiREL`.
+
+**Achado confirmado na Tarefa 1 (ver `task-1-report.md` no workspace deste
+plano):** `glirel==1.2.1` (a versão que `glirel>=0.1` resolve hoje) quebra com
+`huggingface_hub>=1.0` — `GLiREL.from_pretrained(...)` levanta `TypeError:
+GLiREL._from_pretrained() missing 2 required keyword-only arguments: 'proxies'
+and 'resume_download'` (o `ModelHubMixin.from_pretrained` novo da
+`huggingface_hub` não repassa mais esses dois parâmetros pro hook interno, e o
+`GLiREL._from_pretrained` publicado ainda os exige sem default — bug de
+compatibilidade entre as duas libs, não do seu código). O Passo 1 abaixo já
+inclui o contorno verificado (chamar `_from_pretrained` direto suprindo os 2
+kwargs que faltam, só quando esse `TypeError` específico aparecer — se a
+`huggingface_hub`/`glirel` instalada não tiver o bug, o caminho normal
+`from_pretrained` é usado sem contorno nenhum). Além disso, `glirel` importa
+`loguru` em tempo de execução sem declará-lo como dependência — o Passo 1.1
+acrescenta a linha que falta em `requirements.txt`.
 
 - [ ] **Passo 1: Criar `comum/nlp_local.py`**
 
@@ -276,13 +292,41 @@ def gliner():
 
 
 def glirel():
-    """GLiREL zero-shot relation extraction, carregado sob demanda."""
+    """GLiREL zero-shot relation extraction, carregado sob demanda.
+
+    `glirel==1.2.1` quebra com `huggingface_hub>=1.0`: `.from_pretrained()` não
+    repassa mais `proxies`/`resume_download` pro hook `_from_pretrained`, que o
+    glirel ainda exige sem default (bug de compatibilidade entre as libs,
+    verificado na Tarefa 1). Contorno: cair pra `_from_pretrained` direto só
+    quando esse `TypeError` específico aparecer — se uma versão futura do
+    glirel corrigir isso, o caminho normal volta a ser usado sem mudança
+    nenhuma aqui.
+    """
     global _glirel
     if _glirel is None:
         from glirel import GLiREL
 
-        _glirel = GLiREL.from_pretrained(config.GLIREL_MODELO)
+        try:
+            _glirel = GLiREL.from_pretrained(config.GLIREL_MODELO)
+        except TypeError as erro:
+            if "resume_download" not in str(erro) and "proxies" not in str(erro):
+                raise
+            _glirel = GLiREL._from_pretrained(
+                model_id=config.GLIREL_MODELO, revision=None, cache_dir=None,
+                force_download=False, proxies=None, resume_download=False,
+                local_files_only=False, token=None,
+            )
     return _glirel
+```
+
+- [ ] **Passo 1.1: Acrescentar a dependência indireta que falta em `requirements.txt`**
+
+`glirel` importa `loguru` em tempo de execução sem declará-lo — sem esta linha,
+`from glirel import GLiREL` falha com `ModuleNotFoundError: No module named
+'loguru'` (verificado na Tarefa 1). Acrescentar ao final de `requirements.txt`:
+
+```
+loguru
 ```
 
 - [ ] **Passo 2: Verificar carregamento**
@@ -503,6 +547,17 @@ git commit -m "refactor: extrai resolucao de entidade para modulo compartilhado"
 - Produz: `research.extrair_entidades.extrair(livro_id: int) -> dict` (chaves
   `livro_id`, `fragmentos`, `ok`, `erro`).
 
+**Convenção de índice confirmada na Tarefa 1** (ver `task-1-report.md` no
+workspace deste plano, rodando o exemplo real do README do GLiREL): a entrada
+`ner=[[inicio, fim, tipo, texto], ...]` usa `fim` **inclusivo** (token 26 a 27
+= 2 tokens), mas a *saída* `relacao["head_pos"]`/`["tail_pos"]` usa `fim`
+**exclusivo**, estilo slice do Python (`[26, 28]` cobre os mesmos 2 tokens
+26-27). São convenções diferentes na mesma chamada — o código abaixo já
+subtrai 1 do fim da saída antes de casar com `chaves_por_span` (que foi
+indexado com o fim inclusivo de `_indices_para_entidade`). Sem esse ajuste,
+`chaves_por_span.get(...)` nunca bate e toda relação é descartada em
+silêncio — confirmado empiricamente na Tarefa 1, não é uma hipótese.
+
 - [ ] **Passo 1: Criar `research/extrair_entidades.py`**
 
 ```python
@@ -639,8 +694,11 @@ def _processar_fragmento(cursor, enriquecimento_id: int, livro_id: int, numero: 
             ner=ner, top_k=config.GLIREL_TOP_K,
         )
         for relacao in relacoes:
-            posicao_sujeito = (relacao["head_pos"][0], relacao["head_pos"][-1])
-            posicao_objeto = (relacao["tail_pos"][0], relacao["tail_pos"][-1])
+            # head_pos/tail_pos vêm com fim EXCLUSIVO (slice); chaves_por_span
+            # foi indexado com fim INCLUSIVO — subtrai 1 pra casar (ver nota
+            # de convenção de índice no início desta tarefa).
+            posicao_sujeito = (relacao["head_pos"][0], relacao["head_pos"][-1] - 1)
+            posicao_objeto = (relacao["tail_pos"][0], relacao["tail_pos"][-1] - 1)
             chave_sujeito = chaves_por_span.get(posicao_sujeito)
             chave_objeto = chaves_por_span.get(posicao_objeto)
             if not chave_sujeito or not chave_objeto:

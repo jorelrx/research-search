@@ -86,7 +86,13 @@ LLM_BASE_URL = _texto("LLM_BASE_URL", "http://localhost:1234/v1")
 LLM_API_KEY = _texto("LLM_API_KEY", "lm-studio")
 LLM_TIMEOUT = _inteiro("LLM_TIMEOUT", 120)
 JANELA_EXTRACAO = _inteiro("JANELA_EXTRACAO", 3000)
-TOKENS_SAIDA_MAX = _inteiro("TOKENS_SAIDA_MAX", 1500)
+# Em modelos de raciocínio (gpt-5*, o*) este teto cobre raciocínio + resposta:
+# baixo demais e o raciocínio consome tudo, devolvendo content='' com
+# finish_reason='length'. 16000 dá folga para uma janela de 3000 tokens.
+TOKENS_SAIDA_MAX = _inteiro("TOKENS_SAIDA_MAX", 16000)
+# 'minimal'|'low'|'medium'|'high' — só a OpenAI real usa; vazio desliga o envio
+# do parâmetro (LM Studio e modelos sem raciocínio rejeitam parâmetro estranho).
+LLM_ESFORCO_RACIOCINIO = _texto("LLM_ESFORCO_RACIOCINIO", "low")
 
 NIVEL_MODELO: dict[str, tuple[float, str]] = {
     "local:qwen/qwen3.5-9b": (0.40, "baixo"),
