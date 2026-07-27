@@ -69,7 +69,9 @@ def _listar() -> int:
     with conectar() as conexao:
         linhas = conexao.execute(
             """
-            SELECT l.id, l.titulo, l.cobertura, count(f.caminho) AS fragmentos,
+            SELECT l.id, l.titulo, l.cobertura,
+                   count(f.caminho) AS fragmentos,
+                   count(f.caminho) FILTER (WHERE f.indexavel) AS fragmentos_indexaveis,
                    coalesce(i.etapa, 'sem ingestão') AS etapa
               FROM livro l
               LEFT JOIN fragmento f ON f.livro_id = l.id
@@ -82,9 +84,13 @@ def _listar() -> int:
         print("acervo vazio. rode:  python -m research descobrir \"<termo>\"")
         return 0
 
-    print(f"\n {'id':>7}  {'título':40s} {'cob':>6s} {'pg':>6s} {'qd':>6s} "
-          f"{'neo':>6s}  etapa")
-    for livro_id, titulo, cobertura, fragmentos_pg, etapa in linhas:
+    print(f"\n {'id':>7}  {'título':40s} {'cob':>6s} {'pg':>6s} {'idx':>6s} "
+          f"{'qd':>6s} {'neo':>6s}  etapa")
+    # `pg` conta todos os fragmentos (é com esse total que o Neo4j tem de bater),
+    # `idx` conta só os indexáveis — únicos que `gravar_vetores` manda pro Qdrant.
+    # Comparar `pg` com o Qdrant marcaria como "parcial", para sempre, todo livro
+    # que tenha ao menos um fragmento não-indexável, sem defeito algum.
+    for livro_id, titulo, cobertura, fragmentos_pg, indexaveis_pg, etapa in linhas:
         fragmentos_qd = cliente().count(
             collection_name=config.COLECAO_FRAGMENTOS,
             count_filter=models.Filter(must=[
@@ -97,11 +103,12 @@ def _listar() -> int:
             ).single()["n"]
 
         etapa_exibida = etapa
-        if etapa == "concluido" and (fragmentos_pg != fragmentos_qd
+        if etapa == "concluido" and (indexaveis_pg != fragmentos_qd
                                       or fragmentos_pg != fragmentos_neo):
             etapa_exibida = "parcial"
         print(f" {livro_id:>7}  {titulo[:40]:40s} {cobertura or 0:>6.1%} "
-              f"{fragmentos_pg:>6} {fragmentos_qd:>6} {fragmentos_neo:>6}  {etapa_exibida}")
+              f"{fragmentos_pg:>6} {indexaveis_pg:>6} {fragmentos_qd:>6} "
+              f"{fragmentos_neo:>6}  {etapa_exibida}")
     print()
     return 0
 
