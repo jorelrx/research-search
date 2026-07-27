@@ -8,6 +8,8 @@ import argparse
 import sys
 
 from comum.postgres import conectar
+from . import consolidar as modulo_consolidar
+from . import enriquecer as modulo_enriquecer
 from . import ingerir as modulo_ingerir
 from .fonte import descobrir
 
@@ -44,6 +46,18 @@ def _ingerir(lidos) -> int:
     print(f"balanço: {ok} ingeridos · {len(falhos)} falhos"
           + (f" ({', '.join(map(str, falhos))})" if falhos else ""))
     return 1 if falhos else 0
+
+
+def _enriquecer(lidos) -> int:
+    for livro_id in lidos.ids:
+        modulo_enriquecer.enriquecer(livro_id)
+    return 0
+
+
+def _consolidar(lidos) -> int:
+    resultado = modulo_consolidar.consolidar(lidos.ids)
+    print(f"consolidado: {resultado['entidades']} entidades afetadas")
+    return 0
 
 
 def _listar() -> int:
@@ -96,6 +110,14 @@ def main(argumentos: list[str] | None = None) -> int:
     p.add_argument("--forcar", action="store_true",
                    help="ignora a porta de cobertura mínima")
 
+    p = sub.add_parser("enriquecer",
+                       help="roda só a etapa de conhecimento (LLM) sobre livro já ingerido")
+    p.add_argument("ids", nargs="+", type=int)
+
+    p = sub.add_parser("consolidar",
+                       help="reconsolida assercao[] -> grafo, sem chamar LLM")
+    p.add_argument("ids", nargs="+", type=int)
+
     sub.add_parser("listar", help="mostra o acervo atual")
 
     p = sub.add_parser("remover", help="apaga o livro dos bancos")
@@ -106,6 +128,10 @@ def main(argumentos: list[str] | None = None) -> int:
         return _descobrir(lidos)
     if lidos.comando == "ingerir":
         return _ingerir(lidos)
+    if lidos.comando == "enriquecer":
+        return _enriquecer(lidos)
+    if lidos.comando == "consolidar":
+        return _consolidar(lidos)
     if lidos.comando == "listar":
         return _listar()
     return _remover(lidos)

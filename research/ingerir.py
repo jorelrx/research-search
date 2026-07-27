@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from comum import config
-from . import gravar_grafo, gravar_texto, gravar_vetores
+from . import extrair_entidades, gravar_grafo, gravar_texto, gravar_vetores
 from .fonte import obter_livro
 from .fragmentar import fragmentar
 
@@ -13,7 +13,7 @@ class CoberturaInsuficiente(RuntimeError):
 
 def ingerir(livro_id: int, forcar: bool = False) -> dict:
     print(f"\n=== livro {livro_id} ===")
-    print("1/5 obtendo e parseando…")
+    print("1/6 obtendo e parseando…")
     livro = obter_livro(livro_id)
 
     cobertura = livro.diagnostico.cobertura_texto
@@ -27,16 +27,16 @@ def ingerir(livro_id: int, forcar: bool = False) -> dict:
             f"use --forcar para ignorar."
         )
 
-    print("2/5 fragmentando…")
+    print("2/6 fragmentando…")
     fragmentos = fragmentar(livro)
     indexaveis = sum(1 for f in fragmentos if f.indexavel)
     print(f"    {len(fragmentos)} fragmentos ({indexaveis} indexáveis)")
 
-    print("3/5 gravando texto no Postgres…")
+    print("3/6 gravando texto no Postgres…")
     gravados = gravar_texto.gravar(livro, fragmentos)
     gravar_texto.marcar_etapa(livro_id, "texto", "ok")
 
-    print("4/5 vetorizando e gravando no Qdrant…")
+    print("4/6 vetorizando e gravando no Qdrant…")
     try:
         enviados = gravar_vetores.gravar(fragmentos)
         gravar_texto.marcar_etapa(livro_id, "vetores", "ok")
@@ -44,12 +44,20 @@ def ingerir(livro_id: int, forcar: bool = False) -> dict:
         gravar_texto.marcar_etapa(livro_id, "vetores", "erro", str(erro))
         raise
 
-    print("5/5 gravando grafo estrutural no Neo4j…")
+    print("5/6 gravando grafo estrutural no Neo4j…")
     try:
         gravar_grafo.gravar(livro, fragmentos)
         gravar_texto.marcar_etapa(livro_id, "grafo", "ok")
     except Exception as erro:                                      # noqa: BLE001
         gravar_texto.marcar_etapa(livro_id, "grafo", "erro", str(erro))
+        raise
+
+    print("6/6 extraindo conhecimento (spaCy+GLiNER+GLiREL, sem LLM)…")
+    try:
+        extrair_entidades.extrair(livro_id)
+        gravar_texto.marcar_etapa(livro_id, "conhecimento", "ok")
+    except Exception as erro:                                      # noqa: BLE001
+        gravar_texto.marcar_etapa(livro_id, "conhecimento", "erro", str(erro))
         raise
 
     gravar_texto.marcar_etapa(livro_id, "concluido", "ok")
