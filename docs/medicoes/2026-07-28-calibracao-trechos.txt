@@ -1,0 +1,498 @@
+C:\Users\jNull\AppData\Local\Programs\Python\Python312\Lib\site-packages\qdrant_client\qdrant_remote.py:282: UserWarning: Qdrant client version 1.18.0 is incompatible with server version 1.12.4. Major versions should match and minor version difference must not exceed 1. Set check_compatibility=False to skip version check.
+  show_warning(
+carregando BAAI/bge-m3 em cpu…
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+918 fragmentos indexáveis no acervo
+varredura sobre 300 fragmentos, 32 consultas
+ATENÇÃO: números da varredura só se comparam ENTRE SI —
+o corpo é menor que o acervo, então não batem com --linha-base.
+
+
+--- controle: fragmento inteiro ---
+Fetching 30 files:   0%|          | 0/30 [00:00<?, ?it/s]Fetching 30 files: 100%|##########| 30/30 [00:00<00:00, 9239.23it/s]
+Loading weights:   0%|          | 0/391 [00:00<?, ?it/s]Loading weights: 100%|##########| 391/391 [00:00<00:00, 28910.43it/s]
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 266.61it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:12<00:37, 12.41s/it]Inference Embeddings:  50%|#####     | 2/4 [00:20<00:19,  9.93s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:27<00:08,  8.67s/it]Inference Embeddings: 100%|##########| 4/4 [00:34<00:00,  7.81s/it]Inference Embeddings: 100%|##########| 4/4 [00:34<00:00,  8.57s/it]
+  indexando: 32/300
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 295.53it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:13<00:40, 13.54s/it]Inference Embeddings:  50%|#####     | 2/4 [00:22<00:22, 11.11s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:30<00:09,  9.46s/it]Inference Embeddings: 100%|##########| 4/4 [00:37<00:00,  8.40s/it]Inference Embeddings: 100%|##########| 4/4 [00:37<00:00,  9.31s/it]
+  indexando: 64/300
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 314.56it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:15<00:45, 15.12s/it]Inference Embeddings:  50%|#####     | 2/4 [00:24<00:23, 11.56s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:31<00:09,  9.63s/it]Inference Embeddings: 100%|##########| 4/4 [00:38<00:00,  8.40s/it]Inference Embeddings: 100%|##########| 4/4 [00:38<00:00,  9.51s/it]
+  indexando: 96/300
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 249.95it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:12<00:37, 12.61s/it]Inference Embeddings:  50%|#####     | 2/4 [00:20<00:19,  9.64s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:26<00:08,  8.01s/it]Inference Embeddings: 100%|##########| 4/4 [00:32<00:00,  7.25s/it]Inference Embeddings: 100%|##########| 4/4 [00:32<00:00,  8.08s/it]
+  indexando: 128/300
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 332.73it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:10<00:32, 10.74s/it]Inference Embeddings:  50%|#####     | 2/4 [00:17<00:16,  8.32s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:23<00:07,  7.16s/it]Inference Embeddings: 100%|##########| 4/4 [00:28<00:00,  6.53s/it]Inference Embeddings: 100%|##########| 4/4 [00:28<00:00,  7.18s/it]
+  indexando: 160/300
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 333.29it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:12<00:38, 12.94s/it]Inference Embeddings:  50%|#####     | 2/4 [00:20<00:19,  9.70s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:26<00:07,  7.92s/it]Inference Embeddings: 100%|##########| 4/4 [00:31<00:00,  6.76s/it]Inference Embeddings: 100%|##########| 4/4 [00:31<00:00,  7.79s/it]
+  indexando: 192/300
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 333.32it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:12<00:36, 12.31s/it]Inference Embeddings:  50%|#####     | 2/4 [00:20<00:19,  9.61s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:25<00:07,  7.78s/it]Inference Embeddings: 100%|##########| 4/4 [00:31<00:00,  7.01s/it]Inference Embeddings: 100%|##########| 4/4 [00:31<00:00,  7.87s/it]
+  indexando: 224/300
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 346.60it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:09<00:29,  9.80s/it]Inference Embeddings:  50%|#####     | 2/4 [00:18<00:17,  8.98s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:24<00:07,  7.92s/it]Inference Embeddings: 100%|##########| 4/4 [00:30<00:00,  6.84s/it]Inference Embeddings: 100%|##########| 4/4 [00:30<00:00,  7.51s/it]
+  indexando: 256/300
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 333.29it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:12<00:37, 12.37s/it]Inference Embeddings:  50%|#####     | 2/4 [00:20<00:20, 10.12s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:27<00:08,  8.30s/it]Inference Embeddings: 100%|##########| 4/4 [00:32<00:00,  7.24s/it]Inference Embeddings: 100%|##########| 4/4 [00:32<00:00,  8.17s/it]
+  indexando: 288/300
+pre tokenize:   0%|          | 0/2 [00:00<?, ?it/s]pre tokenize: 100%|##########| 2/2 [00:00<00:00, 333.30it/s]
+Inference Embeddings:   0%|          | 0/2 [00:00<?, ?it/s]Inference Embeddings:  50%|#####     | 1/2 [00:10<00:10, 10.34s/it]Inference Embeddings: 100%|##########| 2/2 [00:13<00:00,  6.15s/it]Inference Embeddings: 100%|##########| 2/2 [00:13<00:00,  6.77s/it]
+  indexando: 300/300
+300 pontos indexados
+
+=== controle: fragmento inteiro ===
+     faixa    n   rank 1    top-5    fora
+    25-150    6     83%    100%     0%
+   150-300    6     50%     83%     0%
+   300-450    6     50%     83%     0%
+   450-600    6     50%     83%     0%
+   600-800    6     33%     50%    17%
+ 800-10000    2      0%     50%     0%
+     TOTAL   32     50%     78%     3%
+
+--- alvo 150 palavras, sobreposição 1 ---
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.95it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:09,  3.04s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.60s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:07<00:02,  2.20s/it]Inference Embeddings: 100%|##########| 4/4 [00:08<00:00,  1.88s/it]Inference Embeddings: 100%|##########| 4/4 [00:08<00:00,  2.11s/it]
+  indexando: 32/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 883.24it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:09,  3.12s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:04,  2.49s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:07<00:02,  2.36s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.25s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.36s/it]
+  indexando: 64/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.42it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:10,  3.66s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:06,  3.02s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.74s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.46s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.67s/it]
+  indexando: 96/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 886.84it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:09,  3.03s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.73s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:07<00:02,  2.57s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.39s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.51s/it]
+  indexando: 128/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.60it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:02<00:08,  2.80s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.67s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:07<00:02,  2.53s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.28s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.41s/it]
+  indexando: 160/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 1072.44it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:09,  3.04s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.83s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.70s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.48s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.60s/it]
+  indexando: 192/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.54it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:10,  3.47s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:05,  2.99s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.72s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.50s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.67s/it]
+  indexando: 224/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.60it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:12,  4.02s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:06,  3.23s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:09<00:02,  2.83s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.39s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.69s/it]
+  indexando: 256/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.42it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:09,  3.09s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.85s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.64s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.45s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.58s/it]
+  indexando: 288/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.95it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:09,  3.33s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.91s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.64s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.45s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.60s/it]
+  indexando: 320/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 1000.13it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:09,  3.03s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.87s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.72s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.45s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.59s/it]
+  indexando: 352/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.89it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:02<00:08,  2.83s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.74s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:07<00:02,  2.56s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.33s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.45s/it]
+  indexando: 384/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.89it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:10,  3.57s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:05,  2.99s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.67s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.38s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.59s/it]
+  indexando: 416/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 797.28it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.67s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:05,  2.98s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.72s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.44s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.65s/it]
+  indexando: 448/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 1000.25it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:09,  3.08s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.88s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.80s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.56s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.68s/it]
+  indexando: 480/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.60it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.97s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:06,  3.25s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:09<00:02,  2.83s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.57s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.81s/it]
+  indexando: 512/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.66it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.98s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:06,  3.37s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:09<00:02,  2.93s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.53s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.81s/it]
+  indexando: 544/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.77it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:10,  3.59s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:05,  2.93s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.59s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.32s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.53s/it]
+  indexando: 576/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.89it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.26s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.68s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.12s/it]Inference Embeddings: 100%|##########| 4/4 [00:12<00:00,  2.58s/it]Inference Embeddings: 100%|##########| 4/4 [00:12<00:00,  3.01s/it]
+  indexando: 608/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.48it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.75s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:06,  3.26s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:09<00:02,  2.84s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.43s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.70s/it]
+  indexando: 640/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 998.82it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.95s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:06,  3.20s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:09<00:02,  2.88s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.52s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.77s/it]
+  indexando: 672/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.42it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:12,  4.06s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:06,  3.14s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.74s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.44s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.70s/it]
+  indexando: 704/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 842.10it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:10,  3.58s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:06,  3.04s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.71s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.41s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.63s/it]
+  indexando: 736/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.60it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.90s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:06,  3.17s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:09<00:02,  2.85s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.56s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.79s/it]
+  indexando: 768/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.60it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:02<00:08,  2.97s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.76s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.61s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.17s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.38s/it]
+  indexando: 800/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.91it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:10,  3.46s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:05,  2.97s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.63s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.35s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.56s/it]
+  indexando: 832/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 997.69it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.76s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:06,  3.18s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.85s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.59s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.79s/it]
+  indexando: 864/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.42it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:09,  3.12s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.76s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:07<00:02,  2.48s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.11s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.33s/it]
+  indexando: 896/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.83it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:09,  3.11s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.83s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.64s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.39s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.54s/it]
+  indexando: 928/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.69it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:02<00:08,  2.88s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.61s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:07<00:02,  2.46s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.22s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.36s/it]
+  indexando: 960/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 886.84it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:02<00:08,  2.73s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.59s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:07<00:02,  2.43s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.23s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.35s/it]
+  indexando: 992/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 1138.29it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:09,  3.16s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.79s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:07<00:02,  2.55s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.30s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.47s/it]
+  indexando: 1024/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 998.82it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.77s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:06,  3.16s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:09<00:02,  2.87s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.57s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.78s/it]
+  indexando: 1056/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 796.34it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:02<00:08,  2.87s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.69s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:07<00:02,  2.53s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.07s/it]Inference Embeddings: 100%|##########| 4/4 [00:09<00:00,  2.28s/it]
+  indexando: 1088/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.79it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.70s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:06,  3.11s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.81s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.58s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.77s/it]
+  indexando: 1120/1154
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.87it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.71s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:06,  3.03s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:08<00:02,  2.70s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.35s/it]Inference Embeddings: 100%|##########| 4/4 [00:10<00:00,  2.60s/it]
+  indexando: 1152/1154
+  indexando: 1154/1154
+1154 pontos indexados
+
+=== alvo 150 palavras, sobreposição 1 ===
+     faixa    n   rank 1    top-5    fora
+    25-150    6     83%     83%     0%
+   150-300    6     83%     83%     0%
+   300-450    6     83%    100%     0%
+   450-600    6     83%     83%     0%
+   600-800    6     83%    100%     0%
+ 800-10000    2    100%    100%     0%
+     TOTAL   32     84%     91%     0%
+
+--- alvo 200 palavras, sobreposição 0 ---
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.94it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.18s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.25s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.76s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.21s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.58s/it]
+  indexando: 32/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.91it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:14,  4.83s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.07s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.65s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.15s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.48s/it]
+  indexando: 64/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.91it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:13,  4.44s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.87s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.52s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.04s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.33s/it]
+  indexando: 96/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.49it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:12,  4.19s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.83s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.59s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.25s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.45s/it]
+  indexando: 128/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.45it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.12s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.08s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.70s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.30s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.60s/it]
+  indexando: 160/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.87it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:12,  4.08s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.72s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.56s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.27s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.44s/it]
+  indexando: 192/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.07it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:12,  4.08s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.81s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.51s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.17s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.37s/it]
+  indexando: 224/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 721.45it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:12,  4.28s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.86s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.67s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.32s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.52s/it]
+  indexando: 256/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.64it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.05s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.24s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.76s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.37s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.67s/it]
+  indexando: 288/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 777.98it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.86s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.65s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.50s/it]Inference Embeddings: 100%|##########| 4/4 [00:12<00:00,  2.97s/it]Inference Embeddings: 100%|##########| 4/4 [00:12<00:00,  3.21s/it]
+  indexando: 320/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.56it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:16,  5.41s/it]Inference Embeddings:  50%|#####     | 2/4 [00:09<00:08,  4.37s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:12<00:03,  3.79s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.18s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.60s/it]
+  indexando: 352/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.24it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.23s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.27s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:12<00:03,  3.86s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.22s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.61s/it]
+  indexando: 384/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 636.78it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.29s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.19s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.56s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  2.84s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.31s/it]
+  indexando: 416/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 689.54it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.10s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.24s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.73s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  2.99s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.43s/it]
+  indexando: 448/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.83it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.15s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.05s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.65s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.32s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.60s/it]
+  indexando: 480/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 696.76it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.24s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.26s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.65s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.15s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.53s/it]
+  indexando: 512/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 798.95it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.97s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.67s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.50s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.18s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.35s/it]
+  indexando: 544/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 689.94it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:14,  4.97s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.15s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.67s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.00s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.40s/it]
+  indexando: 576/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.60it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:12,  4.14s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.72s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.43s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.10s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.31s/it]
+  indexando: 608/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.34it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:10,  3.64s/it]Inference Embeddings:  50%|#####     | 2/4 [00:06<00:06,  3.41s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:09<00:03,  3.26s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.64s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.92s/it]
+  indexando: 640/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.34it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.76s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.58s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.31s/it]Inference Embeddings: 100%|##########| 4/4 [00:12<00:00,  2.94s/it]Inference Embeddings: 100%|##########| 4/4 [00:12<00:00,  3.14s/it]
+  indexando: 672/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.87it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.10s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.24s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.78s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.28s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.62s/it]
+  indexando: 704/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.34it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.08s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.21s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.69s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  2.89s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.35s/it]
+  indexando: 736/763
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.56it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.07s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.14s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.63s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.34s/it]Inference Embeddings: 100%|##########| 4/4 [00:11<00:00,  2.98s/it]
+  indexando: 763/763
+763 pontos indexados
+
+=== alvo 200 palavras, sobreposição 0 ===
+     faixa    n   rank 1    top-5    fora
+    25-150    6     83%     83%     0%
+   150-300    6     67%     83%    17%
+   300-450    6     83%    100%     0%
+   450-600    6     83%     83%     0%
+   600-800    6     50%     83%     0%
+ 800-10000    2    100%    100%     0%
+     TOTAL   32     75%     88%     3%
+
+--- alvo 200 palavras, sobreposição 1 ---
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 725.53it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.07s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.24s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.78s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.24s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.59s/it]
+  indexando: 32/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 798.80it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:14,  4.67s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.05s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.73s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.22s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.52s/it]
+  indexando: 64/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.49it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:14,  4.79s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:07,  3.99s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.60s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.02s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.37s/it]
+  indexando: 96/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 800.06it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:12,  4.03s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.67s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.46s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.15s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.33s/it]
+  indexando: 128/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.71it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.89s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.65s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.43s/it]Inference Embeddings: 100%|##########| 4/4 [00:12<00:00,  3.00s/it]Inference Embeddings: 100%|##########| 4/4 [00:12<00:00,  3.22s/it]
+  indexando: 160/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.71it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.14s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.15s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.73s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.31s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.63s/it]
+  indexando: 192/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 721.57it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:12,  4.21s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.82s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.55s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.17s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.40s/it]
+  indexando: 224/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.52it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:13,  4.35s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.94s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.63s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.30s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.52s/it]
+  indexando: 256/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.52it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.89s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.67s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.48s/it]Inference Embeddings: 100%|##########| 4/4 [00:12<00:00,  2.91s/it]Inference Embeddings: 100%|##########| 4/4 [00:12<00:00,  3.18s/it]
+  indexando: 288/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.45it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.10s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.19s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.75s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.30s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.63s/it]
+  indexando: 320/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.79it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:13,  4.33s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:07,  3.95s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.71s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.27s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.51s/it]
+  indexando: 352/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.56it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:16,  5.43s/it]Inference Embeddings:  50%|#####     | 2/4 [00:09<00:08,  4.41s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:12<00:03,  3.88s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.31s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.70s/it]
+  indexando: 384/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.42it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:16,  5.34s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.32s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.70s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.14s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.54s/it]
+  indexando: 416/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.60it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.28s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.22s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.68s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  2.89s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.37s/it]
+  indexando: 448/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.56it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.22s/it]Inference Embeddings:  50%|#####     | 2/4 [00:09<00:08,  4.40s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.73s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  2.96s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.44s/it]
+  indexando: 480/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.60it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.28s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.25s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:12<00:03,  3.77s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.41s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.71s/it]
+  indexando: 512/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.64it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:13,  4.61s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:07,  4.00s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.59s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.24s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.49s/it]
+  indexando: 544/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.75it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.26s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.14s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.67s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.26s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.59s/it]
+  indexando: 576/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 661.72it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.97s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.76s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.57s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.17s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.37s/it]
+  indexando: 608/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.58it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:14,  4.91s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.04s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.65s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.07s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.43s/it]
+  indexando: 640/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.41it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.97s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.71s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.43s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.17s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.34s/it]
+  indexando: 672/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.19it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.82s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:06,  3.49s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.24s/it]Inference Embeddings: 100%|##########| 4/4 [00:12<00:00,  2.90s/it]Inference Embeddings: 100%|##########| 4/4 [00:12<00:00,  3.10s/it]
+  indexando: 704/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.42it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:11,  3.96s/it]Inference Embeddings:  50%|#####     | 2/4 [00:07<00:07,  3.64s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:10<00:03,  3.45s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.06s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.26s/it]
+  indexando: 736/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 725.97it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.05s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.15s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.78s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.42s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.70s/it]
+  indexando: 768/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 665.82it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:16,  5.35s/it]Inference Embeddings:  50%|#####     | 2/4 [00:09<00:08,  4.39s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:12<00:03,  3.88s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.34s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.72s/it]
+  indexando: 800/835
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.33it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:14,  4.81s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.01s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.54s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  2.96s/it]Inference Embeddings: 100%|##########| 4/4 [00:13<00:00,  3.33s/it]
+  indexando: 832/835
+  indexando: 835/835
+835 pontos indexados
+
+=== alvo 200 palavras, sobreposição 1 ===
+     faixa    n   rank 1    top-5    fora
+    25-150    6     83%     83%     0%
+   150-300    6     67%     83%    17%
+   300-450    6    100%    100%     0%
+   450-600    6     83%     83%     0%
+   600-800    6    100%    100%     0%
+ 800-10000    2     50%    100%     0%
+     TOTAL   32     84%     91%     3%
+
+--- alvo 250 palavras, sobreposição 1 ---
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.42it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:06<00:19,  6.56s/it]Inference Embeddings:  50%|#####     | 2/4 [00:11<00:10,  5.43s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:14<00:04,  4.59s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  3.95s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  4.44s/it]
+  indexando: 32/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.48it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:06<00:18,  6.28s/it]Inference Embeddings:  50%|#####     | 2/4 [00:10<00:10,  5.20s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:14<00:04,  4.50s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  3.84s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  4.31s/it]
+  indexando: 64/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 669.21it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:14,  4.90s/it]Inference Embeddings:  50%|#####     | 2/4 [00:09<00:09,  4.60s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:13<00:04,  4.38s/it]Inference Embeddings: 100%|##########| 4/4 [00:16<00:00,  4.00s/it]Inference Embeddings: 100%|##########| 4/4 [00:16<00:00,  4.21s/it]
+  indexando: 96/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.34it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:06<00:18,  6.31s/it]Inference Embeddings:  50%|#####     | 2/4 [00:10<00:10,  5.34s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:14<00:04,  4.72s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  3.98s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  4.45s/it]
+  indexando: 128/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.29it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:14,  4.85s/it]Inference Embeddings:  50%|#####     | 2/4 [00:09<00:09,  4.63s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:13<00:04,  4.28s/it]Inference Embeddings: 100%|##########| 4/4 [00:15<00:00,  3.57s/it]Inference Embeddings: 100%|##########| 4/4 [00:15<00:00,  3.92s/it]
+  indexando: 160/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.34it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.05s/it]Inference Embeddings:  50%|#####     | 2/4 [00:09<00:09,  4.76s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:13<00:04,  4.51s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  4.17s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  4.37s/it]
+  indexando: 192/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.30it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.25s/it]Inference Embeddings:  50%|#####     | 2/4 [00:09<00:09,  4.81s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:13<00:04,  4.43s/it]Inference Embeddings: 100%|##########| 4/4 [00:16<00:00,  3.66s/it]Inference Embeddings: 100%|##########| 4/4 [00:16<00:00,  4.05s/it]
+  indexando: 224/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 614.01it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:06<00:19,  6.45s/it]Inference Embeddings:  50%|#####     | 2/4 [00:10<00:10,  5.20s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:14<00:04,  4.58s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  3.92s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  4.38s/it]
+  indexando: 256/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 554.51it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:14,  4.97s/it]Inference Embeddings:  50%|#####     | 2/4 [00:09<00:09,  4.75s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:13<00:04,  4.30s/it]Inference Embeddings: 100%|##########| 4/4 [00:15<00:00,  3.55s/it]Inference Embeddings: 100%|##########| 4/4 [00:15<00:00,  3.93s/it]
+  indexando: 288/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 570.96it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:06<00:19,  6.53s/it]Inference Embeddings:  50%|#####     | 2/4 [00:11<00:10,  5.42s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:15<00:04,  4.71s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  3.91s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  4.43s/it]
+  indexando: 320/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 611.55it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:06<00:19,  6.40s/it]Inference Embeddings:  50%|#####     | 2/4 [00:10<00:10,  5.28s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:14<00:04,  4.66s/it]Inference Embeddings: 100%|##########| 4/4 [00:18<00:00,  4.10s/it]Inference Embeddings: 100%|##########| 4/4 [00:18<00:00,  4.51s/it]
+  indexando: 352/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.37it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:06<00:19,  6.40s/it]Inference Embeddings:  50%|#####     | 2/4 [00:10<00:10,  5.27s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:14<00:04,  4.59s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  3.76s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  4.29s/it]
+  indexando: 384/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.45it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:06<00:19,  6.44s/it]Inference Embeddings:  50%|#####     | 2/4 [00:10<00:10,  5.19s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:14<00:04,  4.59s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  3.86s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  4.34s/it]
+  indexando: 416/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.71it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:06<00:19,  6.65s/it]Inference Embeddings:  50%|#####     | 2/4 [00:11<00:10,  5.44s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:15<00:04,  4.91s/it]Inference Embeddings: 100%|##########| 4/4 [00:18<00:00,  4.20s/it]Inference Embeddings: 100%|##########| 4/4 [00:18<00:00,  4.66s/it]
+  indexando: 448/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 614.57it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.02s/it]Inference Embeddings:  50%|#####     | 2/4 [00:09<00:09,  4.63s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:13<00:04,  4.18s/it]Inference Embeddings: 100%|##########| 4/4 [00:15<00:00,  3.67s/it]Inference Embeddings: 100%|##########| 4/4 [00:15<00:00,  3.98s/it]
+  indexando: 480/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 570.75it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:06<00:18,  6.29s/it]Inference Embeddings:  50%|#####     | 2/4 [00:10<00:10,  5.35s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:15<00:04,  4.80s/it]Inference Embeddings: 100%|##########| 4/4 [00:18<00:00,  4.06s/it]Inference Embeddings: 100%|##########| 4/4 [00:18<00:00,  4.51s/it]
+  indexando: 512/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 612.13it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.09s/it]Inference Embeddings:  50%|#####     | 2/4 [00:09<00:09,  4.74s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:13<00:04,  4.42s/it]Inference Embeddings: 100%|##########| 4/4 [00:16<00:00,  3.84s/it]Inference Embeddings: 100%|##########| 4/4 [00:16<00:00,  4.14s/it]
+  indexando: 544/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 565.33it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.06s/it]Inference Embeddings:  50%|#####     | 2/4 [00:09<00:09,  4.76s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:13<00:04,  4.40s/it]Inference Embeddings: 100%|##########| 4/4 [00:16<00:00,  3.70s/it]Inference Embeddings: 100%|##########| 4/4 [00:16<00:00,  4.05s/it]
+  indexando: 576/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 614.33it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:04<00:14,  4.92s/it]Inference Embeddings:  50%|#####     | 2/4 [00:09<00:09,  4.56s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:13<00:04,  4.21s/it]Inference Embeddings: 100%|##########| 4/4 [00:16<00:00,  3.83s/it]Inference Embeddings: 100%|##########| 4/4 [00:16<00:00,  4.06s/it]
+  indexando: 608/653
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 571.20it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:06<00:19,  6.50s/it]Inference Embeddings:  50%|#####     | 2/4 [00:11<00:10,  5.38s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:15<00:04,  4.90s/it]Inference Embeddings: 100%|##########| 4/4 [00:18<00:00,  4.13s/it]Inference Embeddings: 100%|##########| 4/4 [00:18<00:00,  4.59s/it]
+  indexando: 640/653
+pre tokenize:   0%|          | 0/2 [00:00<?, ?it/s]pre tokenize: 100%|##########| 2/2 [00:00<00:00, 667.03it/s]
+Inference Embeddings:   0%|          | 0/2 [00:00<?, ?it/s]Inference Embeddings:  50%|#####     | 1/2 [00:05<00:05,  5.94s/it]Inference Embeddings: 100%|##########| 2/2 [00:08<00:00,  3.71s/it]Inference Embeddings: 100%|##########| 2/2 [00:08<00:00,  4.04s/it]
+  indexando: 653/653
+653 pontos indexados
+
+=== alvo 250 palavras, sobreposição 1 ===
+     faixa    n   rank 1    top-5    fora
+    25-150    6     83%     83%     0%
+   150-300    6     67%     83%    17%
+   300-450    6     83%    100%     0%
+   450-600    6     83%     83%     0%
+   600-800    6     50%     67%     0%
+ 800-10000    2      0%     50%     0%
+     TOTAL   32     69%     81%     3%
+
+--- alvo 350 palavras, sobreposição 1 ---
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 471.85it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:09<00:28,  9.38s/it]Inference Embeddings:  50%|#####     | 2/4 [00:15<00:15,  7.55s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:19<00:05,  5.80s/it]Inference Embeddings: 100%|##########| 4/4 [00:20<00:00,  4.08s/it]Inference Embeddings: 100%|##########| 4/4 [00:20<00:00,  5.21s/it]
+  indexando: 32/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 466.86it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:10<00:30, 10.22s/it]Inference Embeddings:  50%|#####     | 2/4 [00:17<00:16,  8.21s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:21<00:06,  6.58s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  4.60s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  5.80s/it]
+  indexando: 64/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 443.21it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:08<00:24,  8.02s/it]Inference Embeddings:  50%|#####     | 2/4 [00:15<00:14,  7.47s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:21<00:06,  6.96s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  4.83s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  5.76s/it]
+  indexando: 96/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 458.62it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:10<00:30, 10.25s/it]Inference Embeddings:  50%|#####     | 2/4 [00:17<00:16,  8.39s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:22<00:06,  6.81s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  4.54s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  5.83s/it]
+  indexando: 128/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 532.75it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:07<00:22,  7.64s/it]Inference Embeddings:  50%|#####     | 2/4 [00:14<00:14,  7.33s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:21<00:06,  6.89s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  5.00s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  5.81s/it]
+  indexando: 160/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 526.99it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:09<00:27,  9.27s/it]Inference Embeddings:  50%|#####     | 2/4 [00:16<00:15,  7.90s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:21<00:06,  6.67s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  4.89s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  5.90s/it]
+  indexando: 192/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 497.97it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:09<00:29,  9.72s/it]Inference Embeddings:  50%|#####     | 2/4 [00:16<00:16,  8.05s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:21<00:06,  6.74s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  4.61s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  5.78s/it]
+  indexando: 224/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 570.21it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:07<00:23,  7.95s/it]Inference Embeddings:  50%|#####     | 2/4 [00:14<00:14,  7.30s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:19<00:06,  6.04s/it]Inference Embeddings: 100%|##########| 4/4 [00:20<00:00,  4.18s/it]Inference Embeddings: 100%|##########| 4/4 [00:20<00:00,  5.17s/it]
+  indexando: 256/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 533.15it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:10<00:30, 10.16s/it]Inference Embeddings:  50%|#####     | 2/4 [00:17<00:16,  8.33s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:22<00:06,  6.99s/it]Inference Embeddings: 100%|##########| 4/4 [00:24<00:00,  4.92s/it]Inference Embeddings: 100%|##########| 4/4 [00:24<00:00,  6.09s/it]
+  indexando: 288/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 420.47it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:10<00:30, 10.14s/it]Inference Embeddings:  50%|#####     | 2/4 [00:17<00:16,  8.35s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:21<00:06,  6.67s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  4.82s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  5.97s/it]
+  indexando: 320/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 420.06it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:10<00:30, 10.08s/it]Inference Embeddings:  50%|#####     | 2/4 [00:16<00:16,  8.20s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:21<00:06,  6.39s/it]Inference Embeddings: 100%|##########| 4/4 [00:22<00:00,  4.57s/it]Inference Embeddings: 100%|##########| 4/4 [00:22<00:00,  5.75s/it]
+  indexando: 352/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 469.83it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:11<00:33, 11.02s/it]Inference Embeddings:  50%|#####     | 2/4 [00:17<00:16,  8.44s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:23<00:07,  7.06s/it]Inference Embeddings: 100%|##########| 4/4 [00:24<00:00,  4.94s/it]Inference Embeddings: 100%|##########| 4/4 [00:24<00:00,  6.19s/it]
+  indexando: 384/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 380.27it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:07<00:23,  7.90s/it]Inference Embeddings:  50%|#####     | 2/4 [00:15<00:14,  7.43s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:20<00:06,  6.44s/it]Inference Embeddings: 100%|##########| 4/4 [00:22<00:00,  4.60s/it]Inference Embeddings: 100%|##########| 4/4 [00:22<00:00,  5.51s/it]
+  indexando: 416/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 346.91it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:07<00:21,  7.16s/it]Inference Embeddings:  50%|#####     | 2/4 [00:13<00:13,  6.76s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:18<00:06,  6.00s/it]Inference Embeddings: 100%|##########| 4/4 [00:21<00:00,  4.67s/it]Inference Embeddings: 100%|##########| 4/4 [00:21<00:00,  5.34s/it]
+  indexando: 448/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 497.13it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:06<00:20,  6.85s/it]Inference Embeddings:  50%|#####     | 2/4 [00:13<00:13,  6.51s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:18<00:05,  5.97s/it]Inference Embeddings: 100%|##########| 4/4 [00:20<00:00,  4.60s/it]Inference Embeddings: 100%|##########| 4/4 [00:20<00:00,  5.24s/it]
+  indexando: 480/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 500.01it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:07<00:23,  8.00s/it]Inference Embeddings:  50%|#####     | 2/4 [00:14<00:14,  7.07s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:19<00:06,  6.34s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  5.20s/it]Inference Embeddings: 100%|##########| 4/4 [00:23<00:00,  5.84s/it]
+  indexando: 512/559
+pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 469.84it/s]
+Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:09<00:28,  9.57s/it]Inference Embeddings:  50%|#####     | 2/4 [00:16<00:15,  7.74s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:19<00:05,  5.80s/it]Inference Embeddings: 100%|##########| 4/4 [00:21<00:00,  4.18s/it]Inference Embeddings: 100%|##########| 4/4 [00:21<00:00,  5.31s/it]
+  indexando: 544/559
+pre tokenize:   0%|          | 0/2 [00:00<?, ?it/s]pre tokenize: 100%|##########| 2/2 [00:00<00:00, 494.61it/s]
+Inference Embeddings:   0%|          | 0/2 [00:00<?, ?it/s]Inference Embeddings:  50%|#####     | 1/2 [00:09<00:09,  9.29s/it]Inference Embeddings: 100%|##########| 2/2 [00:14<00:00,  6.61s/it]Inference Embeddings: 100%|##########| 2/2 [00:14<00:00,  7.01s/it]
+  indexando: 559/559
+559 pontos indexados
+
+=== alvo 350 palavras, sobreposição 1 ===
+     faixa    n   rank 1    top-5    fora
+    25-150    6     67%     83%     0%
+   150-300    6     50%     83%    17%
+   300-450    6     50%     83%     0%
+   450-600    6     83%    100%     0%
+   600-800    6     83%    100%     0%
+ 800-10000    2     50%     50%     0%
+     TOTAL   32     66%     88%     3%
+
+coleção avaliacao_temporaria apagada

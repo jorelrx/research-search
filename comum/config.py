@@ -53,7 +53,9 @@ VERSAO_FRAGMENTADOR = "1.0"
 # janela que vai ao modelo de embedding. Medido neste acervo, fragmento de
 # 350-600 palavras satura o espaço vetorial e deixa de discriminar — ver
 # docs/superpowers/specs/2026-07-28-recuperacao-small-to-big-design.md §2.
-TRECHO_ALVO = _inteiro("TRECHO_ALVO", 200)
+# Valores escolhidos pela varredura de 2026-07-28 — ver
+# docs/medicoes/2026-07-28-calibracao-trechos.txt
+TRECHO_ALVO = _inteiro("TRECHO_ALVO", 150)
 # Repetir a última sentença do trecho anterior garante que qualquer par de
 # sentenças vizinhas esteja junto em pelo menos um trecho. 0 desliga.
 TRECHO_SOBREPOSICAO_FRASES = _inteiro("TRECHO_SOBREPOSICAO_FRASES", 1)
