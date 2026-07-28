@@ -10,6 +10,8 @@ Regras (spec §5):
 """
 from __future__ import annotations
 
+import re
+
 from gutendex_pro.modelos import Paragrafo
 from gutendex_pro.modelos_v5 import Divisao, LivroV5
 
@@ -209,3 +211,64 @@ def fragmentar(livro: LivroV5) -> list[Fragmento]:
     for raiz in livro.divisoes:
         descer(raiz, [])
     return fragmentos
+
+
+def _sentencas(texto: str) -> list[str]:
+    """Fronteira de sentença: .!? seguido de espaço.
+
+    Heurística deliberadamente simples. Abreviação ("Mr. Smith") gera uma
+    fronteira a mais — o custo é um trecho ligeiramente menor, nunca texto
+    perdido, porque nenhum caractere é descartado no caminho.
+    """
+    partes = re.split(r"(?<=[.!?])\s+", texto.strip())
+    return [parte for parte in partes if parte]
+
+
+def trechos_de(texto: str, alvo: int | None = None,
+               sobreposicao: int | None = None) -> list[str]:
+    """Fatia o texto de um fragmento em janelas de ~`alvo` palavras.
+
+    Unidade de RECUPERAÇÃO, não de armazenamento: o trecho existe só para ir
+    ao modelo de embedding. O texto continua guardado uma vez só, em
+    `Fragmento.texto`.
+
+    Corta sempre em fronteira de sentença. As últimas `sobreposicao` sentenças
+    de cada janela reabrem a seguinte, para que qualquer par de sentenças
+    vizinhas esteja junto em pelo menos um trecho — uma ideia que se completa
+    ao longo do corte não fica partida entre dois vetores.
+
+    Sentença que sozinha excede o alvo vira trecho próprio, inteira: cortá-la
+    no meio destruiria justamente o que o trecho existe para preservar.
+
+    `alvo` e `sobreposicao` omitidos valem os de `comum/config.py`. Existem
+    como parâmetro para que o avaliador compare recortes candidatos sem mutar
+    a configuração global do processo.
+    """
+    alvo = config.TRECHO_ALVO if alvo is None else alvo
+    sobreposicao = (config.TRECHO_SOBREPOSICAO_FRASES
+                    if sobreposicao is None else sobreposicao)
+
+    sentencas = _sentencas(texto)
+    if not sentencas:
+        return []
+
+    tamanhos = [len(sentenca.split()) for sentenca in sentencas]
+    trechos: list[str] = []
+    inicio = 0
+    total = len(sentencas)
+
+    while inicio < total:
+        fim = inicio
+        palavras = 0
+        # a primeira sentença entra sempre, mesmo que sozinha estoure o alvo
+        while fim < total and (fim == inicio or palavras + tamanhos[fim] <= alvo):
+            palavras += tamanhos[fim]
+            fim += 1
+
+        trechos.append(" ".join(sentencas[inicio:fim]))
+        if fim >= total:
+            break
+        # +1 garante progresso mesmo quando a sobreposição pediria regressão
+        inicio = max(fim - sobreposicao, inicio + 1)
+
+    return trechos

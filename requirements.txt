@@ -12,3 +12,4 @@ spacy>=3.7
 gliner>=0.2
 glirel>=0.1
 loguru
+pytest>=8.0

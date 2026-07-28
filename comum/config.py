@@ -48,6 +48,16 @@ FRAGMENTO_MINIMO = _inteiro("FRAGMENTO_MINIMO", 25)
 COBERTURA_MINIMA = _real("COBERTURA_MINIMA", 0.90)
 VERSAO_FRAGMENTADOR = "1.0"
 
+# ---- recorte em trechos (unidade de RECUPERAÇÃO, não de armazenamento) -----
+# O fragmento continua sendo o que se guarda, exibe e cita; o trecho é só a
+# janela que vai ao modelo de embedding. Medido neste acervo, fragmento de
+# 350-600 palavras satura o espaço vetorial e deixa de discriminar — ver
+# docs/superpowers/specs/2026-07-28-recuperacao-small-to-big-design.md §2.
+TRECHO_ALVO = _inteiro("TRECHO_ALVO", 200)
+# Repetir a última sentença do trecho anterior garante que qualquer par de
+# sentenças vizinhas esteja junto em pelo menos um trecho. 0 desliga.
+TRECHO_SOBREPOSICAO_FRASES = _inteiro("TRECHO_SOBREPOSICAO_FRASES", 1)
+
 # ---- busca ----------------------------------------------------------------
 LIMIAR_RESPOSTA = _real("LIMIAR_RESPOSTA", 0.35)
 TOP_PADRAO = _inteiro("TOP_PADRAO", 8)
