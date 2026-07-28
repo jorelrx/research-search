@@ -728,10 +728,47 @@ def gravar(fragmentos: list[Fragmento]) -> int:
 
 - [ ] **Step 3: Verificar num livro só, sem tocar nos outros**
 
-O livro 1656 (*Apology*) é o menor: 34 fragmentos. Reingerir só ele.
+O livro 1656 (*Apology*) é o menor: 34 fragmentos. **Não usar `python -m research
+ingerir --forcar`** — o pipeline completo roda o passo 6 (extração de conhecimento),
+que faz `INSERT` sem `ON CONFLICT` em `assercao` (`research/extrair_entidades.py:95`,
+append-only por design). Rodar o pipeline inteiro só para testar a indexação
+duplicaria as asserções já extraídas do livro, sem necessidade — a Tarefa 6 faz wipe
+total de qualquer forma.
 
-Run: `python -m research ingerir 1656 --forcar`
-Expected: o passo `4/6` agora reporta mais pontos que fragmentos — algo em torno de 60 a 90, não 34.
+Chamar `gravar_vetores.gravar()` direto sobre os fragmentos que já estão no Postgres:
+
+Run:
+```bash
+python -c "
+import psycopg
+from comum import config
+from comum.modelos import Fragmento
+from research.gravar_vetores import gravar
+
+with psycopg.connect(config.POSTGRES_DSN) as conexao:
+    linhas = conexao.execute(
+        'SELECT livro_id, caminho, caminho_divisao, obra_chave, ordem_global, '
+        'trilha, titulo_divisao, texto, tipo, papel, voz, idioma, config_fts, '
+        'autores, ano, n_palavras, pagina, ancora, confianca, divisao_sintetica, '
+        'estrutura, marcas, indexavel FROM fragmento WHERE livro_id = 1656'
+    ).fetchall()
+
+fragmentos = [
+    Fragmento(livro_id=l[0], caminho=l[1], caminho_divisao=l[2], obra_chave=l[3],
+              ordem_global=l[4], trilha=l[5], titulo_divisao=l[6], texto=l[7],
+              texto_indexado='', tipo=l[8], papel=l[9], voz=l[10], idioma=l[11],
+              config_fts=l[12], autores=l[13] or [], ano=l[14], n_palavras=l[15],
+              pagina=l[16], ancora=l[17], confianca=l[18] or 0.0,
+              divisao_sintetica=l[19], estrutura=l[20] or {}, marcas=l[21] or [],
+              indexavel=l[22])
+    for l in linhas
+]
+enviados = gravar(fragmentos)
+print(f'pontos enviados: {enviados} (fragmentos indexaveis: {sum(1 for f in fragmentos if f.indexavel)})')
+"
+```
+Expected: pontos enviados maior que o número de fragmentos indexáveis (34) — algo em
+torno de 60 a 90.
 
 - [ ] **Step 4: Confirmar a relação N:1 no Qdrant**
 
