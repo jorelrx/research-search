@@ -150,8 +150,7 @@ def test_sobreposicao_repete_a_ultima_sentenca_do_anterior():
 def test_sem_sobreposicao_quando_desligada(monkeypatch):
     monkeypatch.setattr(config, "TRECHO_SOBREPOSICAO_FRASES", 0)
     texto = f"{_frase('a', 12)} {_frase('b', 12)} {_frase('c', 12)}"
-    juntos = " ".join(trechos_de(texto))
-    assert juntos.count("a a a") == 1
+    assert trechos_de(texto) == [_frase("a", 12), _frase("b", 12), _frase("c", 12)]
 
 
 def test_um_trecho_so_nao_gera_sobreposicao():
