@@ -245,3 +245,21 @@ Exemplo de saída — acervo vazio ou sem ingestão concluída:
 acervo vazio — nenhum livro ingerido.
 rode:  python -m research descobrir "<termo>"
 ```
+
+## Avaliação da busca (`tools/avaliar_busca.py`)
+
+Mede auto-recuperação densa: uma frase tirada do meio de um fragmento deve
+trazer o próprio fragmento. É a régua para saber se uma mudança no índice
+melhorou ou piorou o recall.
+
+```bash
+python tools/avaliar_busca.py --linha-base       # mede a coleção de produção
+python tools/avaliar_busca.py --varrer           # compara recortes candidatos
+python tools/avaliar_busca.py --varrer --amostra 0   # varredura no acervo inteiro (lento)
+```
+
+Nenhum dos modos escreve no acervo. A varredura usa uma coleção Qdrant
+temporária (`avaliacao_temporaria`), apagada ao fim.
+
+Os números da varredura só se comparam entre si — ela indexa uma amostra menor
+que o acervo, então não batem com `--linha-base`.

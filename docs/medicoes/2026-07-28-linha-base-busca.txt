@@ -1,0 +1,18 @@
+carregando BAAI/bge-m3 em cpu…
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+918 fragmentos indexáveis no acervo
+36 consultas
+Fetching 30 files:   0%|          | 0/30 [00:00<?, ?it/s]Fetching 30 files: 100%|██████████| 30/30 [00:00<00:00, 6598.28it/s]
+Loading weights:   0%|          | 0/391 [00:00<?, ?it/s]Loading weights: 100%|██████████| 391/391 [00:00<00:00, 45937.62it/s]
+C:\Users\jNull\AppData\Local\Programs\Python\Python312\Lib\site-packages\qdrant_client\qdrant_remote.py:282: UserWarning: Qdrant client version 1.18.0 is incompatible with server version 1.12.4. Major versions should match and minor version difference must not exceed 1. Set check_compatibility=False to skip version check.
+  show_warning(
+
+=== linha de base — coleção de produção ===
+     faixa    n   rank 1    top-5    fora
+    25-150    6     67%     83%     0%
+   150-300    6     67%     83%    17%
+   300-450    6     17%     17%    50%
+   450-600    6     33%     33%    33%
+   600-800    6     33%     83%    17%
+ 800-10000    6     17%     67%    17%
+     TOTAL   36     39%     61%    22%
