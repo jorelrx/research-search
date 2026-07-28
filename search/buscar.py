@@ -22,7 +22,8 @@ def _rodar_estrategias(consulta, filtros: Filtros) -> tuple[dict, list[str]]:
     listas, avisos = {}, []
     with ThreadPoolExecutor(max_workers=len(ESTRATEGIAS)) as executor:
         tarefas = {
-            nome: executor.submit(modulo.executar, consulta, filtros, 60)
+            nome: executor.submit(modulo.executar, consulta, filtros,
+                                  config.LIMITE_ESTRATEGIA)
             for nome, modulo in ESTRATEGIAS.items()
         }
         for nome, tarefa in tarefas.items():

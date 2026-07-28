@@ -63,6 +63,10 @@ TRECHO_SOBREPOSICAO_FRASES = _inteiro("TRECHO_SOBREPOSICAO_FRASES", 1)
 # ---- busca ----------------------------------------------------------------
 LIMIAR_RESPOSTA = _real("LIMIAR_RESPOSTA", 0.35)
 TOP_PADRAO = _inteiro("TOP_PADRAO", 8)
+# Quantos resultados cada estratégia devolve antes da fusão. Com um ponto por
+# TRECHO, vários resultados colapsam no mesmo fragmento pai — 60 trechos viram
+# bem menos pais distintos. O valor cobre essa perda de profundidade.
+LIMITE_ESTRATEGIA = _inteiro("LIMITE_ESTRATEGIA", 150)
 TIMEOUT_ESTRATEGIA = _inteiro("TIMEOUT_ESTRATEGIA", 5)
 RRF_K = 60
 PESOS = {"densa": 1.0, "esparsa": 1.0, "lexical": 0.8, "grafo": 0.7, "estrutural": 0.5}
