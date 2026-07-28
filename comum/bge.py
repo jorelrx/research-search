@@ -53,7 +53,12 @@ def codificar_documentos(textos: list[str]) -> tuple[list[list[float]], list[dic
     if not textos:
         return [], []
     saida = modelo().encode(
-        textos, batch_size=8, max_length=1024,
+        # 8192 é o nativo do BGE-M3. O trecho fica muito abaixo disso, então o
+        # teto nunca morde — é rede de segurança, não ajuste de desempenho. O
+        # custo de computação é pelo comprimento real da entrada, não pelo teto.
+        # Com 1024 (o valor anterior) treze fragmentos deste acervo eram cortados
+        # em silêncio, incluindo a Analogia do Sol em 55201/3.f78.
+        textos, batch_size=8, max_length=8192,
         return_dense=True, return_sparse=True, return_colbert_vecs=False,
     )
     densos = [vetor.tolist() for vetor in saida["dense_vecs"]]

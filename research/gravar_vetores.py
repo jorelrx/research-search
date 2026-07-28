@@ -8,6 +8,8 @@ from comum.bge import codificar_documentos, ponto_id
 from comum.modelos import Fragmento
 from comum.qdrant import cliente
 
+from .fragmentar import trechos_de
+
 LOTE = 32
 
 
@@ -29,32 +31,51 @@ def _payload(fragmento: Fragmento) -> dict:
 
 
 def gravar(fragmentos: list[Fragmento]) -> int:
-    """Codifica e envia só os indexáveis. Devolve quantos foram enviados."""
+    """Codifica os trechos dos fragmentos indexáveis. Devolve quantos pontos foram enviados.
+
+    Um fragmento vira N pontos, um por trecho, todos com a chave do fragmento
+    PAI no payload — a busca recupera trechos mas devolve fragmentos, e nada em
+    `search/` depois da fusão precisa saber que trecho existe.
+
+    Apaga os pontos do livro antes de inserir. A relação é 1:N e o número de
+    trechos pode cair entre duas ingestões (o parâmetro mudou, ou o texto foi
+    reparseado). Sem a limpeza, os pontos de índice alto sobreviveriam órfãos:
+    vetores de texto que não existe mais, ainda competindo no ranking.
+    """
     indexaveis = [f for f in fragmentos if f.indexavel]
     if not indexaveis:
         return 0
 
+    for livro_id in {f.livro_id for f in indexaveis}:
+        remover(livro_id)
+
+    unidades = [
+        (fragmento, indice, f"{fragmento.trilha}\n\n{trecho}")
+        for fragmento in indexaveis
+        for indice, trecho in enumerate(trechos_de(fragmento.texto))
+    ]
+
     qd = cliente()
     enviados = 0
-    for inicio in range(0, len(indexaveis), LOTE):
-        lote = indexaveis[inicio:inicio + LOTE]
-        densos, esparsos = codificar_documentos([f.texto_indexado for f in lote])
+    for inicio in range(0, len(unidades), LOTE):
+        lote = unidades[inicio:inicio + LOTE]
+        densos, esparsos = codificar_documentos([texto for _, _, texto in lote])
         pontos = [
             models.PointStruct(
-                id=ponto_id(fragmento.chave),
+                id=ponto_id(f"{fragmento.chave}#{indice}"),
                 vector={
                     "denso": denso,
                     "esparso": models.SparseVector(
                         indices=list(esparso.keys()), values=list(esparso.values())
                     ),
                 },
-                payload=_payload(fragmento),
+                payload={**_payload(fragmento), "trecho_indice": indice},
             )
-            for fragmento, denso, esparso in zip(lote, densos, esparsos)
+            for (fragmento, indice, _), denso, esparso in zip(lote, densos, esparsos)
         ]
         qd.upsert(collection_name=config.COLECAO_FRAGMENTOS, points=pontos, wait=True)
         enviados += len(pontos)
-        print(f"  vetores: {enviados}/{len(indexaveis)}")
+        print(f"  vetores: {enviados}/{len(unidades)}")
     return enviados
 
 
