@@ -1,11 +1,11 @@
 C:\Users\jNull\AppData\Local\Programs\Python\Python312\Lib\site-packages\qdrant_client\qdrant_remote.py:282: UserWarning: Qdrant client version 1.18.0 is incompatible with server version 1.12.4. Major versions should match and minor version difference must not exceed 1. Set check_compatibility=False to skip version check.
   show_warning(
-carregando BAAI/bge-m3 em cpuÖ
+carregando BAAI/bge-m3 em cpu‚Ä¶
 Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
-918 fragmentos index·veis no acervo
+918 fragmentos index√°veis no acervo
 varredura sobre 300 fragmentos, 32 consultas
-ATEN«√O: n˙meros da varredura sÛ se comparam ENTRE SI ó
-o corpo È menor que o acervo, ent„o n„o batem com --linha-base.
+ATEN√á√ÉO: n√∫meros da varredura s√≥ se comparam ENTRE SI ‚Äî
+o corpo √© menor que o acervo, ent√£o n√£o batem com --linha-base.
 
 
 --- controle: fragmento inteiro ---
@@ -53,7 +53,7 @@ o corpo È menor que o acervo, ent„o n„o batem com --linha-base.
  800-10000    2      0%     50%     0%
      TOTAL   32     50%     78%     3%
 
---- alvo 150 palavras, sobreposiÁ„o 1 ---
+--- alvo 150 palavras, sobreposi√ß√£o 1 ---
 pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 999.95it/s]
 Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:03<00:09,  3.04s/it]Inference Embeddings:  50%|#####     | 2/4 [00:05<00:05,  2.60s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:07<00:02,  2.20s/it]Inference Embeddings: 100%|##########| 4/4 [00:08<00:00,  1.88s/it]Inference Embeddings: 100%|##########| 4/4 [00:08<00:00,  2.11s/it]
   indexando: 32/1154
@@ -165,7 +165,7 @@ o corpo È menor que o acervo, ent„o n„o batem com --linha-base.
   indexando: 1154/1154
 1154 pontos indexados
 
-=== alvo 150 palavras, sobreposiÁ„o 1 ===
+=== alvo 150 palavras, sobreposi√ß√£o 1 ===
      faixa    n   rank 1    top-5    fora
     25-150    6     83%     83%     0%
    150-300    6     83%     83%     0%
@@ -175,7 +175,7 @@ o corpo È menor que o acervo, ent„o n„o batem com --linha-base.
  800-10000    2    100%    100%     0%
      TOTAL   32     84%     91%     0%
 
---- alvo 200 palavras, sobreposiÁ„o 0 ---
+--- alvo 200 palavras, sobreposi√ß√£o 0 ---
 pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 799.94it/s]
 Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.18s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.25s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.76s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.21s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.58s/it]
   indexando: 32/763
@@ -250,7 +250,7 @@ o corpo È menor que o acervo, ent„o n„o batem com --linha-base.
   indexando: 763/763
 763 pontos indexados
 
-=== alvo 200 palavras, sobreposiÁ„o 0 ===
+=== alvo 200 palavras, sobreposi√ß√£o 0 ===
      faixa    n   rank 1    top-5    fora
     25-150    6     83%     83%     0%
    150-300    6     67%     83%    17%
@@ -260,7 +260,7 @@ o corpo È menor que o acervo, ent„o n„o batem com --linha-base.
  800-10000    2    100%    100%     0%
      TOTAL   32     75%     88%     3%
 
---- alvo 200 palavras, sobreposiÁ„o 1 ---
+--- alvo 200 palavras, sobreposi√ß√£o 1 ---
 pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 725.53it/s]
 Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:05<00:15,  5.07s/it]Inference Embeddings:  50%|#####     | 2/4 [00:08<00:08,  4.24s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:11<00:03,  3.78s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.24s/it]Inference Embeddings: 100%|##########| 4/4 [00:14<00:00,  3.59s/it]
   indexando: 32/835
@@ -342,7 +342,7 @@ o corpo È menor que o acervo, ent„o n„o batem com --linha-base.
   indexando: 835/835
 835 pontos indexados
 
-=== alvo 200 palavras, sobreposiÁ„o 1 ===
+=== alvo 200 palavras, sobreposi√ß√£o 1 ===
      faixa    n   rank 1    top-5    fora
     25-150    6     83%     83%     0%
    150-300    6     67%     83%    17%
@@ -352,7 +352,7 @@ o corpo È menor que o acervo, ent„o n„o batem com --linha-base.
  800-10000    2     50%    100%     0%
      TOTAL   32     84%     91%     3%
 
---- alvo 250 palavras, sobreposiÁ„o 1 ---
+--- alvo 250 palavras, sobreposi√ß√£o 1 ---
 pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 666.42it/s]
 Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:06<00:19,  6.56s/it]Inference Embeddings:  50%|#####     | 2/4 [00:11<00:10,  5.43s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:14<00:04,  4.59s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  3.95s/it]Inference Embeddings: 100%|##########| 4/4 [00:17<00:00,  4.44s/it]
   indexando: 32/653
@@ -418,7 +418,7 @@ o corpo È menor que o acervo, ent„o n„o batem com --linha-base.
   indexando: 653/653
 653 pontos indexados
 
-=== alvo 250 palavras, sobreposiÁ„o 1 ===
+=== alvo 250 palavras, sobreposi√ß√£o 1 ===
      faixa    n   rank 1    top-5    fora
     25-150    6     83%     83%     0%
    150-300    6     67%     83%    17%
@@ -428,7 +428,7 @@ o corpo È menor que o acervo, ent„o n„o batem com --linha-base.
  800-10000    2      0%     50%     0%
      TOTAL   32     69%     81%     3%
 
---- alvo 350 palavras, sobreposiÁ„o 1 ---
+--- alvo 350 palavras, sobreposi√ß√£o 1 ---
 pre tokenize:   0%|          | 0/4 [00:00<?, ?it/s]pre tokenize: 100%|##########| 4/4 [00:00<00:00, 471.85it/s]
 Inference Embeddings:   0%|          | 0/4 [00:00<?, ?it/s]Inference Embeddings:  25%|##5       | 1/4 [00:09<00:28,  9.38s/it]Inference Embeddings:  50%|#####     | 2/4 [00:15<00:15,  7.55s/it]Inference Embeddings:  75%|#######5  | 3/4 [00:19<00:05,  5.80s/it]Inference Embeddings: 100%|##########| 4/4 [00:20<00:00,  4.08s/it]Inference Embeddings: 100%|##########| 4/4 [00:20<00:00,  5.21s/it]
   indexando: 32/559
@@ -485,7 +485,7 @@ o corpo È menor que o acervo, ent„o n„o batem com --linha-base.
   indexando: 559/559
 559 pontos indexados
 
-=== alvo 350 palavras, sobreposiÁ„o 1 ===
+=== alvo 350 palavras, sobreposi√ß√£o 1 ===
      faixa    n   rank 1    top-5    fora
     25-150    6     67%     83%     0%
    150-300    6     50%     83%    17%
@@ -495,4 +495,4 @@ o corpo È menor que o acervo, ent„o n„o batem com --linha-base.
  800-10000    2     50%     50%     0%
      TOTAL   32     66%     88%     3%
 
-coleÁ„o avaliacao_temporaria apagada
+cole√ß√£o avaliacao_temporaria apagada
