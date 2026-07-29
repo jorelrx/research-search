@@ -114,7 +114,15 @@ def _gravar_notas(tx, livro: LivroV5) -> None:
 
 
 def gravar(livro: LivroV5, fragmentos: list[Fragmento]) -> None:
-    """MERGE em tudo — reingerir não duplica nó nem relação."""
+    """MERGE em tudo — reingerir não duplica nó nem relação.
+
+    Apaga Divisao/Fragmento do livro antes de escrever (ver `remover`). Sem
+    isso, um reparse que muda `caminho`s de divisão (aconteceu de verdade com
+    livros reingeridos após ajuste de heurística) deixaria nós órfãos do parse
+    anterior — MERGE cria/atualiza pela chave nova, mas nunca apaga a antiga.
+    Espelha o mesmo padrão de `research.gravar_vetores.gravar`.
+    """
+    remover(livro.id)
     with driver().session() as sessao:
         sessao.execute_write(_gravar_livro_autores_assuntos, livro)
         sessao.execute_write(_gravar_divisoes, livro)

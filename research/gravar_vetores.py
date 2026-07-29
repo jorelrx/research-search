@@ -42,12 +42,12 @@ def gravar(fragmentos: list[Fragmento]) -> int:
     reparseado). Sem a limpeza, os pontos de índice alto sobreviveriam órfãos:
     vetores de texto que não existe mais, ainda competindo no ranking.
     """
+    for livro_id in {f.livro_id for f in fragmentos}:
+        remover(livro_id)
+
     indexaveis = [f for f in fragmentos if f.indexavel]
     if not indexaveis:
         return 0
-
-    for livro_id in {f.livro_id for f in indexaveis}:
-        remover(livro_id)
 
     unidades = [
         (fragmento, indice, f"{fragmento.trilha}\n\n{trecho}")
