@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 
-from gutendex_pro.modelos_v5 import Divisao, LivroV5
+from domain.parsing.book_structure import BookStructure, Division
 
 from comum import config
 from comum.modelos import Fragmento
@@ -11,8 +11,8 @@ from comum.postgres import conectar
 from .fragmentar import obra_chave_de, slug, voz_de
 
 
-def _gravar_livro(cursor, livro: LivroV5) -> None:
-    diagnostico = livro.diagnostico
+def _gravar_livro(cursor, livro: BookStructure) -> None:
+    diagnostico = livro.diagnostics
     cursor.execute(
         """
         INSERT INTO livro (id, obra_chave, titulo, subtitulo, idiomas, ano_publicacao,
@@ -28,25 +28,25 @@ def _gravar_livro(cursor, livro: LivroV5) -> None:
             confianca=EXCLUDED.confianca, cobertura=EXCLUDED.cobertura,
             avisos=EXCLUDED.avisos, ingerido_em=now()
         """,
-        (livro.id, obra_chave_de(livro), livro.titulo, livro.subtitulo,
-         livro.idiomas, livro.ano_publicacao, livro.editora, livro.assuntos,
-         livro.url_gutenberg, livro.url_html, diagnostico.estrategia,
-         diagnostico.confianca, diagnostico.cobertura_texto,
-         json.dumps(diagnostico.avisos, ensure_ascii=False)),
+        (livro.id, obra_chave_de(livro), livro.title, livro.subtitle,
+         livro.languages, livro.publication_year, livro.publisher, livro.subjects,
+         livro.url_gutenberg, livro.url_html, diagnostico.strategy,
+         diagnostico.confidence, diagnostico.text_coverage,
+         json.dumps(diagnostico.warnings, ensure_ascii=False)),
     )
 
 
-def _gravar_autores(cursor, livro: LivroV5) -> None:
+def _gravar_autores(cursor, livro: BookStructure) -> None:
     cursor.execute("DELETE FROM livro_autor WHERE livro_id = %s", (livro.id,))
-    for papel, pessoas in (("autor", livro.autores), ("tradutor", livro.tradutores)):
+    for papel, pessoas in (("autor", livro.authors), ("tradutor", livro.translators)):
         for pessoa in pessoas:
-            chave = slug(pessoa.nome)
+            chave = slug(pessoa.name)
             if not chave:
                 continue
             cursor.execute(
                 """INSERT INTO autor (slug, nome, ano_nascimento, ano_morte)
                    VALUES (%s,%s,%s,%s) ON CONFLICT (slug) DO NOTHING""",
-                (chave, pessoa.nome, pessoa.ano_nascimento, pessoa.ano_morte),
+                (chave, pessoa.name, pessoa.birth_year, pessoa.death_year),
             )
             cursor.execute(
                 """INSERT INTO livro_autor (livro_id, slug, papel)
@@ -55,9 +55,9 @@ def _gravar_autores(cursor, livro: LivroV5) -> None:
             )
 
 
-def _gravar_divisoes(cursor, livro: LivroV5, fragmentos: list[Fragmento]) -> None:
+def _gravar_divisoes(cursor, livro: BookStructure, fragmentos: list[Fragmento]) -> None:
     cursor.execute("DELETE FROM divisao WHERE livro_id = %s", (livro.id,))
-    tem_tradutor = bool(livro.tradutores)
+    tem_tradutor = bool(livro.translators)
     faixas: dict[str, list[int]] = {}
     contagens: dict[str, list[int]] = {}
     for fragmento in fragmentos:
@@ -68,10 +68,10 @@ def _gravar_divisoes(cursor, livro: LivroV5, fragmentos: list[Fragmento]) -> Non
         contagem[0] += 1
         contagem[1] += fragmento.n_palavras
 
-    def descer(divisao: Divisao, pai: str | None, ordem: int) -> None:
-        titulo = divisao.titulo or divisao.rotulo or ""
-        inicio, fim = faixas.get(divisao.caminho, (None, None))
-        n_frag, n_pal = contagens.get(divisao.caminho, (0, 0))
+    def descer(divisao: Division, pai: str | None, ordem: int) -> None:
+        titulo = divisao.title or divisao.label or ""
+        inicio, fim = faixas.get(divisao.path, (None, None))
+        n_frag, n_pal = contagens.get(divisao.path, (0, 0))
         cursor.execute(
             """
             INSERT INTO divisao (livro_id, caminho, caminho_pai, ordem, profundidade,
@@ -81,17 +81,17 @@ def _gravar_divisoes(cursor, livro: LivroV5, fragmentos: list[Fragmento]) -> Non
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
                     to_tsvector(%s::regconfig, unaccent(%s)))
             """,
-            (livro.id, divisao.caminho, pai, ordem, divisao.profundidade,
-             divisao.tipo, divisao.papel, voz_de(divisao.papel, tem_tradutor),
-             titulo, divisao.rotulo, divisao.numero_detectado, divisao.ancora,
-             divisao.origem, divisao.sintetico, divisao.confianca,
+            (livro.id, divisao.path, pai, ordem, divisao.depth,
+             divisao.type, divisao.role, voz_de(divisao.role, tem_tradutor),
+             titulo, divisao.label, divisao.detected_number, divisao.anchor,
+             divisao.origin, divisao.synthetic, divisao.confidence,
              inicio, fim, n_frag, n_pal,
-             config.config_fts_de((livro.idiomas or ["en"])[0]), titulo),
+             config.config_fts_de((livro.languages or ["en"])[0]), titulo),
         )
-        for indice, filha in enumerate(divisao.filhos, start=1):
-            descer(filha, divisao.caminho, indice)
+        for indice, filha in enumerate(divisao.divisions, start=1):
+            descer(filha, divisao.path, indice)
 
-    for indice, raiz in enumerate(livro.divisoes, start=1):
+    for indice, raiz in enumerate(livro.divisions, start=1):
         descer(raiz, None, indice)
 
 
@@ -123,18 +123,18 @@ def _gravar_fragmentos(cursor, fragmentos: list[Fragmento]) -> int:
     return len(fragmentos)
 
 
-def _gravar_notas(cursor, livro: LivroV5) -> None:
+def _gravar_notas(cursor, livro: BookStructure) -> None:
     cursor.execute("DELETE FROM nota WHERE livro_id = %s", (livro.id,))
-    for nota in livro.notas_rodape:
+    for nota in livro.footnotes:
         cursor.execute(
             """INSERT INTO nota (livro_id, id_nota, rotulo, texto, referencias)
                VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING""",
-            (livro.id, nota.id or nota.ancora or nota.caminho, nota.rotulo,
-             nota.texto, nota.referencias),
+            (livro.id, nota.id or nota.anchor or nota.path, nota.label,
+             nota.text, nota.references),
         )
 
 
-def gravar(livro: LivroV5, fragmentos: list[Fragmento]) -> int:
+def gravar(livro: BookStructure, fragmentos: list[Fragmento]) -> int:
     """Grava livro, autores, divisões, fragmentos e notas numa transação só."""
     with conectar() as conexao:
         with conexao.cursor() as cursor:

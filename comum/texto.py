@@ -8,7 +8,7 @@ do outro.
 """
 from __future__ import annotations
 
-from gutendex_pro.texto import sem_acento
+from shared.utils.text import strip_accents as sem_acento
 
 
 def slug(texto: str) -> str:

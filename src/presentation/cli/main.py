@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import sys
 
+from presentation.cli.commands import parse as parse_command
+
 
 def _force_utf8() -> None:
     """Windows consoles default to a legacy codepage; the tree/表 output is Unicode."""
@@ -20,7 +22,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="acervo", description="Semantic library: parse, ingest and search books."
     )
-    parser.add_subparsers(dest="command", required=True)
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    parse_command.add_parser(subparsers)
     return parser
 
 
@@ -28,8 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     _force_utf8()
     parser = build_parser()
     parsed = parser.parse_args(argv)
-    parser.error(f"command not wired yet: {parsed.command}")
-    return 2
+    return parsed.func(parsed)
 
 
 if __name__ == "__main__":

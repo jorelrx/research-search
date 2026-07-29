@@ -19,29 +19,29 @@ from __future__ import annotations
 
 import re
 
-from gutendex_pro.modelos import Paragrafo
-from gutendex_pro.modelos_v5 import Divisao, LivroV5
+from domain.parsing.book_structure import BookStructure, Division
+from domain.parsing.paragraph import Paragraph
 
 from comum import config
 from comum.modelos import Fragmento
 from comum.texto import slug
 
-# papéis cujo texto é do aparato editorial, não do autor da obra
-# (lista completa dos papéis não-"conteudo" que classificar_papel produz, em
-# gutendex_pro/texto.py — PAPEIS e EPUB_TYPE_PARA_PAPEL)
+# papéis (agora em inglês — ver domain/parsing/label_rules.py::ROLES) cujo texto
+# é do aparato editorial, não do autor da obra (todos os papéis não-"content"
+# que classify_role produz, em domain/parsing/label_rules.py)
 _PAPEIS_APARATO = {
-    "prefacio", "introducao", "notas", "apendice",
-    "glossario", "indice_remissivo", "bibliografia",
-    "dedicatoria", "epigrafe", "agradecimentos", "prologo", "epilogo",
-    "posfacio", "errata", "biografia", "sumario", "lista_ilustracoes",
-    "nota_transcritor",
+    "preface", "introduction", "notes", "appendix",
+    "glossary", "index", "bibliography",
+    "dedication", "epigraph", "acknowledgements", "prologue", "epilogue",
+    "afterword", "errata", "biography", "table_of_contents", "list_of_illustrations",
+    "transcriber_note",
 }
 
 
-def obra_chave_de(livro: LivroV5) -> str:
+def obra_chave_de(livro: BookStructure) -> str:
     """Identidade da OBRA, não da edição — colapsa duplicatas na busca."""
-    autor = slug(livro.autores[0].nome) if livro.autores else "anonimo"
-    return f"{slug(livro.titulo)}|{autor}"
+    autor = slug(livro.authors[0].name) if livro.authors else "anonimo"
+    return f"{slug(livro.title)}|{autor}"
 
 
 def voz_de(papel: str, tem_tradutor: bool) -> str:
@@ -50,38 +50,38 @@ def voz_de(papel: str, tem_tradutor: bool) -> str:
     Na República do Jowett, Analysis e Introduction são do tradutor — atribuir
     a Platão seria erro grave. Regra determinística por papel.
     """
-    if papel == "conteudo":
+    if papel == "content":
         return "autor"
-    if papel == "rosto":
+    if papel == "title_page":
         return "editor"
     if papel in _PAPEIS_APARATO:
         return "tradutor" if tem_tradutor else "editor"
     return "desconhecido"
 
 
-def _pagina_de(paragrafos: list[Paragrafo]) -> str | None:
+def _pagina_de(paragrafos: list[Paragraph]) -> str | None:
     """Primeira marca de página canônica encontrada (Stephanus, fólio)."""
     for paragrafo in paragrafos:
-        for marca in paragrafo.marcas:
-            if marca.tipo == "pagina":
-                return marca.valor
+        for marca in paragrafo.marks:
+            if marca.type == "page":
+                return marca.value
     return None
 
 
-def _estrutura_de(paragrafos: list[Paragrafo]) -> dict:
+def _estrutura_de(paragrafos: list[Paragraph]) -> dict:
     """Payload estruturado consolidado do grupo (versos, itens, células)."""
     estrutura: dict[str, list] = {}
     for paragrafo in paragrafos:
-        if paragrafo.linhas:
-            estrutura.setdefault("linhas", []).extend(paragrafo.linhas)
-        if paragrafo.itens:
-            estrutura.setdefault("itens", []).extend(paragrafo.itens)
-        if paragrafo.celulas:
-            estrutura.setdefault("celulas", []).extend(paragrafo.celulas)
+        if paragrafo.lines:
+            estrutura.setdefault("linhas", []).extend(paragrafo.lines)
+        if paragrafo.items:
+            estrutura.setdefault("itens", []).extend(paragrafo.items)
+        if paragrafo.cells:
+            estrutura.setdefault("celulas", []).extend(paragrafo.cells)
     return estrutura
 
 
-def _marcas_de(paragrafos: list[Paragrafo]) -> list[dict]:
+def _marcas_de(paragrafos: list[Paragraph]) -> list[dict]:
     """Marcas com offset recalculado para o texto concatenado do fragmento.
 
     O deslocamento começa sempre em 0: `texto` é recomposto do zero a cada
@@ -91,40 +91,40 @@ def _marcas_de(paragrafos: list[Paragrafo]) -> list[dict]:
     marcas: list[dict] = []
     deslocamento = 0
     for paragrafo in paragrafos:
-        for marca in paragrafo.marcas:
+        for marca in paragrafo.marks:
             marcas.append({
-                "offset_palavra": deslocamento + marca.offset_palavra,
-                "tipo": marca.tipo,
-                "valor": marca.valor,
+                "offset_palavra": deslocamento + marca.word_offset,
+                "tipo": marca.type,
+                "valor": marca.value,
             })
-        deslocamento += paragrafo.n_palavras
+        deslocamento += paragrafo.word_count
     return marcas
 
 
-def _agrupar(paragrafos: list[Paragrafo]) -> list[list[Paragrafo]]:
+def _agrupar(paragrafos: list[Paragraph]) -> list[list[Paragraph]]:
     """Agrupa parágrafos em blocos de ~FRAGMENTO_ALVO palavras.
 
     Verso, pre e tabela nunca são partidos: viram grupo próprio mesmo que
     estourem o teto — a forma visual é o significado.
     """
-    grupos: list[list[Paragrafo]] = []
-    atual: list[Paragrafo] = []
+    grupos: list[list[Paragraph]] = []
+    atual: list[Paragraph] = []
     palavras = 0
 
     for paragrafo in paragrafos:
-        if paragrafo.tipo in ("verso", "pre", "tabela"):
+        if paragrafo.type in ("verse", "pre", "table"):
             if atual:
                 grupos.append(atual)
                 atual, palavras = [], 0
             grupos.append([paragrafo])
             continue
 
-        if atual and palavras + paragrafo.n_palavras > config.FRAGMENTO_TETO:
+        if atual and palavras + paragrafo.word_count > config.FRAGMENTO_TETO:
             grupos.append(atual)
             atual, palavras = [], 0
 
         atual.append(paragrafo)
-        palavras += paragrafo.n_palavras
+        palavras += paragrafo.word_count
 
         if palavras >= config.FRAGMENTO_ALVO:
             grupos.append(atual)
@@ -135,15 +135,15 @@ def _agrupar(paragrafos: list[Paragrafo]) -> list[list[Paragrafo]]:
     return grupos
 
 
-def _fundir_curtos(grupos: list[list[Paragrafo]]) -> list[list[Paragrafo]]:
+def _fundir_curtos(grupos: list[list[Paragraph]]) -> list[list[Paragraph]]:
     """Grupo com menos de FRAGMENTO_MINIMO palavras funde no seguinte."""
     if len(grupos) < 2:
         return grupos
-    fundidos: list[list[Paragrafo]] = []
-    pendente: list[Paragrafo] = []
+    fundidos: list[list[Paragraph]] = []
+    pendente: list[Paragraph] = []
     for grupo in grupos:
         candidato = pendente + grupo
-        palavras = sum(p.n_palavras for p in candidato)
+        palavras = sum(p.word_count for p in candidato)
         if palavras < config.FRAGMENTO_MINIMO:
             pendente = candidato
             continue
@@ -157,33 +157,33 @@ def _fundir_curtos(grupos: list[list[Paragrafo]]) -> list[list[Paragrafo]]:
     return fundidos
 
 
-def fragmentar(livro: LivroV5) -> list[Fragmento]:
+def fragmentar(livro: BookStructure) -> list[Fragmento]:
     """Percorre a árvore em ordem de leitura e devolve os fragmentos numerados."""
     obra = obra_chave_de(livro)
-    tem_tradutor = bool(livro.tradutores)
-    autores = [slug(a.nome) for a in livro.autores]
-    idioma = (livro.idiomas or ["en"])[0]
+    tem_tradutor = bool(livro.translators)
+    autores = [slug(a.name) for a in livro.authors]
+    idioma = (livro.languages or ["en"])[0]
     fts = config.config_fts_de(idioma)
 
     fragmentos: list[Fragmento] = []
     ordem = 0
 
-    def descer(divisao: Divisao, ancestrais: list[str]) -> None:
+    def descer(divisao: Division, ancestrais: list[str]) -> None:
         nonlocal ordem
-        titulo = divisao.titulo or divisao.rotulo or divisao.tipo
-        trilha_partes = [livro.titulo, *ancestrais, titulo]
+        titulo = divisao.title or divisao.label or divisao.type
+        trilha_partes = [livro.title, *ancestrais, titulo]
         trilha = " › ".join(p for p in trilha_partes if p)
-        voz = voz_de(divisao.papel, tem_tradutor)
+        voz = voz_de(divisao.role, tem_tradutor)
 
-        grupos = _fundir_curtos(_agrupar(divisao.paragrafos))
+        grupos = _fundir_curtos(_agrupar(divisao.paragraphs))
         indice = 0
         for grupo in grupos:
-            texto = "\n\n".join(p.texto for p in grupo if p.texto).strip()
-            n_palavras = sum(p.n_palavras for p in grupo)
+            texto = "\n\n".join(p.text for p in grupo if p.text).strip()
+            n_palavras = sum(p.word_count for p in grupo)
             if not texto:
                 continue
             indice += 1
-            caminho = f"{divisao.caminho}.f{indice}"
+            caminho = f"{divisao.path}.f{indice}"
             fragmentos.append(Fragmento(
                 livro_id=livro.id,
                 caminho=caminho,
@@ -194,28 +194,28 @@ def fragmentar(livro: LivroV5) -> list[Fragmento]:
                 estrutura=_estrutura_de(grupo),
                 marcas=_marcas_de(grupo),
                 trilha=trilha,
-                caminho_divisao=divisao.caminho,
+                caminho_divisao=divisao.path,
                 titulo_divisao=titulo,
-                ancora=divisao.ancora,
-                tipo=grupo[0].tipo,
-                papel=divisao.papel,
+                ancora=divisao.anchor,
+                tipo=grupo[0].type,
+                papel=divisao.role,
                 voz=voz,
                 idioma=idioma,
                 config_fts=fts,
                 autores=autores,
-                ano=livro.ano_publicacao,
+                ano=livro.publication_year,
                 n_palavras=n_palavras,
                 pagina=_pagina_de(grupo),
-                confianca=divisao.confianca,
-                divisao_sintetica=divisao.sintetico,
+                confianca=divisao.confidence,
+                divisao_sintetica=divisao.synthetic,
                 indexavel=n_palavras >= config.FRAGMENTO_MINIMO,
             ))
             ordem += 1
 
-        for filha in divisao.filhos:
+        for filha in divisao.divisions:
             descer(filha, [*ancestrais, titulo])
 
-    for raiz in livro.divisoes:
+    for raiz in livro.divisions:
         descer(raiz, [])
     return fragmentos
 

@@ -1,7 +1,7 @@
 """LivroV5 + Fragmento[] → Neo4j. Camada 1: estrutural, determinística, sem LLM."""
 from __future__ import annotations
 
-from gutendex_pro.modelos_v5 import Divisao, LivroV5
+from domain.parsing.book_structure import BookStructure, Division
 
 from comum.modelos import Fragmento
 from comum.neo4j import driver
@@ -9,33 +9,33 @@ from comum.texto import slug
 from .fragmentar import obra_chave_de
 
 
-def _gravar_livro_autores_assuntos(tx, livro: LivroV5) -> None:
+def _gravar_livro_autores_assuntos(tx, livro: BookStructure) -> None:
     tx.run(
         "MERGE (l:Livro {id: $id}) "
         "SET l.titulo = $titulo, l.obra_chave = $obra_chave, l.ano = $ano, "
         "    l.idiomas = $idiomas",
-        id=livro.id, titulo=livro.titulo, obra_chave=obra_chave_de(livro),
-        ano=livro.ano_publicacao, idiomas=livro.idiomas,
+        id=livro.id, titulo=livro.title, obra_chave=obra_chave_de(livro),
+        ano=livro.publication_year, idiomas=livro.languages,
     )
-    for pessoa in livro.autores:
+    for pessoa in livro.authors:
         tx.run(
             "MERGE (a:Autor {slug: $slug}) "
             "SET a.nome = $nome, a.ano_nascimento = $nasc, a.ano_morte = $morte "
             "WITH a MATCH (l:Livro {id: $id}) "
             "MERGE (a)-[:ESCREVEU]->(l)",
-            slug=slug(pessoa.nome), nome=pessoa.nome,
-            nasc=pessoa.ano_nascimento, morte=pessoa.ano_morte, id=livro.id,
+            slug=slug(pessoa.name), nome=pessoa.name,
+            nasc=pessoa.birth_year, morte=pessoa.death_year, id=livro.id,
         )
-    for pessoa in livro.tradutores:
+    for pessoa in livro.translators:
         tx.run(
             "MERGE (a:Autor {slug: $slug}) "
             "SET a.nome = $nome, a.ano_nascimento = $nasc, a.ano_morte = $morte "
             "WITH a MATCH (l:Livro {id: $id}) "
             "MERGE (a)-[:TRADUZIU]->(l)",
-            slug=slug(pessoa.nome), nome=pessoa.nome,
-            nasc=pessoa.ano_nascimento, morte=pessoa.ano_morte, id=livro.id,
+            slug=slug(pessoa.name), nome=pessoa.name,
+            nasc=pessoa.birth_year, morte=pessoa.death_year, id=livro.id,
         )
-    for assunto in livro.assuntos:
+    for assunto in livro.subjects:
         tx.run(
             "MERGE (s:Assunto {nome: $nome}) "
             "WITH s MATCH (l:Livro {id: $id}) "
@@ -44,16 +44,16 @@ def _gravar_livro_autores_assuntos(tx, livro: LivroV5) -> None:
         )
 
 
-def _gravar_divisoes(tx, livro: LivroV5) -> None:
-    def descer(divisao: Divisao, pai: Divisao | None) -> None:
-        chave = f"{livro.id}:{divisao.caminho}"
+def _gravar_divisoes(tx, livro: BookStructure) -> None:
+    def descer(divisao: Division, pai: Division | None) -> None:
+        chave = f"{livro.id}:{divisao.path}"
         tx.run(
             "MERGE (d:Divisao {chave: $chave}) "
             "SET d.livro_id = $livro_id, d.caminho = $caminho, d.titulo = $titulo, "
             "    d.tipo = $tipo, d.papel = $papel, d.profundidade = $profundidade",
-            chave=chave, livro_id=livro.id, caminho=divisao.caminho,
-            titulo=divisao.titulo or divisao.rotulo, tipo=divisao.tipo,
-            papel=divisao.papel, profundidade=divisao.profundidade,
+            chave=chave, livro_id=livro.id, caminho=divisao.path,
+            titulo=divisao.title or divisao.label, tipo=divisao.type,
+            papel=divisao.role, profundidade=divisao.depth,
         )
         if pai is None:
             tx.run(
@@ -65,12 +65,12 @@ def _gravar_divisoes(tx, livro: LivroV5) -> None:
             tx.run(
                 "MATCH (p:Divisao {chave: $pai}), (d:Divisao {chave: $chave}) "
                 "MERGE (p)-[:TEM_FILHA]->(d)",
-                pai=f"{livro.id}:{pai.caminho}", chave=chave,
+                pai=f"{livro.id}:{pai.path}", chave=chave,
             )
-        for filha in divisao.filhos:
+        for filha in divisao.divisions:
             descer(filha, divisao)
 
-    for raiz in livro.divisoes:
+    for raiz in livro.divisions:
         descer(raiz, None)
 
 
@@ -96,15 +96,15 @@ def _gravar_fragmentos(tx, fragmentos: list[Fragmento]) -> None:
         anterior = fragmento.chave
 
 
-def _gravar_notas(tx, livro: LivroV5) -> None:
-    for nota in livro.notas_rodape:
-        id_nota = nota.id or nota.ancora or nota.caminho
+def _gravar_notas(tx, livro: BookStructure) -> None:
+    for nota in livro.footnotes:
+        id_nota = nota.id or nota.anchor or nota.path
         chave = f"{livro.id}:{id_nota}"
         tx.run(
             "MERGE (n:Nota {chave: $chave}) SET n.rotulo = $rotulo",
-            chave=chave, rotulo=nota.rotulo,
+            chave=chave, rotulo=nota.label,
         )
-        for caminho_ref in nota.referencias:
+        for caminho_ref in nota.references:
             tx.run(
                 "MATCH (f:Fragmento {chave: $f_chave}) "
                 "MERGE (n:Nota {chave: $n_chave}) "
@@ -113,7 +113,7 @@ def _gravar_notas(tx, livro: LivroV5) -> None:
             )
 
 
-def gravar(livro: LivroV5, fragmentos: list[Fragmento]) -> None:
+def gravar(livro: BookStructure, fragmentos: list[Fragmento]) -> None:
     """MERGE em tudo — reingerir não duplica nó nem relação.
 
     Apaga Divisao/Fragmento do livro antes de escrever (ver `remover`). Sem
