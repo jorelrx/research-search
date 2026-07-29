@@ -1,12 +1,19 @@
 """LivroV5 → Fragmento[]. Função pura: sem banco, sem rede, sem efeito colateral.
 
-Regras (spec §5):
+Regras (spec §5) — unidade de ARMAZENAMENTO (Fragmento, o que fica no Postgres):
 - alvo 250-450 palavras, teto duro 700, corte em fronteira de parágrafo;
 - sem sobreposição — a vizinhança é resolvida na consulta (E7), não no índice;
 - fragmento nunca cruza fronteira de divisão;
 - bloco de verso nunca é partido;
 - < 25 palavras funde no seguinte da mesma divisão; sem seguinte, indexavel=False;
 - grafia NÃO é modernizada (a busca esparsa depende de "elle", "sciencia").
+
+Este módulo também tem `trechos_de()`, que fatia cada fragmento em unidades de
+RECUPERAÇÃO (o que vira ponto no Qdrant) — e essas SIM se sobrepõem de
+propósito (`TRECHO_SOBREPOSICAO_FRASES`), ao contrário do fragmento acima: a
+sobreposição garante que qualquer par de sentenças vizinhas caia junto em pelo
+menos um trecho, mesmo perto do corte. A regra "sem sobreposição" é do
+fragmento; o trecho é uma fatia derivada dele, não um novo fragmento.
 """
 from __future__ import annotations
 
