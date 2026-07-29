@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import json
 
+from domain.chunking.fragment import Fragment
 from domain.parsing.book_structure import BookStructure, Division
 
 from comum import config
-from comum.modelos import Fragmento
 from comum.postgres import conectar
 from .fragmentar import obra_chave_de, slug, voz_de
 
@@ -55,18 +55,18 @@ def _gravar_autores(cursor, livro: BookStructure) -> None:
             )
 
 
-def _gravar_divisoes(cursor, livro: BookStructure, fragmentos: list[Fragmento]) -> None:
+def _gravar_divisoes(cursor, livro: BookStructure, fragmentos: list[Fragment]) -> None:
     cursor.execute("DELETE FROM divisao WHERE livro_id = %s", (livro.id,))
     tem_tradutor = bool(livro.translators)
     faixas: dict[str, list[int]] = {}
     contagens: dict[str, list[int]] = {}
     for fragmento in fragmentos:
-        faixa = faixas.setdefault(fragmento.caminho_divisao, [fragmento.ordem_global] * 2)
-        faixa[0] = min(faixa[0], fragmento.ordem_global)
-        faixa[1] = max(faixa[1], fragmento.ordem_global)
-        contagem = contagens.setdefault(fragmento.caminho_divisao, [0, 0])
+        faixa = faixas.setdefault(fragmento.division_path, [fragmento.global_order] * 2)
+        faixa[0] = min(faixa[0], fragmento.global_order)
+        faixa[1] = max(faixa[1], fragmento.global_order)
+        contagem = contagens.setdefault(fragmento.division_path, [0, 0])
         contagem[0] += 1
-        contagem[1] += fragmento.n_palavras
+        contagem[1] += fragmento.word_count
 
     def descer(divisao: Division, pai: str | None, ordem: int) -> None:
         titulo = divisao.title or divisao.label or ""
@@ -95,10 +95,10 @@ def _gravar_divisoes(cursor, livro: BookStructure, fragmentos: list[Fragmento]) 
         descer(raiz, None, indice)
 
 
-def _gravar_fragmentos(cursor, fragmentos: list[Fragmento]) -> int:
+def _gravar_fragmentos(cursor, fragmentos: list[Fragment]) -> int:
     if not fragmentos:
         return 0
-    cursor.execute("DELETE FROM fragmento WHERE livro_id = %s", (fragmentos[0].livro_id,))
+    cursor.execute("DELETE FROM fragmento WHERE livro_id = %s", (fragmentos[0].book_id,))
     for fragmento in fragmentos:
         cursor.execute(
             """
@@ -109,16 +109,16 @@ def _gravar_fragmentos(cursor, fragmentos: list[Fragmento]) -> int:
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
                     %s,%s, to_tsvector(%s::regconfig, unaccent(%s)))
             """,
-            (fragmento.livro_id, fragmento.caminho, fragmento.caminho_divisao,
-             fragmento.obra_chave, fragmento.ordem_global, fragmento.trilha,
-             fragmento.titulo_divisao, fragmento.texto, fragmento.texto_indexado,
-             fragmento.tipo, fragmento.papel, fragmento.voz, fragmento.idioma,
-             fragmento.config_fts, fragmento.autores, fragmento.ano,
-             fragmento.n_palavras, fragmento.pagina, fragmento.ancora,
-             fragmento.confianca, fragmento.divisao_sintetica, fragmento.indexavel,
-             json.dumps(fragmento.estrutura, ensure_ascii=False),
-             json.dumps(fragmento.marcas, ensure_ascii=False),
-             fragmento.config_fts, fragmento.texto),
+            (fragmento.book_id, fragmento.path, fragmento.division_path,
+             fragmento.work_key, fragmento.global_order, fragmento.breadcrumb,
+             fragmento.division_title, fragmento.text, fragmento.indexed_text,
+             fragmento.type, fragmento.role, fragmento.voice, fragmento.language,
+             fragmento.fts_config, fragmento.authors, fragmento.year,
+             fragmento.word_count, fragmento.page, fragmento.anchor,
+             fragmento.confidence, fragmento.synthetic_division, fragmento.indexable,
+             json.dumps(fragmento.structure, ensure_ascii=False),
+             json.dumps(fragmento.marks, ensure_ascii=False),
+             fragmento.fts_config, fragmento.text),
         )
     return len(fragmentos)
 
@@ -134,7 +134,7 @@ def _gravar_notas(cursor, livro: BookStructure) -> None:
         )
 
 
-def gravar(livro: BookStructure, fragmentos: list[Fragmento]) -> int:
+def gravar(livro: BookStructure, fragmentos: list[Fragment]) -> int:
     """Grava livro, autores, divisões, fragmentos e notas numa transação só."""
     with conectar() as conexao:
         with conexao.cursor() as cursor:

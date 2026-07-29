@@ -18,11 +18,11 @@ def ingerir(livro_id: int, forcar: bool = False) -> dict:
     print("1/6 obtendo e parseando…")
     livro = obter_livro(livro_id)
 
-    cobertura = livro.diagnostico.cobertura_texto
-    print(f"    {livro.titulo} · cobertura {cobertura:.1%} · "
-          f"confiança {livro.diagnostico.confianca:.2f}")
+    cobertura = livro.diagnostics.text_coverage
+    print(f"    {livro.title} · cobertura {cobertura:.1%} · "
+          f"confiança {livro.diagnostics.confidence:.2f}")
     if cobertura < config.COBERTURA_MINIMA and not forcar:
-        for aviso in livro.diagnostico.avisos[:5]:
+        for aviso in livro.diagnostics.warnings[:5]:
             print(f"    aviso: {aviso}")
         raise CoberturaInsuficiente(
             f"cobertura {cobertura:.1%} abaixo de {config.COBERTURA_MINIMA:.0%}. "
@@ -69,7 +69,7 @@ def ingerir(livro_id: int, forcar: bool = False) -> dict:
 
     gravar_texto.marcar_etapa(livro_id, "concluido", "ok")
     print(f"    concluído: {gravados} fragmentos · {enviados} vetores\n")
-    return {"livro_id": livro_id, "titulo": livro.titulo,
+    return {"livro_id": livro_id, "titulo": livro.title,
             "fragmentos": gravados, "vetores": enviados}
 
 

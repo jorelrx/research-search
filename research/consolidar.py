@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Iterable
 
-from comum.neo4j import driver
+from infrastructure.persistence.neo4j.driver import driver
 from comum.postgres import conectar
 
 

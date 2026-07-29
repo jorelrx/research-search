@@ -10,9 +10,9 @@ from __future__ import annotations
 from qdrant_client import models
 
 from comum import config
-from infrastructure.embeddings.bge_m3 import encode_query as codificar_pergunta, point_id
-from comum.qdrant import cliente
 from comum.texto import slug
+from infrastructure.embeddings.bge_m3 import encode_query as codificar_pergunta, point_id
+from infrastructure.persistence.qdrant.client import client as cliente
 
 _LIMIAR_SIMILARIDADE = 0.92
 

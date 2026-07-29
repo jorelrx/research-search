@@ -10,7 +10,7 @@ from __future__ import annotations
 from comum import config
 from infrastructure.embeddings.bge_m3 import encode_documents as codificar_documentos
 from comum.modelos import Filtros, Resultado
-from comum.neo4j import driver
+from infrastructure.persistence.neo4j.driver import driver
 from comum.qdrant import cliente
 from comum.texto import slug
 from ..preparar import Consulta

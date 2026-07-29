@@ -10,9 +10,9 @@ import sys
 from qdrant_client import models
 
 from comum import config
-from comum.neo4j import driver
 from comum.postgres import conectar
-from comum.qdrant import cliente
+from infrastructure.persistence.neo4j.driver import driver
+from infrastructure.persistence.qdrant.client import client as cliente
 from . import consolidar as modulo_consolidar
 from . import enriquecer as modulo_enriquecer
 from . import ingerir as modulo_ingerir

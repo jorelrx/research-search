@@ -50,9 +50,42 @@ COLUMNS = {
 }
 
 
+GRAPH_LABELS = {
+    "Book": "Livro", "Author": "Autor", "Division": "Divisao",
+    "Fragment": "Fragmento", "Note": "Nota", "Subject": "Assunto",
+}
+
+GRAPH_PROPERTIES = {
+    "id": "id", "title": "titulo", "work_key": "obra_chave", "year": "ano",
+    "languages": "idiomas", "slug": "slug", "name": "nome",
+    "birth_year": "ano_nascimento", "death_year": "ano_morte",
+    "key": "chave", "book_id": "livro_id", "path": "caminho",
+    "type": "tipo", "role": "papel", "depth": "profundidade",
+    "global_order": "ordem_global", "label": "rotulo",
+}
+
+GRAPH_RELATIONSHIPS = {
+    "WROTE": "ESCREVEU", "TRANSLATED": "TRADUZIU", "ABOUT": "TRATA_DE",
+    "HAS_DIVISION": "TEM_DIVISAO", "HAS_CHILD": "TEM_FILHA",
+    "CONTAINS": "CONTEM", "NEXT": "PROXIMO", "CITES": "CITA",
+}
+
+
 def table(name: str) -> str:
     return TABLES.get(name, name)
 
 
 def column(name: str) -> str:
     return COLUMNS.get(name, name)
+
+
+def graph_label(name: str) -> str:
+    return GRAPH_LABELS.get(name, name)
+
+
+def graph_property(name: str) -> str:
+    return GRAPH_PROPERTIES.get(name, name)
+
+
+def graph_relationship(name: str) -> str:
+    return GRAPH_RELATIONSHIPS.get(name, name)
