@@ -114,10 +114,10 @@ class Settings:
         "LLM_BASE_URL", "http://localhost:1234/v1"))
     llm_api_key: str = field(default_factory=lambda: _text("LLM_API_KEY", "lm-studio"))
     llm_timeout: int = field(default_factory=lambda: _integer("LLM_TIMEOUT", 120))
-    extraction_window: int = field(default_factory=lambda: _integer("EXTRACTION_WINDOW", 3000))
+    extraction_batch: int = field(default_factory=lambda: _integer("EXTRACTION_BATCH", 3000))
     # On reasoning models (gpt-5*, o*) this ceiling covers reasoning + answer:
     # too low and the reasoning eats it all, returning content='' with
-    # finish_reason='length'. 16000 gives headroom for a 3000-token window.
+    # finish_reason='length'. 16000 gives headroom for a 3000-token batch.
     max_output_tokens: int = field(default_factory=lambda: _integer(
         "MAX_OUTPUT_TOKENS", 16000))
     # 'minimal'|'low'|'medium'|'high' — only real OpenAI uses this; empty
