@@ -8,18 +8,121 @@ from infrastructure.persistence.postgres.connection import connect
 
 from domain.documents.book import Book
 from domain.chunking.fragment import Fragment
+from domain.parsing.book_structure import BookStructure, Division
+from shared.utils.text import slug
 
 
 class BookRepository:
     """Book, author, and division CRUD."""
 
     def save(self, book: Book) -> None:
-        """Save book, authors, and divisions in a single transaction."""
+        """Save the book row. Call `save_structure` separately for authors/divisions —
+        those need the full BookStructure (authors' birth/death years, the
+        division tree), which the bibliographic `Book` entity does not carry."""
         with connect() as connection:
             with connection.cursor() as cursor:
                 self._save_book(cursor, book)
-                self._save_authors(cursor, book)
-                # Divisions would be saved here if needed
+
+    def save_structure(self, structure: BookStructure, fragments: list[Fragment]) -> None:
+        """Save authors/translators and the division tree for a parsed book.
+
+        Divisions are aggregated from `fragments` (word/fragment counts per
+        division path) because that is where those totals are computed —
+        mirrors `ChunkBook`'s reading-order traversal.
+        """
+        with connect() as connection:
+            with connection.cursor() as cursor:
+                self._save_authors(cursor, structure)
+                self._save_divisions(cursor, structure, fragments)
+
+    def _save_authors(self, cursor, structure: BookStructure) -> None:
+        """Save authors and translators."""
+        cursor.execute(
+            f"DELETE FROM {t('book_author')} WHERE {c('book_id')} = %s",
+            (structure.id,)
+        )
+        for contribution, people in (("autor", structure.authors),
+                                      ("tradutor", structure.translators)):
+            for person in people:
+                key = slug(person.name)
+                if not key:
+                    continue
+                cursor.execute(
+                    f"""INSERT INTO {t('author')} (
+                            {c('slug')}, {c('name')}, {c('birth_year')}, {c('death_year')})
+                        VALUES (%s,%s,%s,%s) ON CONFLICT ({c('slug')}) DO NOTHING""",
+                    (key, person.name, person.birth_year, person.death_year),
+                )
+                cursor.execute(
+                    f"""INSERT INTO {t('book_author')} (
+                            {c('book_id')}, {c('slug')}, {c('contribution')})
+                        VALUES (%s,%s,%s) ON CONFLICT DO NOTHING""",
+                    (structure.id, key, contribution),
+                )
+
+    def _save_divisions(self, cursor, structure: BookStructure,
+                         fragments: list[Fragment]) -> None:
+        cursor.execute(f"DELETE FROM {t('division')} WHERE {c('book_id')} = %s", (structure.id,))
+        has_translator = bool(structure.translators)
+        ranges: dict[str, list[int]] = {}
+        counts: dict[str, list[int]] = {}
+        for fragment in fragments:
+            span = ranges.setdefault(fragment.division_path, [fragment.global_order] * 2)
+            span[0] = min(span[0], fragment.global_order)
+            span[1] = max(span[1], fragment.global_order)
+            count = counts.setdefault(fragment.division_path, [0, 0])
+            count[0] += 1
+            count[1] += fragment.word_count
+
+        def descend(division: Division, parent: str | None, order: int) -> None:
+            title = division.title or division.label or ""
+            start, end = ranges.get(division.path, (None, None))
+            n_fragments, n_words = counts.get(division.path, (0, 0))
+            cursor.execute(
+                f"""
+                INSERT INTO {t('division')} (
+                    {c('book_id')}, {c('path')}, {c('parent_path')}, {c('order')},
+                    {c('depth')}, {c('type')}, {c('role')}, {c('voice')}, {c('title')},
+                    {c('label')}, {c('detected_number')}, {c('anchor')}, {c('origin')},
+                    {c('synthetic')}, {c('confidence')}, {c('global_order_start')},
+                    {c('global_order_end')}, {c('fragment_count')}, {c('word_count')},
+                    {c('title_tsv')})
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                        to_tsvector(%s::regconfig, unaccent(%s)))
+                """,
+                (structure.id, division.path, parent, order, division.depth,
+                 division.type, division.role, self._voice_of(division.role, has_translator),
+                 title, division.label, division.detected_number, division.anchor,
+                 division.origin, division.synthetic, division.confidence,
+                 start, end, n_fragments, n_words,
+                 self._fts_config_of((structure.languages or ["en"])[0]), title),
+            )
+            for index, child in enumerate(division.divisions, start=1):
+                descend(child, division.path, index)
+
+        for index, root in enumerate(structure.divisions, start=1):
+            descend(root, None, index)
+
+    def _voice_of(self, role: str, has_translator: bool) -> str:
+        if role == "content":
+            return "author"
+        if role == "title_page":
+            return "editor"
+        editorial_roles = {
+            "preface", "introduction", "notes", "appendix", "glossary", "index",
+            "bibliography", "dedication", "epigraph", "acknowledgements",
+            "prologue", "epilogue",
+        }
+        if role in editorial_roles:
+            return "translator" if has_translator else "editor"
+        return "unknown"
+
+    def _fts_config_of(self, language: str) -> str:
+        dictionaries = {
+            "pt": "portuguese", "en": "english", "es": "spanish",
+            "fr": "french", "de": "german", "it": "italian",
+        }
+        return dictionaries.get((language or "").lower()[:2], "simple")
 
     def _save_book(self, cursor, book: Book) -> None:
         cursor.execute(
@@ -54,17 +157,6 @@ class BookRepository:
                 json.dumps(book.warnings, ensure_ascii=False),
             ),
         )
-
-    def _save_authors(self, cursor, book: Book) -> None:
-        """Save authors and translators."""
-        cursor.execute(
-            f"DELETE FROM {t('book_author')} WHERE {c('book_id')} = %s",
-            (book.id,)
-        )
-        
-        # This would be implemented with proper author saving logic
-        # For now, we'll skip the detailed implementation
-        # as the focus is on the architecture
 
     def delete(self, book_id: int) -> None:
         """Delete book by ID."""

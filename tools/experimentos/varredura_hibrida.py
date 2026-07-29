@@ -19,16 +19,19 @@ import re
 import sys
 
 sys.path.insert(0, ".")
+sys.path.insert(0, "src")
 
 import psycopg
 from qdrant_client import models
 
-from comum import config
+from infrastructure.config.settings import settings
 from infrastructure.embeddings.bge_m3 import encode_documents as codificar_documentos, encode_query as codificar_pergunta
-from comum.modelos import Resultado
-from comum.qdrant import cliente
+from infrastructure.persistence.qdrant.client import client as cliente
 from application.chunking.slice_windows import SliceWindows
 from domain.chunking.chunking_policy import WindowPolicy
+from domain.retrieval.query import _STOPWORDS
+from domain.retrieval.result import Result
+from domain.retrieval.rrf import fuse
 
 def trechos_de(text: str, alvo: int | None = None, sobreposicao: int | None = None) -> list[str]:
     """Wrapper for backward compatibility."""
@@ -37,8 +40,6 @@ def trechos_de(text: str, alvo: int | None = None, sobreposicao: int | None = No
     slicer = SliceWindows(WindowPolicy(target=target, overlap_sentences=overlap))
     windows = slicer(text)
     return [window.text for window in windows]
-from search.fusao import fundir
-from search.preparar import _STOPWORDS
 
 SEMENTE = 42
 FAIXAS = [(25, 150), (150, 300), (300, 450), (450, 600), (600, 800), (800, 10_000)]
@@ -52,7 +53,7 @@ CANDIDATOS = [(0, 0), (100, 1), (150, 1), (250, 1), (400, 1)]
 
 
 def carregar_fragmentos() -> list[dict]:
-    with psycopg.connect(config.POSTGRES_DSN) as conexao:
+    with psycopg.connect(settings().postgres_dsn) as conexao:
         linhas = conexao.execute(
             "SELECT livro_id, caminho, trilha, texto, n_palavras "
             "  FROM fragmento WHERE indexavel ORDER BY livro_id, ordem_global"
@@ -102,9 +103,9 @@ def indexar(fragmentos: list[dict], alvo: int, sobreposicao: int) -> int:
         pass
     qd.create_collection(
         collection_name=COLECAO,
-        vectors_config={"denso": models.VectorParams(
-            size=config.DIMENSAO_DENSA, distance=models.Distance.COSINE)},
-        sparse_vectors_config={"esparso": models.SparseVectorParams(
+        vectors_config={"dense": models.VectorParams(
+            size=settings().dense_dim, distance=models.Distance.COSINE)},
+        sparse_vectors_config={"sparse": models.SparseVectorParams(
             modifier=models.Modifier.IDF)},
     )
 
@@ -124,11 +125,11 @@ def indexar(fragmentos: list[dict], alvo: int, sobreposicao: int) -> int:
             points=[
                 models.PointStruct(
                     id=enviados + posicao,
-                    vector={"denso": denso,
-                            "esparso": models.SparseVector(
+                    vector={"dense": denso,
+                            "sparse": models.SparseVector(
                                 indices=list(esparso.keys()),
                                 values=list(esparso.values()))},
-                    payload={"livro_id": frag["livro_id"], "caminho": frag["caminho"]},
+                    payload={"book_id": frag["livro_id"], "path": frag["caminho"]},
                 )
                 for posicao, ((frag, _, _), denso, esparso)
                 in enumerate(zip(lote, densos, esparsos))
@@ -145,19 +146,20 @@ def buscar_hibrido(denso, esparso) -> list[str]:
     """densa + esparsa fundidas com o RRF REAL. Devolve chaves ordenadas."""
     qd = cliente()
     pontos_d = qd.query_points(collection_name=COLECAO, query=denso,
-                               using="denso", limit=LIMITE, with_payload=True).points
+                               using="dense", limit=LIMITE, with_payload=True).points
     pontos_e = qd.query_points(
         collection_name=COLECAO,
         query=models.SparseVector(indices=list(esparso.keys()),
                                   values=list(esparso.values())),
-        using="esparso", limit=LIMITE, with_payload=True).points
+        using="sparse", limit=LIMITE, with_payload=True).points
 
     def para_resultado(pontos, nome):
-        return [Resultado(livro_id=p.payload["livro_id"], caminho=p.payload["caminho"],
-                          score=float(p.score), estrategia=nome) for p in pontos]
+        return [Result(book_id=p.payload["book_id"], path=p.payload["path"],
+                       score=float(p.score), strategy=nome) for p in pontos]
 
-    fundidos = fundir({"densa": para_resultado(pontos_d, "densa"),
-                       "esparsa": para_resultado(pontos_e, "esparsa")}, corte=LIMITE)
+    fundidos = fuse({"dense": para_resultado(pontos_d, "dense"),
+                     "sparse": para_resultado(pontos_e, "sparse")},
+                    weights={}, k=settings().rrf_k, cutoff=LIMITE)
     return [chave for chave, _, _ in fundidos]
 
 

@@ -25,9 +25,9 @@ from qdrant_client import models
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 
-from comum import config                                            # noqa: E402
+from infrastructure.config.settings import settings                 # noqa: E402
 from infrastructure.embeddings.bge_m3 import encode_documents as codificar_documentos, encode_query as codificar_pergunta      # noqa: E402
-from comum.qdrant import cliente                                    # noqa: E402
+from infrastructure.persistence.qdrant.client import client as cliente  # noqa: E402
 from application.chunking.slice_windows import SliceWindows
 from domain.chunking.chunking_policy import WindowPolicy
 
@@ -52,7 +52,7 @@ COLECAO_TEMPORARIA = "avaliacao_temporaria"
 
 
 def _fragmentos() -> list[dict]:
-    with psycopg.connect(config.POSTGRES_DSN) as conexao:
+    with psycopg.connect(settings().postgres_dsn) as conexao:
         linhas = conexao.execute(
             "SELECT livro_id, caminho, trilha, texto, n_palavras "
             "  FROM fragmento WHERE indexavel ORDER BY livro_id, ordem_global"
@@ -94,7 +94,7 @@ def _posicao(achados, livro_id: int, caminho: str) -> int:
     """Posição do fragmento pai, ou 0 se não apareceu. Colapsa trechos irmãos."""
     vistos: list[tuple[int, str]] = []
     for ponto in achados:
-        chave = (ponto.payload["livro_id"], ponto.payload["caminho"])
+        chave = (ponto.payload["book_id"], ponto.payload["path"])
         if chave in vistos:
             continue
         vistos.append(chave)
@@ -134,10 +134,10 @@ def _linha(rotulo: str, posicoes: list[int]) -> str:
             f"{r1/n:>7.0%} {t5/n:>7.0%} {fora/n:>6.0%}")
 
 
-def _buscar(colecao: str, denso):
+def _buscar(colecao: str, denso, usando: str = "dense"):
     return cliente().query_points(
         collection_name=colecao, query=denso,
-        using="denso", limit=LIMITE_BUSCA, with_payload=True,
+        using=usando, limit=LIMITE_BUSCA, with_payload=True,
     ).points
 
 
@@ -147,8 +147,8 @@ def _indexar_temporaria(fragmentos: list[dict], alvo: int, sobreposicao: int) ->
     qd.delete_collection(collection_name=COLECAO_TEMPORARIA)
     qd.create_collection(
         collection_name=COLECAO_TEMPORARIA,
-        vectors_config={"denso": models.VectorParams(
-            size=config.DIMENSAO_DENSA, distance=models.Distance.COSINE)},
+        vectors_config={"dense": models.VectorParams(
+            size=settings().dense_dim, distance=models.Distance.COSINE)},
     )
 
     unidades = []
@@ -168,10 +168,10 @@ def _indexar_temporaria(fragmentos: list[dict], alvo: int, sobreposicao: int) ->
             points=[
                 models.PointStruct(
                     id=enviados + posicao,
-                    vector={"denso": denso},
-                    payload={"livro_id": fragmento["livro_id"],
-                             "caminho": fragmento["caminho"],
-                             "trecho_indice": indice},
+                    vector={"dense": denso},
+                    payload={"book_id": fragmento["livro_id"],
+                             "path": fragmento["caminho"],
+                             "window_index": indice},
                 )
                 for posicao, ((fragmento, indice, _), denso)
                 in enumerate(zip(lote, densos))
@@ -204,7 +204,7 @@ def main() -> int:
     if lidos.linha_base:
         consultas = _consultas(fragmentos)
         print(f"{len(consultas)} consultas")
-        placar = _medir(consultas, lambda denso: _buscar(config.COLECAO_FRAGMENTOS, denso))
+        placar = _medir(consultas, lambda denso: _buscar(settings().fragments_collection, denso))
         print(_relatorio("linha de base — coleção de produção", placar))
 
     if lidos.varrer:
