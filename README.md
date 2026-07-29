@@ -19,6 +19,12 @@ Os dois modelos do spaCy são **obrigatórios**: a última etapa de `research in
 extrai entidades e relações (spaCy + GLiNER + GLiREL) para povoar o grafo, e sem eles
 essa etapa falha para todos os fragmentos e a ingestão do livro é abortada com erro.
 
+`python -m research listar` mostra o estado do acervo por livro (`pg`/`idx`/`qd`/`neo`).
+
+> A coluna `qd` (pontos no Qdrant) é maior que `idx` (fragmentos indexáveis) por
+> construção: o índice guarda um ponto por **trecho** de ~200 palavras, e um
+> fragmento tem vários. Ver `docs/superpowers/specs/2026-07-28-recuperacao-small-to-big-design.md`.
+
 Detalhes: [docs/COMO_USAR.md](docs/COMO_USAR.md) · [docs/COMANDOS.md](docs/COMANDOS.md)
 
 Isto é o **acervo semântico** — a camada que descobre, ingere e busca livros
