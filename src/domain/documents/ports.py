@@ -1,0 +1,37 @@
+"""Read and write are different types on purpose."""
+from __future__ import annotations
+
+from typing import Protocol
+
+from domain.chunking.fragment import Fragment
+
+from .book import Book
+
+
+class BookWriter(Protocol):
+    def save(self, book: Book) -> None: ...
+
+    def delete(self, book_id: int) -> None: ...
+
+
+class BookReader(Protocol):
+    def get(self, book_id: int) -> Book | None: ...
+
+    def list_all(self) -> list[Book]: ...
+
+
+class FragmentWriter(Protocol):
+    def save_many(self, fragments: list[Fragment]) -> int: ...
+
+    def delete_for_book(self, book_id: int) -> None: ...
+
+
+class FragmentReader(Protocol):
+    def get_many(self, keys: list[str]) -> list[Fragment]: ...
+
+    def neighbours(self, book_id: int, global_order: int, radius: int) -> list[Fragment]: ...
+
+
+class IngestionStateWriter(Protocol):
+    def mark_stage(self, book_id: int, stage: str, status: str,
+                   error: str | None = None) -> None: ...

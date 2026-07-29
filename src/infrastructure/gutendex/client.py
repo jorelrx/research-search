@@ -108,3 +108,25 @@ class GutendexSource:
         if isinstance(reference, int) or str(reference).strip().isdigit():
             return int(reference)
         return self.search_one(str(reference), language=language)["id"]
+
+    def discover(self, term: str, language: Optional[str] = None, limit: int = 10) -> list[dict]:
+        """Search in two fronts (search and topic) and merge by id.
+
+        `search` matches author and title; `topic` matches subject and shelf. A thematic
+        term like "stoic philosophy" only appears via the latter.
+        """
+        found: dict[int, dict] = {}
+        for param in ("search", "topic"):
+            raw = self.search(
+                term if param == "search" else "",
+                language=language,
+                topic=term if param == "topic" else None,
+                limit=limit,
+            )
+            for item in raw:
+                found.setdefault(item["id"], item)
+
+        ordered = sorted(
+            found.values(), key=lambda d: d.get("download_count", 0), reverse=True
+        )
+        return ordered[:limit]
