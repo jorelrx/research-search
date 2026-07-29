@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "acervo"
+version = "2.0.0"
+requires-python = ">=3.11"
+dependencies = [
+    "requests",
+    "beautifulsoup4",
+    "lxml",
+    "psycopg[binary]",
+    "qdrant-client",
+    "neo4j",
+    "FlagEmbedding",
+    "torch",
+    "openai",
+    "python-dotenv",
+]
+
+[project.scripts]
+acervo = "presentation.cli.main:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

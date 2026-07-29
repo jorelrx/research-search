@@ -1,0 +1,2 @@
+[console_scripts]
+acervo = presentation.cli.main:main

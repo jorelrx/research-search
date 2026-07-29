@@ -1,0 +1,10 @@
+requests
+beautifulsoup4
+lxml
+psycopg[binary]
+qdrant-client
+neo4j
+FlagEmbedding
+torch
+openai
+python-dotenv

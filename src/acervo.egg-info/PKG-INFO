@@ -1,0 +1,14 @@
+Metadata-Version: 2.4
+Name: acervo
+Version: 2.0.0
+Requires-Python: >=3.11
+Requires-Dist: requests
+Requires-Dist: beautifulsoup4
+Requires-Dist: lxml
+Requires-Dist: psycopg[binary]
+Requires-Dist: qdrant-client
+Requires-Dist: neo4j
+Requires-Dist: FlagEmbedding
+Requires-Dist: torch
+Requires-Dist: openai
+Requires-Dist: python-dotenv
