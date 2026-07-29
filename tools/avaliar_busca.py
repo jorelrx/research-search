@@ -34,6 +34,11 @@ SEMENTE = 42
 FAIXAS = [(25, 150), (150, 300), (300, 450), (450, 600), (600, 800), (800, 10_000)]
 CONSULTAS_POR_FAIXA = 6
 PROFUNDIDADE = 20
+# Tanto a produção quanto a coleção descartável são N pontos por fragmento
+# (um por trecho) — nenhuma das duas é mais 1:1. O limite precisa sobrar
+# margem para colapsar de volta a PROFUNDIDADE fragmentos distintos depois
+# da deduplicação em `_melhor_por_chave` (ver search/fusao.py).
+LIMITE_BUSCA = PROFUNDIDADE * 4
 COLECAO_TEMPORARIA = "avaliacao_temporaria"
 
 
@@ -120,10 +125,10 @@ def _linha(rotulo: str, posicoes: list[int]) -> str:
             f"{r1/n:>7.0%} {t5/n:>7.0%} {fora/n:>6.0%}")
 
 
-def _buscar_na_producao(denso):
+def _buscar(colecao: str, denso):
     return cliente().query_points(
-        collection_name=config.COLECAO_FRAGMENTOS, query=denso,
-        using="denso", limit=PROFUNDIDADE, with_payload=True,
+        collection_name=colecao, query=denso,
+        using="denso", limit=LIMITE_BUSCA, with_payload=True,
     ).points
 
 
@@ -169,13 +174,6 @@ def _indexar_temporaria(fragmentos: list[dict], alvo: int, sobreposicao: int) ->
     return enviados
 
 
-def _buscar_na_temporaria(denso):
-    return cliente().query_points(
-        collection_name=COLECAO_TEMPORARIA, query=denso,
-        using="denso", limit=PROFUNDIDADE * 4, with_payload=True,
-    ).points
-
-
 def main() -> int:
     analisador = argparse.ArgumentParser(
         prog="python tools/avaliar_busca.py",
@@ -197,7 +195,7 @@ def main() -> int:
     if lidos.linha_base:
         consultas = _consultas(fragmentos)
         print(f"{len(consultas)} consultas")
-        placar = _medir(consultas, _buscar_na_producao)
+        placar = _medir(consultas, lambda denso: _buscar(config.COLECAO_FRAGMENTOS, denso))
         print(_relatorio("linha de base — coleção de produção", placar))
 
     if lidos.varrer:
@@ -218,7 +216,7 @@ def main() -> int:
                       else f"alvo {alvo} palavras, sobreposição {sobreposicao}")
             print(f"\n--- {rotulo} ---")
             pontos = _indexar_temporaria(corpo, alvo, sobreposicao)
-            placar = _medir(consultas, _buscar_na_temporaria)
+            placar = _medir(consultas, lambda denso: _buscar(COLECAO_TEMPORARIA, denso))
             print(f"{pontos} pontos indexados")
             print(_relatorio(rotulo, placar))
 
