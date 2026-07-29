@@ -26,7 +26,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ))
 
 from comum import config                                            # noqa: E402
-from comum.bge import codificar_documentos, codificar_pergunta      # noqa: E402
+from infrastructure.embeddings.bge_m3 import encode_documents as codificar_documentos, encode_query as codificar_pergunta      # noqa: E402
 from comum.qdrant import cliente                                    # noqa: E402
 from application.chunking.slice_windows import SliceWindows
 from domain.chunking.chunking_policy import WindowPolicy

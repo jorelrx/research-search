@@ -8,7 +8,7 @@ estratégia, nem se a Entidade veio da extração grátis ou do LLM.
 from __future__ import annotations
 
 from comum import config
-from comum.bge import codificar_documentos
+from infrastructure.embeddings.bge_m3 import encode_documents as codificar_documentos
 from comum.modelos import Filtros, Resultado
 from comum.neo4j import driver
 from comum.qdrant import cliente

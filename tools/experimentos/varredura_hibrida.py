@@ -24,7 +24,7 @@ import psycopg
 from qdrant_client import models
 
 from comum import config
-from comum.bge import codificar_documentos, codificar_pergunta
+from infrastructure.embeddings.bge_m3 import encode_documents as codificar_documentos, encode_query as codificar_pergunta
 from comum.modelos import Resultado
 from comum.qdrant import cliente
 from application.chunking.slice_windows import SliceWindows

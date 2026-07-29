@@ -4,7 +4,7 @@ from __future__ import annotations
 from qdrant_client import models
 
 from comum import config
-from comum.bge import codificar_documentos, ponto_id
+from infrastructure.embeddings.bge_m3 import encode_documents, point_id
 from comum.modelos import Fragmento
 from comum.qdrant import cliente
 
@@ -59,7 +59,7 @@ def gravar(fragmentos: list[Fragmento]) -> int:
     enviados = 0
     for inicio in range(0, len(unidades), LOTE):
         lote = unidades[inicio:inicio + LOTE]
-        densos, esparsos = codificar_documentos([texto for _, _, texto in lote])
+        densos, esparsos = encode_documents([texto for _, _, texto in lote])
         pontos = [
             models.PointStruct(
                 id=ponto_id(f"{fragmento.chave}#{indice}"),

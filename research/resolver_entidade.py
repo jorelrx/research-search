@@ -10,7 +10,7 @@ from __future__ import annotations
 from qdrant_client import models
 
 from comum import config
-from comum.bge import codificar_pergunta, ponto_id
+from infrastructure.embeddings.bge_m3 import encode_query as codificar_pergunta, point_id
 from comum.qdrant import cliente
 from comum.texto import slug
 

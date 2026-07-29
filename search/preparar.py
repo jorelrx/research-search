@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from qdrant_client import models
 
-from comum.bge import codificar_pergunta
+from infrastructure.embeddings.bge_m3 import encode_query as codificar_pergunta
 from comum.modelos import Filtros
 
 _STOPWORDS = {
