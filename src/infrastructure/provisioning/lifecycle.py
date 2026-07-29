@@ -1,6 +1,7 @@
 """Infrastructure lifecycle: docker compose, readiness wait, and provisioning."""
 from __future__ import annotations
 
+import shutil
 import subprocess
 import time
 
@@ -31,8 +32,18 @@ def stop() -> None:
 
 
 def wipe() -> None:
+    """Removes containers, the network, and the actual data on disk.
+
+    docker-compose.yml mounts `dados/{postgres,qdrant,neo4j}` as host bind
+    mounts, not named Docker volumes — `docker compose down -v` only removes
+    named/anonymous volumes, so it leaves this data untouched. Without the
+    explicit rmtree below, `acervo infra reset` restarts the same containers
+    against the same old data and looks like it worked.
+    """
     print("WIPING containers and volumes…")
     _compose("down", "-v")
+    for name in ("postgres", "qdrant", "neo4j"):
+        shutil.rmtree(settings().root / "dados" / name, ignore_errors=True)
 
 
 def _wait_ready() -> None:

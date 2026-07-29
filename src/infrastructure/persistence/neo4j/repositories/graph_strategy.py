@@ -12,9 +12,6 @@ from domain.retrieval.query import Query
 from domain.retrieval.result import Result
 from infrastructure.config.settings import settings
 from infrastructure.embeddings.bge_m3 import BgeM3
-from infrastructure.persistence.legacy_names import graph_label as L
-from infrastructure.persistence.legacy_names import graph_property as P
-from infrastructure.persistence.legacy_names import graph_relationship as R
 from infrastructure.persistence.neo4j.driver import driver
 from infrastructure.persistence.qdrant.client import client
 from shared.utils.text import slug
@@ -39,15 +36,15 @@ class GraphStrategy:
 
         with driver().session() as session:
             rows = session.run(
-                f"MATCH (e:{L('Entity')} {{{P('key')}: $key}})"
-                f"<-[m:{R('MENTIONS')}]-(f:{L('Fragment')}) "
-                f"RETURN f.{P('book_id')} AS book_id, f.{P('path')} AS path, "
-                f"       m.{P('weight')} AS weight "
+                f"MATCH (e:Entity {{key: $key}})"
+                f"<-[m:MENTIONS]-(f:Fragment) "
+                f"RETURN f.book_id AS book_id, f.path AS path, "
+                f"       m.weight AS weight "
                 f"UNION "
-                f"MATCH (e:{L('Entity')} {{{P('key')}: $key}})"
-                f"-[:{R('RELATES')}]-(:{L('Entity')})<-[m:{R('MENTIONS')}]-(f:{L('Fragment')}) "
-                f"RETURN f.{P('book_id')} AS book_id, f.{P('path')} AS path, "
-                f"       m.{P('weight')} AS weight",
+                f"MATCH (e:Entity {{key: $key}})"
+                f"-[:RELATES]-(:Entity)<-[m:MENTIONS]-(f:Fragment) "
+                f"RETURN f.book_id AS book_id, f.path AS path, "
+                f"       m.weight AS weight",
                 key=key,
             ).data()
 
@@ -77,9 +74,9 @@ class GraphStrategy:
             return None
         with driver().session() as session:
             entities = session.run(
-                f"MATCH (e:{L('Entity')}) "
-                f"RETURN e.{P('key')} AS key, e.{P('canonical_name')} AS canonical_name, "
-                f"       coalesce(e.{P('aliases')}, []) AS aliases"
+                f"MATCH (e:Entity) "
+                f"RETURN e.key AS key, e.canonical_name AS canonical_name, "
+                f"       coalesce(e.aliases, []) AS aliases"
             ).data()
         for entity in entities:
             names = [entity["canonical_name"], *entity["aliases"]]

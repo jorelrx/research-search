@@ -6,8 +6,6 @@ from __future__ import annotations
 
 from domain.chunking.fragment import Fragment
 from domain.retrieval.passage import HydratedFragment
-from infrastructure.persistence.legacy_names import column as c
-from infrastructure.persistence.legacy_names import table as t
 from infrastructure.persistence.postgres.connection import connect
 
 
@@ -21,23 +19,23 @@ class PassageHydrationRepository:
         with connect() as connection:
             rows = connection.execute(
                 f"""
-                SELECT f.{c('book_id')}, f.{c('path')}, f.{c('division_path')},
-                       f.{c('work_key')}, f.{c('global_order')}, f.{c('breadcrumb')},
-                       f.{c('division_title')}, f.{c('text')}, f.{c('type')},
-                       f.{c('role')}, f.{c('voice')}, f.{c('language')},
-                       f.{c('fts_config')}, f.{c('authors')}, f.{c('year')},
-                       f.{c('word_count')}, f.{c('page')}, f.{c('anchor')},
-                       f.{c('confidence')}, f.{c('synthetic_division')},
-                       f.{c('structure')}, f.{c('marks')},
-                       l.{c('title')}, l.{c('gutenberg_url')},
-                       array_agg(a.{c('name')}) FILTER (WHERE a.{c('name')} IS NOT NULL) AS names
-                  FROM {t('fragment')} f
-                  JOIN {t('book')} l ON l.id = f.{c('book_id')}
-                  LEFT JOIN {t('book_author')} la
-                         ON la.{c('book_id')} = f.{c('book_id')} AND la.{c('contribution')}='autor'
-                  LEFT JOIN {t('author')} a ON a.{c('slug')} = la.{c('slug')}
-                 WHERE (f.{c('book_id')}, f.{c('path')}) IN (SELECT * FROM unnest(%s::int[], %s::text[]))
-                 GROUP BY f.{c('book_id')}, f.{c('path')}, l.{c('title')}, l.{c('gutenberg_url')}
+                SELECT f.book_id, f.path, f.division_path,
+                       f.work_key, f.global_order, f.breadcrumb,
+                       f.division_title, f.text, f.type,
+                       f.role, f.voice, f.language,
+                       f.fts_config, f.authors, f.year,
+                       f.word_count, f.page, f.anchor,
+                       f.confidence, f.synthetic_division,
+                       f.structure, f.marks,
+                       l.title, l.gutenberg_url,
+                       array_agg(a.name) FILTER (WHERE a.name IS NOT NULL) AS names
+                  FROM fragment f
+                  JOIN book l ON l.id = f.book_id
+                  LEFT JOIN book_author la
+                         ON la.book_id = f.book_id AND la.contribution='author'
+                  LEFT JOIN author a ON a.slug = la.slug
+                 WHERE (f.book_id, f.path) IN (SELECT * FROM unnest(%s::int[], %s::text[]))
+                 GROUP BY f.book_id, f.path, l.title, l.gutenberg_url
                 """,
                 ([p[0] for p in pairs], [p[1] for p in pairs]),
             ).fetchall()

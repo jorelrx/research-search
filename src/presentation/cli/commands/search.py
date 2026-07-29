@@ -18,8 +18,6 @@ from domain.retrieval.filters import Filters
 from infrastructure.config.settings import settings
 from infrastructure.embeddings.bge_m3 import BgeM3
 from infrastructure.logging.unanswered_log import FileUnansweredLog
-from infrastructure.persistence.legacy_names import column as c
-from infrastructure.persistence.legacy_names import table as t
 from infrastructure.persistence.neo4j.repositories.graph_strategy import GraphStrategy
 from infrastructure.persistence.postgres.connection import connect
 from infrastructure.persistence.postgres.repositories.fragment_repository import (
@@ -73,7 +71,7 @@ def _build_search_acervo() -> SearchAcervo:
 def _acervo_empty() -> bool:
     with connect() as connection:
         total = connection.execute(
-            f"SELECT count(*) FROM {t('ingestion')} WHERE {c('stage')} = 'concluido'"
+            "SELECT count(*) FROM ingestion WHERE stage = 'completed'"
         ).fetchone()[0]
     return total == 0
 

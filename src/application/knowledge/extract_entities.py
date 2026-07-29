@@ -114,7 +114,7 @@ class ExtractEntities:
                 self.assertions.mark_batch(enrichment_id, number, "ok")
                 ok += 1
             except Exception as error:                                 # noqa: BLE001
-                self.assertions.mark_batch(enrichment_id, number, "erro", str(error))
+                self.assertions.mark_batch(enrichment_id, number, "error", str(error))
                 failed += 1
 
         self.assertions.finish_pass(enrichment_id, ok, failed)
@@ -167,7 +167,7 @@ class ExtractEntities:
                 ner.append([indices[0], indices[1], entity["label"], entity["text"]])
                 keys_by_span[indices] = key
                 self.assertions.save(enrichment_id, book_id, number, Assertion(
-                    type="mencao", subject=key, predicate=None, object=None,
+                    type="mention", subject=key, predicate=None, object=None,
                     source_path=path, confidence=float(entity["score"]),
                     weight=self.tier * float(entity["score"]),
                     content={"nome": entity["text"], "tipo": entity["label"]},
@@ -191,7 +191,7 @@ class ExtractEntities:
                 if not subject_key or not object_key:
                     continue
                 self.assertions.save(enrichment_id, book_id, number, Assertion(
-                    type="relacao", subject=subject_key, predicate=relation["label"],
+                    type="relation", subject=subject_key, predicate=relation["label"],
                     object=object_key, source_path=path,
                     confidence=float(relation["score"]),
                     weight=self.tier * float(relation["score"]),

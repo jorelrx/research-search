@@ -4,8 +4,6 @@ from __future__ import annotations
 import json
 
 from domain.knowledge.assertion import Assertion
-from infrastructure.persistence.legacy_names import column as c
-from infrastructure.persistence.legacy_names import table as t
 from infrastructure.persistence.postgres.connection import connect
 
 
@@ -18,9 +16,9 @@ class AssertionRepository:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    INSERT INTO {t('enrichment')} (
-                        {c('book_id')}, {c('provider')}, {c('model')}, {c('tier')},
-                        {c('tier_label')})
+                    INSERT INTO enrichment (
+                        book_id, provider, model, tier,
+                        tier_label)
                     VALUES (%s,%s,%s,%s,%s) RETURNING id
                     """,
                     (book_id, provider, model, tier, tier_label),
@@ -33,10 +31,10 @@ class AssertionRepository:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    INSERT INTO {t('enrichment_batch')} (
-                        {c('enrichment_id')}, {c('batch')}, {c('start_path')},
-                        {c('end_path')}, {c('status')})
-                    VALUES (%s,%s,%s,%s,'pendente')
+                    INSERT INTO enrichment_batch (
+                        enrichment_id, batch, start_path,
+                        end_path, status)
+                    VALUES (%s,%s,%s,%s,'pending')
                     """,
                     (enrichment_id, batch, start_path, end_path),
                 )
@@ -48,18 +46,18 @@ class AssertionRepository:
                 if error is None:
                     cursor.execute(
                         f"""
-                        UPDATE {t('enrichment_batch')} SET {c('status')}='ok',
-                            {c('updated_at')}=now()
-                         WHERE {c('enrichment_id')}=%s AND {c('batch')}=%s
+                        UPDATE enrichment_batch SET status='ok',
+                            updated_at=now()
+                         WHERE enrichment_id=%s AND batch=%s
                         """,
                         (enrichment_id, batch),
                     )
                 else:
                     cursor.execute(
                         f"""
-                        UPDATE {t('enrichment_batch')} SET {c('status')}='erro',
-                            {c('error')}=%s, {c('updated_at')}=now()
-                         WHERE {c('enrichment_id')}=%s AND {c('batch')}=%s
+                        UPDATE enrichment_batch SET status='error',
+                            error=%s, updated_at=now()
+                         WHERE enrichment_id=%s AND batch=%s
                         """,
                         (error[:500], enrichment_id, batch),
                     )
@@ -69,8 +67,8 @@ class AssertionRepository:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    UPDATE {t('enrichment')} SET {c('finished_at')}=now(),
-                        {c('batches_ok')}=%s, {c('batches_failed')}=%s
+                    UPDATE enrichment SET finished_at=now(),
+                        batches_ok=%s, batches_failed=%s
                      WHERE id=%s
                     """,
                     (batches_ok, batches_failed, enrichment_id),
@@ -81,10 +79,10 @@ class AssertionRepository:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    INSERT INTO {t('assertion')} (
-                        {c('enrichment_id')}, {c('book_id')}, {c('batch')}, {c('type')},
-                        {c('subject')}, {c('predicate')}, {c('object')}, {c('source_path')},
-                        {c('content')}, {c('confidence')}, {c('weight')})
+                    INSERT INTO assertion (
+                        enrichment_id, book_id, batch, type,
+                        subject, predicate, object, source_path,
+                        content, confidence, weight)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                     """,
                     (enrichment_id, book_id, batch, assertion.type, assertion.subject,
@@ -98,10 +96,10 @@ class AssertionRepository:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT {c('path')}, {c('text')}, {c('language')}
-                      FROM {t('fragment')}
-                     WHERE {c('book_id')} = %s AND {c('indexable')}
-                     ORDER BY {c('global_order')}
+                    SELECT path, text, language
+                      FROM fragment
+                     WHERE book_id = %s AND indexable
+                     ORDER BY global_order
                     """,
                     (book_id,),
                 )
@@ -112,10 +110,10 @@ class AssertionRepository:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT {c('path')}, {c('global_order')}, {c('word_count')}, {c('text')}
-                      FROM {t('fragment')}
-                     WHERE {c('book_id')} = %s AND {c('indexable')}
-                     ORDER BY {c('global_order')}
+                    SELECT path, global_order, word_count, text
+                      FROM fragment
+                     WHERE book_id = %s AND indexable
+                     ORDER BY global_order
                     """,
                     (book_id,),
                 )
@@ -126,15 +124,15 @@ class AssertionRepository:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT {c('subject')} FROM {t('assertion')}
-                     WHERE {c('book_id')} = ANY(%s) AND {c('type')}='mencao'
+                    SELECT subject FROM assertion
+                     WHERE book_id = ANY(%s) AND type='mention'
                     UNION
-                    SELECT {c('subject')} FROM {t('assertion')}
-                     WHERE {c('book_id')} = ANY(%s) AND {c('type')}='relacao'
+                    SELECT subject FROM assertion
+                     WHERE book_id = ANY(%s) AND type='relation'
                     UNION
-                    SELECT {c('object')} FROM {t('assertion')}
-                     WHERE {c('book_id')} = ANY(%s) AND {c('type')}='relacao'
-                       AND {c('object')} IS NOT NULL
+                    SELECT object FROM assertion
+                     WHERE book_id = ANY(%s) AND type='relation'
+                       AND object IS NOT NULL
                     """,
                     (book_ids, book_ids, book_ids),
                 )
@@ -145,12 +143,12 @@ class AssertionRepository:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT a.{c('confidence')}, e.{c('tier')}, e.{c('model')},
-                           a.{c('content')}, e.{c('provider')}, a.{c('source_path')},
-                           a.{c('book_id')}
-                      FROM {t('assertion')} a
-                      JOIN {t('enrichment')} e ON e.id = a.{c('enrichment_id')}
-                     WHERE a.{c('subject')} = %s AND a.{c('type')} = 'mencao'
+                    SELECT a.confidence, e.tier, e.model,
+                           a.content, e.provider, a.source_path,
+                           a.book_id
+                      FROM assertion a
+                      JOIN enrichment e ON e.id = a.enrichment_id
+                     WHERE a.subject = %s AND a.type = 'mention'
                     """,
                     (entity_key,),
                 )
@@ -166,16 +164,16 @@ class AssertionRepository:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT a.{c('subject')}, a.{c('predicate')}, a.{c('object')},
-                           a.{c('confidence')}, e.{c('tier')}, e.{c('model')},
-                           a.{c('source_path')}, e.{c('provider')}
-                      FROM {t('assertion')} a
-                      JOIN {t('enrichment')} e ON e.id = a.{c('enrichment_id')}
-                     WHERE a.{c('type')} = 'relacao'
-                       AND (a.{c('subject')}, a.{c('predicate')}, a.{c('object')}) IN (
-                           SELECT DISTINCT {c('subject')}, {c('predicate')}, {c('object')}
-                             FROM {t('assertion')}
-                            WHERE {c('book_id')} = ANY(%s) AND {c('type')} = 'relacao'
+                    SELECT a.subject, a.predicate, a.object,
+                           a.confidence, e.tier, e.model,
+                           a.source_path, e.provider
+                      FROM assertion a
+                      JOIN enrichment e ON e.id = a.enrichment_id
+                     WHERE a.type = 'relation'
+                       AND (a.subject, a.predicate, a.object) IN (
+                           SELECT DISTINCT subject, predicate, object
+                             FROM assertion
+                            WHERE book_id = ANY(%s) AND type = 'relation'
                        )
                     """,
                     (book_ids,),

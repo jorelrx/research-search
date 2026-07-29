@@ -1,7 +1,7 @@
 """Ingestion state tracking."""
 from __future__ import annotations
 
-from infrastructure.persistence.legacy_names import column as c, table as t
+from infrastructure.config.settings import settings
 from infrastructure.persistence.postgres.connection import connect
 
 
@@ -11,20 +11,25 @@ class IngestionStateRepository:
     def mark_stage(self, book_id: int, stage: str, status: str,
                    error: str | None = None) -> None:
         """Mark a stage as completed or failed."""
+        s = settings()
         with connect() as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    INSERT INTO {t('ingestion')} (
-                        {c('book_id')}, {c('stage')}, {c('status')}, {c('error')}
+                    INSERT INTO ingestion (
+                        book_id, stage, status, error, chunker_version, model_version
                     )
-                    VALUES (%s,%s,%s,%s)
-                    ON CONFLICT ({c('book_id')}, {c('stage')})
+                    VALUES (%s,%s,%s,%s,%s,%s)
+                    ON CONFLICT (book_id)
                     DO UPDATE SET
-                        {c('status')}=EXCLUDED.{c('status')},
-                        {c('error')}=EXCLUDED.{c('error')}
+                        stage=EXCLUDED.stage,
+                        status=EXCLUDED.status,
+                        error=EXCLUDED.error,
+                        chunker_version=EXCLUDED.chunker_version,
+                        model_version=EXCLUDED.model_version,
+                        updated_at=now()
                     """,
-                    (book_id, stage, status, error)
+                    (book_id, stage, status, error, s.chunker_version, s.embedding_model)
                 )
 
     def get_state(self, book_id: int) -> dict[str, tuple[str, str | None]]:
@@ -34,9 +39,9 @@ class IngestionStateRepository:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT {c('stage')}, {c('status')}, {c('error')}
-                    FROM {t('ingestion')}
-                    WHERE {c('book_id')} = %s
+                    SELECT stage, status, error
+                    FROM ingestion
+                    WHERE book_id = %s
                     """,
                     (book_id,)
                 )

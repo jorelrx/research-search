@@ -1,9 +1,9 @@
-CREATE CONSTRAINT livro_id IF NOT EXISTS FOR (n:Livro) REQUIRE n.id IS UNIQUE;
-CREATE CONSTRAINT autor_slug IF NOT EXISTS FOR (n:Autor) REQUIRE n.slug IS UNIQUE;
-CREATE CONSTRAINT assunto_nome IF NOT EXISTS FOR (n:Assunto) REQUIRE n.nome IS UNIQUE;
-CREATE CONSTRAINT divisao_chave IF NOT EXISTS FOR (n:Divisao) REQUIRE n.chave IS UNIQUE;
-CREATE CONSTRAINT fragmento_chave IF NOT EXISTS FOR (n:Fragmento) REQUIRE n.chave IS UNIQUE;
-CREATE CONSTRAINT nota_chave IF NOT EXISTS FOR (n:Nota) REQUIRE n.chave IS UNIQUE;
-CREATE CONSTRAINT entidade_chave IF NOT EXISTS FOR (n:Entidade) REQUIRE n.chave IS UNIQUE;
-CREATE INDEX entidade_nome IF NOT EXISTS FOR (n:Entidade) ON (n.nome_canonico);
-CREATE INDEX fragmento_livro IF NOT EXISTS FOR (n:Fragmento) ON (n.livro_id);
+CREATE CONSTRAINT book_id IF NOT EXISTS FOR (n:Book) REQUIRE n.id IS UNIQUE;
+CREATE CONSTRAINT author_slug IF NOT EXISTS FOR (n:Author) REQUIRE n.slug IS UNIQUE;
+CREATE CONSTRAINT subject_name IF NOT EXISTS FOR (n:Subject) REQUIRE n.name IS UNIQUE;
+CREATE CONSTRAINT division_key IF NOT EXISTS FOR (n:Division) REQUIRE n.key IS UNIQUE;
+CREATE CONSTRAINT fragment_key IF NOT EXISTS FOR (n:Fragment) REQUIRE n.key IS UNIQUE;
+CREATE CONSTRAINT note_key IF NOT EXISTS FOR (n:Note) REQUIRE n.key IS UNIQUE;
+CREATE CONSTRAINT entity_key IF NOT EXISTS FOR (n:Entity) REQUIRE n.key IS UNIQUE;
+CREATE INDEX entity_name IF NOT EXISTS FOR (n:Entity) ON (n.canonical_name);
+CREATE INDEX fragment_book IF NOT EXISTS FOR (n:Fragment) ON (n.book_id);

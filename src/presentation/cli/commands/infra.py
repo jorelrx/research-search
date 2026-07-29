@@ -5,8 +5,6 @@ import argparse
 from typing import Any
 
 from infrastructure.config.settings import settings
-from infrastructure.persistence.legacy_names import column as c
-from infrastructure.persistence.legacy_names import table as t
 from infrastructure.persistence.neo4j.driver import driver
 from infrastructure.persistence.postgres.connection import connect
 from infrastructure.persistence.qdrant.client import client
@@ -30,7 +28,7 @@ def _status() -> int:
 
     if problems == 0:
         with connect() as connection:
-            books = connection.execute(f"SELECT count(*) FROM {t('book')}").fetchone()[0]
+            books = connection.execute(f"SELECT count(*) FROM book").fetchone()[0]
             # Two totals because the destinations differ: Neo4j gets every
             # fragment, Qdrant only the indexable ones (see StoreVectors).
             # Comparing the raw total against Qdrant would flag a permanent
@@ -41,13 +39,13 @@ def _status() -> int:
             # `qd < indexable` is a real problem (points missing);
             # `qd > indexable` is the expected state.
             fragments_pg, indexable_pg = connection.execute(
-                f"SELECT count(*), count(*) FILTER (WHERE {c('indexable')}) "
-                f"FROM {t('fragment')}"
+                f"SELECT count(*), count(*) FILTER (WHERE indexable) "
+                f"FROM fragment"
             ).fetchone()
         fragments_qd = client().count(collection_name=settings().fragments_collection).count
         with driver().session() as session:
             fragments_neo = session.run(
-                "MATCH (f:Fragmento) RETURN count(f) AS n"
+                "MATCH (f:Fragment) RETURN count(f) AS n"
             ).single()["n"]
 
         print(f"\n  acervo: {books} books · {fragments_pg} fragments "

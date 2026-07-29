@@ -8,6 +8,9 @@ from infrastructure.persistence.qdrant.client import client
 from infrastructure.embeddings.bge_m3 import point_id
 
 
+_UPSERT_BATCH = 32
+
+
 class FragmentVectorRepository:
     """Fragment vector CRUD operations."""
 
@@ -60,11 +63,14 @@ class FragmentVectorRepository:
                     )
                 )
 
-        qd.upsert(
-            collection_name=settings().fragments_collection,
-            points=pontos,
-            wait=True
-        )
+        # Sent in batches: one request with every point can exceed Qdrant's
+        # request-size limit for a book with many/long windows.
+        for start in range(0, len(pontos), _UPSERT_BATCH):
+            qd.upsert(
+                collection_name=settings().fragments_collection,
+                points=pontos[start:start + _UPSERT_BATCH],
+                wait=True
+            )
 
         return len(pontos)
 

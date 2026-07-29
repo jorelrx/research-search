@@ -7,8 +7,6 @@ from typing import Any
 from qdrant_client import models
 
 from infrastructure.config.settings import settings
-from infrastructure.persistence.legacy_names import column as c
-from infrastructure.persistence.legacy_names import table as t
 from infrastructure.persistence.neo4j.driver import driver
 from infrastructure.persistence.postgres.connection import connect
 from infrastructure.persistence.qdrant.client import client
@@ -23,14 +21,14 @@ def run(args: argparse.Namespace) -> int:
     with connect() as connection:
         rows = connection.execute(
             f"""
-            SELECT l.id, l.{c('title')}, l.{c('coverage')},
-                   count(f.{c('path')}) AS fragments,
-                   count(f.{c('path')}) FILTER (WHERE f.{c('indexable')}) AS indexable_fragments,
-                   coalesce(i.{c('stage')}, 'no ingestion') AS stage
-              FROM {t('book')} l
-              LEFT JOIN {t('fragment')} f ON f.{c('book_id')} = l.id
-              LEFT JOIN {t('ingestion')} i ON i.{c('book_id')} = l.id
-             GROUP BY l.id, l.{c('title')}, l.{c('coverage')}, i.{c('stage')}
+            SELECT l.id, l.title, l.coverage,
+                   count(f.path) AS fragments,
+                   count(f.path) FILTER (WHERE f.indexable) AS indexable_fragments,
+                   coalesce(i.stage, 'no ingestion') AS stage
+              FROM book l
+              LEFT JOIN fragment f ON f.book_id = l.id
+              LEFT JOIN ingestion i ON i.book_id = l.id
+             GROUP BY l.id, l.title, l.coverage, i.stage
              ORDER BY l.id
             """
         ).fetchall()
@@ -56,11 +54,11 @@ def run(args: argparse.Namespace) -> int:
         ).count
         with driver().session() as session:
             fragments_neo = session.run(
-                "MATCH (f:Fragmento {livro_id: $id}) RETURN count(f) AS n", id=book_id
+                "MATCH (f:Fragment {book_id: $id}) RETURN count(f) AS n", id=book_id
             ).single()["n"]
 
         displayed_stage = stage
-        if stage == "concluido" and (fragments_qd < indexable_pg
+        if stage == "completed" and (fragments_qd < indexable_pg
                                       or fragments_pg != fragments_neo):
             displayed_stage = "partial"
         print(f" {book_id:>7}  {title[:40]:40s} {coverage or 0:>6.1%} "

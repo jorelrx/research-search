@@ -4,280 +4,216 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-A Python package, `gutendex_pro/`, that fetches public-domain books from the
-[Gutendex API](https://gutendex.com/books) + Project Gutenberg (HTML `-h.zip` /
-`-h.htm`) and parses them into a **standardized, JSON-serializable hierarchy that is
-the same no matter how the source book was authored**. It is "version 4" of an
-evolving tool (the docstring calls it *Versão 4*); earlier generations are not present
-in this repo. It was originally a single `gutendex_pro.py` script and was split into
-this package (see `docs/superpowers/`); behavior is byte-for-byte identical.
+**Acervo semântico** (semantic library): fetches public-domain books from the
+[Gutendex API](https://gutendex.com/books) + Project Gutenberg, parses them into a
+standardized structure, fragments them, and stores them across three databases
+(Postgres for text, Qdrant for dense+sparse vectors, Neo4j for structural and
+knowledge graphs) behind a single CLI, `acervo`. No LLM is required for ingestion or
+search — an entity/relation graph is extracted for free with spaCy+GLiNER+GLiREL; an
+LLM-based enrichment pass is available as an explicit opt-in on top of that.
 
-Code, comments, docstrings, identifiers, and CLI help are all in **Portuguese** —
-match that when editing. The package is dependency-light (only `requests` +
-`beautifulsoup4` + `lxml`); do not add dependencies without confirming.
+The project went through a **Clean Architecture refactor** (branch
+`refactor/clean-architecture`, see `docs/superpowers/plans/2026-07-29-clean-architecture.md`
+and `docs/superpowers/specs/2026-07-29-clean-architecture-design.md`). Everything now
+lives under `src/`, layered `domain` → `application` → `infrastructure` →
+`presentation`, plus a cross-cutting `shared/`. The old flat packages
+(`gutendex_pro/`, `research/`, `infra/`, `comum/`, most of `search/`) are gone —
+`research`'s ideas live in `application/{parsing,chunking,documents,vector_store,
+graph,knowledge,retrieval,ingestion}` + `infrastructure/*`, `infra`'s in
+`infrastructure/provisioning`, `comum`'s in `shared/` + `infrastructure/config`.
+`search/cli.py` survives only as a thin Portuguese-flag wrapper over
+`presentation.cli.commands.search`, for backward compatibility.
 
-### Package layout (`gutendex_pro/`)
+**Identifiers, comments, docstrings, and CLI help are now in English** (this is the
+opposite of the pre-refactor convention — do not revert). Prose documentation
+(`README.md`, `docs/COMO_USAR.md`, `docs/COMANDOS.md`, this file's prose) stays in
+**Portuguese**; only identifiers and commands cited inside it are English.
 
-Modules by responsibility, built bottom-up by dependency (each imports only from those
-above it):
+## Layers and the dependency rule
 
-- `modelos.py` — all dataclasses (the JSON contract) + `_No` + `NOMES_NIVEL`. Includes
-  `Marca` (in-text event) and the rich `Paragrafo` payload (`linhas`/`itens`/`celulas`/
-  `marcas`).
-- `texto.py` — label/text parsing (`romano_para_int`, `sem_acento`, `analisar_titulo`,
-  `classificar_papel`, the `RE_*`/`ORDINAIS` families). Leaf: stdlib only.
-- `html_util.py` — HTML utilities: `extrair_html_do_zip`, tag-text helpers
-  (`_texto`/`_texto_com_marcas`/`_classes`/`_epub_type`/`_tipo_paragrafo`/`_ancora_de`/
-  `_paragrafo_de`), verse/pre/list/table extraction (`_eh_container_verso`/`_linhas_de`/
-  `_itens_de`/`_celulas_de`), `_headings_reais`, boilerplate removal, and the shared
-  tag-set constants `HEADINGS`/`BLOCOS_CONTEUDO`/`TAGS_INLINE`/`SELETORES_BOILERPLATE`.
-- `metadados.py` — `extrair_metadados_header`.
-- `indice.py` — `extrair_indice` + `_indice_inverte_headings` and TOC-row helpers.
-- `estrategias.py` — the segmentation cascade (`_estrategia_indice`,
-  `_construir_por_headings`, `_reconciliar_com_indice`, `_estrategia_containers`,
-  `_estrategia_pseudo`, `_estrategia_separadores`, …).
-- `normalizar.py` — `normalizar` (V4) + the `_para_*`/`_preencher`/`_no_sintetico` builders.
-- `modelos_v5.py` — V5 contract: `Divisao` (recursive) + `LivroV5`.
-- `normalizar_v5.py` — `normalizar_v5`: collapses the `_No` tree into the single
-  recursive `Divisao` list, with `papel`/`origem`/`confianca` **per node**.
-- `parser.py` — `_parsear_estrutura` (shared pipeline → `_No` tree) feeding **two
-  separately-callable entrypoints**: `parsear_html` (V4) and `parsear_html_v5` (V5);
-  plus `coletar_notas`(`_v5`), `calcular_estatisticas`(`_v5`), `calcular_confianca`.
-- `cliente.py` — `GutendexClient` (API paging + `.cache_gutendex/` cache + ZIP→HTM
-  fallback); `obter`/`montar_livro` (V4) and `obter_v5`/`montar_livro_v5` (V5).
-- `cli.py` / `__main__.py` — `main` + `python -m gutendex_pro` entrypoint (`--v5` flag).
-- `__init__.py` — public API: `GutendexClient`, `Livro`, `LivroV5`, `Divisao`,
-  `parsear_html`, `parsear_html_v5`.
+Source under `src/`, one top-level package per layer:
 
-**Cross-module helpers are imported explicitly by name** (no `import *`), even the
-`_privados` (the `_` prefix marks "internal to the package"). `_headings_reais` and the
-shared tag-set constants live in `html_util.py` so `indice` and `estrategias` share them
-without a circular import.
+```
+domain/          — dataclasses (contracts), pure functions, Protocol ports. stdlib only.
+application/     — use cases: orchestrate domain + ports. No bs4/psycopg/qdrant_client/
+                   neo4j/torch/requests/openai imports — those are infrastructure's job.
+infrastructure/  — concrete adapters: HTTP clients, HTML parsing, Postgres/Qdrant/Neo4j
+                   repositories, the embedding model, the LLM client, config, logging.
+presentation/    — the `acervo` CLI: argument parsing, formatters, and
+                   `presentation/cli/container.py`, the **composition root** — the only
+                   place that instantiates concrete adapters and wires use cases together.
+shared/          — exceptions, type aliases, text utilities. Importable by every layer,
+                   imports nothing from any of them.
+```
+
+**Dependency rule, enforced by `tests/test_dependency_rule.py`:** `domain` imports only
+stdlib; `application` imports `domain` + `shared` only (never `infrastructure` or
+`presentation`); `shared` imports nothing from the other four. `infrastructure`
+implements the `Protocol`s declared in each domain module's `ports.py`.
+`presentation` is unrestricted — it's where concrete adapters get instantiated (in
+`container.py`, and inline in `presentation/cli/commands/parse.py` for the one command
+that predates the container).
+
+Each domain sub-package (`domain/parsing`, `domain/chunking`, `domain/documents`,
+`domain/embeddings`, `domain/vector_store`, `domain/graph`, `domain/knowledge`,
+`domain/llm`, `domain/retrieval`, `domain/ingestion`) owns its own `ports.py` — read
+that file first when wiring a new adapter or use case for that concept.
 
 ## Commands
 
-No build, test, or lint config exists. Run the package as a module:
-
 ```bash
-pip install requests beautifulsoup4 lxml
+pip install -r requirements.txt
+pip install -e .                                    # console script `acervo`
+python -m spacy download pt_core_news_sm en_core_web_sm   # required, see below
 
-python -m gutendex_pro --id 1497 --arvore            # print the tree
-python -m gutendex_pro 1497 --arvore                 # positional id also works
-python -m gutendex_pro "dom casmurro" --idioma pt --json saida.json
-python -m gutendex_pro --id 11 --trechos 2           # 2 sample paragraphs per node in the tree
-python -m gutendex_pro "alice" --sem-cache           # bypass disk cache
-python -m gutendex_pro --id 55201 --v5 --arvore      # V5 recursive `divisoes[]` contract
+acervo infra {start|stop|status|reset}               # the three databases' lifecycle
+acervo discover "<term>"                              # search Gutendex
+acervo ingest <id> [<id> ...] [--force]               # parse -> fragment -> write everywhere
+acervo list                                           # per-book status across the 3 stores
+acervo enrich <id> [<id> ...]                         # optional LLM pass (costs tokens)
+acervo consolidate <id> [<id> ...]                    # recompute the knowledge graph, free
+acervo remove <id> [<id> ...]                         # delete a book everywhere
+acervo search "<question>" [--json] [--explain]       # read-only; the one thing users want
+acervo parse <id> --tree                              # parse only, print/save the structure
 ```
 
-- The positional `referencia` is treated as a Gutenberg **id** if it is all digits,
-  otherwise as a **search term**. `--id` forces id mode.
-- Downloads are cached in `.cache_gutendex/` (`{id}-h.html`); `--sem-cache` bypasses it.
-- Importable too: `from gutendex_pro import GutendexClient; livro = GutendexClient().obter("dom casmurro")`.
+Full flag reference: `docs/COMANDOS.md`. Walkthrough with example output:
+`docs/COMO_USAR.md`.
 
-**Snapshot regression harness** (offline; no API/network — parses the cached HTMLs):
+**Snapshot regression harness** (offline; no API/network — parses cached HTMLs):
 
 ```bash
-python tools/snapshot.py            # compare against tests/snapshots/{v4,v5}/ (exit !=0 on diff)
+python tools/snapshot.py            # compare against tests/snapshots/v5/ (exit !=0 on diff)
 python tools/snapshot.py --update   # (re)write baselines after an intended change
 ```
 
-The 8 cached books cover the 5 observed HTML families (see `docs/modelo_estruturado_v5.md`).
-It freezes **both** contracts (`tests/snapshots/v4/` and `.../v5/`), so a V4 diff is an
-unintended regression while a V5 diff is expected when V5 heuristics change. Run it
-before/after any heuristic change; only `--update` when the diff is expected.
+The 8 cached books cover the 5 observed HTML families (see
+`docs/modelo_estruturado_v5.md`). Only the V5 contract exists now (V4 was
+discontinued during the refactor — see Task 2 of the clean-architecture plan). Run it
+before/after any parsing heuristic change; only `--update` when the diff is expected.
 
-## Two output contracts (V4 and V5), called separately
+## Parsing (`domain/parsing` + `infrastructure/parsing`)
 
-The pipeline runs once (`_parsear_estrutura` → recursive `_No` tree); **two builders
-consume it, invoked independently**:
+`GutenbergParser` (`infrastructure/parsing/gutenberg_parser.py`) implements
+`domain.parsing.ports.DocumentParser` and is the sole HTML→`BookStructure` pipeline
+(ported from the pre-refactor `gutendex_pro/`, behavior preserved). It always returns
+a `BookStructure`: a single recursive `Division` tree (free depth), never fails.
 
-- **V4** (`parsear_html` / `obter` / no flag) — the fixed 4-level tree below. Unchanged;
-  byte-for-byte stable (guarded by `tests/snapshots/v4/`).
-- **V5** (`parsear_html_v5` / `obter_v5` / `--v5`) — a single recursive `divisoes[]`
-  list (`Divisao`, free depth). pre/corpo/pós are **derived from each node's `papel`**,
-  not separate lists. Each node adds `tipo` (capitulo|parte|livro|poema|carta… inferred
-  from the label via `tipo_de_divisao`), `origem` (provenance), and a **per-node
-  `confianca`**. `_validar_sequencia` drops confidence + warns on gaps in sibling
-  `numero_detectado` (a missing division). Both contracts share the same rich
-  `Paragrafo`/`Marca`/`NotaRodape` payloads described below.
+1. `extract_header_metadata` — bibliographic fields from `#pg-machine-header` (new
+   HTML) or a `<pre>` header (legacy).
+2. Strip boilerplate: CSS selectors, then the `*** START/END OF … PROJECT GUTENBERG
+   ***` markers.
+3. `extract_toc` — capture the book's own published table of contents, then remove
+   it from the tree.
+4. **Strategy cascade — first that works wins, always returns something:** `toc` →
+   `headings` → `containers` (`div.chapter` etc., synthesizes headings) → `pseudo`
+   (bold/centered paragraphs promoted) → `separators` (`<hr>`) → `document` (whole
+   book = one division, never fails). The TOC guides segmentation only when raw
+   headings are untrustworthy (sparse or inverted); when headings are coherent, they
+   win and the TOC only confirms/corrects titles via anchor matching. Every
+   inference is appended to `diagnostics.warnings`.
+5. `normalise` — collapse the internal node tree into `Division`s with
+   `role`/`type`/`origin`/**per-node `confidence`**.
+6. `collect_footnotes`, `compute_statistics`, `compute_confidence`.
 
-### V4 output contract
+### Key semantic distinctions (unchanged from the pre-refactor design)
 
-Every book — regardless of how its HTML was structured — normalizes to the **same**
-shape (`Livro` dataclass, serialized via `asdict`):
+- **Depth is positional, never keyword-driven.** A node's nesting comes only from its
+  rank in the tag/index tree. Detected `label`/`detected_number` are informational
+  only and never move a node.
+- **`role`** (`content`, `preface`, `introduction`, `appendix`, `notes`, `glossary`,
+  `title_page`, …) is the semantic role, decided by heading text + position.
+- **`synthetic`** marks headings the parser invented (no real title in the source).
+- **`confirmed_by_toc`** marks nodes whose title was verified against the book's own
+  table of contents by matching anchors.
+- **`Fragment.marks[]`** (`type` = `note`|`page`|`sidenote`) — events that plain text
+  would silently drop: footnote calls, printed page numbers (Stephanus/folio →
+  canonical citation), sidenotes.
+- **`diagnostics.text_coverage`** = captured words / body words, after boilerplate +
+  TOC removal. Below ~0.9 the parser warns; below `MIN_COVERAGE` (default 0.90)
+  `acervo ingest` refuses the book unless `--force` is passed.
 
-- `indice_original[]` — the book's own table of contents (title + anchor + level).
-- `pre_textual[Capitulo]` — preface, dedication, introduction, epigraph… (before the body).
-- `capitulos[Capitulo]` — the body/miolo.
-- `pos_textual[Capitulo]` — appendix, notes, glossary, index… (after the body).
-- `notas_rodape[]`, `diagnostico`, `estatisticas`.
+## The pipeline behind `acervo ingest` (six stages)
 
-Nesting is fixed and named: **Capítulo → Subcapítulo → Seção (→ recursive Subseção) →
-Parágrafo** (`NOMES_NIVEL`). Every node carries a dotted `caminho` (`2.1`, paragraph
-`2.1.p3`; pre/pos get `pre.`/`pos.` prefixes). Pre/pos-textual nodes are `Capitulo`
-objects too — the split is by semantic `papel`, not by type.
+`IngestBook` (`application/ingestion/ingest_book.py`), assembled by
+`presentation/cli/container.py`:
 
-**Rich `Paragrafo` payload (zero-loss).** Beyond `texto` (plain, always present,
-search-ready), a paragraph carries structure by `tipo`:
-- `verso`/`pre` → `linhas[]` (poetry lines preserved; span-based poems in
-  `div.poem>div.stanza>span` and `<br>`-separated `p.poem` no longer flatten; `<pre>`
-  keeps indentation — see `_eh_container_verso`/`_linhas_de` in `html_util.py`).
-- `lista` → `itens[]`; `tabela` → `celulas[][]`.
-- `marcas[]` (`Marca`: `offset_palavra`, `tipo` = `nota|pagina|sidenote`, `valor`) —
-  events that used to be silently dropped from `_texto`: footnote calls, printed page
-  numbers (Stephanus/folio → canonical citation), and sidenotes/margin notes (their
-  text is preserved). Emitted by `_texto_com_marcas`.
+1. **fetch + parse** — `FetchBook` (`application/documents`) calls the parser above;
+   gate on `text_coverage`.
+2. **fragment** — `ChunkBook` (`application/chunking`) groups paragraphs into
+   `Fragment`s (250–450 words, hard ceiling 700, never crosses a division, verse
+   blocks never split, short groups merge forward).
+3. **write text** — `BookRepository`/`FragmentRepository`/`NoteRepository`
+   (`infrastructure/persistence/postgres/repositories`) — text is the source of truth.
+4. **vectorise + write** — `StoreVectors` (`application/vector_store`) slices each
+   indexable fragment into overlapping retrieval windows
+   (`application/chunking/slice_windows.py`), encodes dense+sparse with BGE-M3
+   (`infrastructure/embeddings/bge_m3.py`), writes to Qdrant
+   (`FragmentVectorRepository`, batched — a single unbatched upsert can exceed
+   Qdrant's request-size limit on a long book).
+5. **write structural graph** — `StoreGraph` (`application/graph`) writes Layer 1 to
+   Neo4j: `Book`/`Division`/`Fragment` nodes and their edges, deterministic, no LLM.
+6. **extract knowledge** — `ExtractEntities` (`application/knowledge`) writes Layer 2:
+   spaCy segments sentences, GLiNER finds entities, GLiREL finds relations between
+   them, each vote becomes an `Assertion` row; `Consolidate` folds assertions into
+   `Entity`/`MENTIONS`/`RELATES` via noisy-OR aggregated first within each
+   `(provider, model)` then across distinct models. Mandatory — no LLM, no cost, and
+   `acervo ingest` fails the whole book if every fragment fails this stage (a spaCy
+   model that didn't load must not silently look like "ingested with 0 entities").
 
-**`NotaRodape`** now carries `id`, `rotulo`, `texto`, and `referencias[]` — the
-`caminho`s of the paragraphs whose `marcas` (`tipo=nota`) point at this note id, so a
-note is **reinsertable** at its call sites (`coletar_notas` links call↔body via the
-`FNanchor_X`↔`Footnote_X` pair).
+`acervo enrich` (`application/knowledge/enrich.py`) is the same `Assertion` shape,
+same `Consolidate`, but an LLM votes instead of GLiNER/GLiREL — an optional pass on
+top of an already-ingested book. Not resumable: reprocesses the whole book every call.
 
-**`diagnostico.cobertura_texto`** = `palavras_capturadas / palavras_miolo` (visible
-words of the body after boilerplate + TOC removal). Below ~0.9 the parser appends a
-warning — it is the guard that catches whole-block content loss (it flagged Voltairine
-dropping every span-based poem: 88% → 99% after the fix).
+**Entity type labels and relation verbs stay in Portuguese as DATA**
+(`domain/knowledge/entity.ENTITY_TYPES`, `domain/knowledge/assertion.RELATION_VERBS`)
+— they're prompted to GLiNER/GLiREL as zero-shot labels, and translating them could
+change what gets extracted (the multilingual model matches by label semantics). This
+is a deliberate, documented exception to the "identifiers in English" rule; revisit
+only with a measured before/after extraction comparison.
 
-**The dataclass field names ARE the JSON schema** consumers depend on. Preserve them
-when editing (`_Base` fields: `numero`, `caminho`, `titulo`, `rotulo`,
-`numero_detectado`, `papel`, `ancora`, `sintetico`, `confirmado_pelo_indice`, …).
+## `acervo search` (read-only)
 
-### Key semantic distinctions
+`SearchAcervo` (`application/retrieval/search_acervo.py`) fans out three strategies
+in parallel — `DenseStrategy`, `SparseStrategy` (Qdrant), `GraphStrategy` (Neo4j
+entity match, deterministic n-gram matching first, dense-vector fallback) — with
+graceful degradation (a strategy that times out or errors returns empty, not a
+crash), fuses with RRF (`domain/retrieval/rrf.py`, pure function, weights/k passed
+in, no config coupling), hydrates from Postgres
+(`PassageHydrationRepository`), and expands the top-3 with neighbours + cited notes
+(`Neighborhood`). The only write permission anywhere in `search` is logging an
+unanswered question to `dados/unanswered_questions.txt`
+(`infrastructure/logging/unanswered_log.py`) — never to the acervo itself.
 
-- **Level is positional, never keyword-driven.** A node's depth (Capítulo vs
-  Subcapítulo vs Seção) comes only from its rank in the tag/index tree. Detected
-  `rotulo` / `numero_detectado` (parsed by `analisar_titulo`) are **informational
-  only** and never move a node.
-- **`papel`** (`classificar_papel`) is the semantic role — `conteudo`, `prefacio`,
-  `introducao`, `apendice`, `notas`, `glossario`, `indice_remissivo`, etc. It, plus
-  position relative to the body, decides pre/corpo/pos placement in `normalizar`.
-- **`sintetico`** marks headings the parser invented (a node with no real title).
-- **`confirmado_pelo_indice`** marks nodes whose title was verified against the book's
-  own index by matching anchors.
+## Persisted data: still partly Portuguese
 
-## Parsing pipeline (`parsear_html`, in `parser.py`)
-
-Each step names the module that owns it.
-
-1. `extrair_metadados_header` (`metadados.py`) — bibliographic fields from
-   `#pg-machine-header` (new HTML) or a `<pre>` header (legacy).
-2. Strip boilerplate (`html_util.py`): `SELETORES_BOILERPLATE` CSS selectors, then
-   `_remover_boilerplate_legado` (the `*** START/END OF … PROJECT GUTENBERG ***` markers).
-3. `extrair_indice` (`indice.py`) — capture the published table of contents, then remove it from the
-   tree. Handles three shapes: explicit TOC containers (`.toc`/`nav`/…), a **`<table>` or
-   list that is a *sibling* of a TOC heading** (`<h4>INDICE</h4>` + following `<table>` —
-   common in Gutenberg, often at the *end* of the book), and a "naked" link-heavy
-   list/table. Per row (`<tr>`/`<li>`) it takes the first internal `href="#…"` as the
-   anchor and the row text **minus page-number cells** as the title (so `I Do titulo` →
-   title `Do titulo`, and `Analysis… Book I xvi` → drops `xvi`). Hierarchy from
-   `<ul>/<ol>` nesting or `toc-level-N`; tables default flat.
-4. **Strategy cascade (`estrategias.py`) — first that works wins, and it always returns
-   something.** The
-   index is consulted **first**, but only *guides* segmentation (`_estrategia_indice`)
-   when the raw headings are untrustworthy: either **sparse** (`n_headings < 2`) or
-   **inverted** (`_indice_inverte_headings` — all index anchors land on one heading level
-   that sits *below* the shallowest level, e.g. chapter in `<h5>` with its title in an
-   `<h4>` above it, as in Dom Casmurro). When headings are coherent (República: 44 real
-   headings), they win and the index only confirms/corrects titles via anchor matching.
-   `indice` → `headings` → `containers` (`div.chapter` etc., synthesizes headings) →
-   `pseudo` (bold/centered paragraphs promoted) → `separadores` (`<hr>`) → `documento`
-   (whole book = one chapter, never fails). Every inference is appended to
-   `diagnostico.avisos`.
-5. `normalizar` (`normalizar.py`) — collapse to the fixed 4-level contract: unwrap a single wrapper root,
-   promote stray preamble paragraphs that precede real chapters to a front-matter
-   division with forced `papel="rosto"` (title page → routed to `pre_textual`; see
-   `_No.papel_forcado`), split into pre/corpo/pos by `papel`, and renumber `caminho`s
-   (`_repropagar` fixes child paths). In index-guided mode `_estrategia_indice` also
-   folds the leading title-page **headings** (book title, author, publisher) into that
-   preamble so they land in `pre_textual` instead of vanishing.
-6. `coletar_notas`, `calcular_estatisticas`, `calcular_confianca` (`parser.py`) — the
-   confidence (0–1) is a function of which strategy won plus index-match rate minus a
-   synthetic-node penalty.
-
-Synthetic headings are tagged `data-sintetico="1"` so `_headings_reais` (`html_util.py`)
-ignores them.
-
-## Diagnostics
-
-`livro.diagnostico` carries `estrategia`, `confianca`, `niveis_html`, index-match
-counts, `nos_sinteticos`, and a human-readable `avisos[]` trail explaining every
-inference the parser made. The CLI prints stats + all `avisos` after every run — read
-them to understand why a given book parsed the way it did.
-
-## Acervo semântico (research / search)
-
-On top of `gutendex_pro/` the repository also has an **acervo semântico** (semantic
-library) layer, built at the repo root as three independently-executable packages:
-`infra`, `research`, `search`, plus a shared `comum/` module. This layer is **not**
-Portuguese-package-name-exempt in its internals — only the package names themselves
-(`research`, `search`, `infra`) are English (the commands the user asked for);
-everything inside them is Portuguese, same as the rest of the repo.
-
-**End of dependency-light.** `gutendex_pro/` itself stays dependency-light (only
-`requests` + `beautifulsoup4` + `lxml` — see above), but `requirements.txt` at the repo
-root now also pulls in, for the acervo layer:
-
-- `psycopg[binary]` — Postgres driver (`comum/postgres.py`): the relational store of
-  record for books/divisions/fragments/notes.
-- `qdrant-client` — Qdrant driver (`comum/qdrant.py`): vector store for dense+sparse
-  embeddings, one point per fragment.
-- `neo4j` — Neo4j driver (`comum/neo4j.py`): graph store for structural/entity
-  relationships (constraints are created by `infra`; the graph itself stays empty in
-  this plan — populated starting Plano 2).
-- `FlagEmbedding` + `torch` — the `BAAI/bge-m3` embedding model (`comum/bge.py`):
-  encodes dense (1024-dim, cosine) + sparse vectors in the same forward pass, for both
-  documents (`research`) and queries (`search`).
-- `openai` — generic LLM client, reserved for `comum/llm.py` (enrichment, Plano 3);
-  unused by the fundação plan.
-- `python-dotenv` — reads `.env` into `comum/config.py`, the single module authorized
-  to read environment variables.
-
-Fixed versions: `postgres:16`, `qdrant/qdrant:v1.12.4`, `neo4j:5.26` (see
-`docker-compose.yml`).
-
-**Three executable packages, one hard rule: `research` writes, `search` reads.**
-
-- `python -m infra {start|stop|status|reset}` — brings the three databases up/down,
-  applies the Postgres schema and Neo4j constraints, creates the Qdrant collections
-  (`fragmentos`, `divisoes`, `entidades`). `reset` is destructive and requires typing
-  `APAGAR` to confirm.
-- `python -m research {descobrir|ingerir|listar|remover}` — the **only** layer that
-  writes to the acervo. `descobrir` searches Gutendex (title/author **and**
-  topic/shelf); `ingerir` parses via `gutendex_pro` (V5 contract), fragments,
-  writes text to Postgres, then embeds+writes vectors to Qdrant, gated by a minimum
-  text-coverage threshold (`COBERTURA_MINIMA`, default 90%, `--forcar` to bypass).
-- `python -m search "<pergunta>"` — the **only** layer that reads to answer a
-  question. No LLM involved: it fans out across retrieval strategies (dense + sparse
-  in this plan; lexical/graph/structural in Plano 2), fuses with RRF, hydrates from
-  Postgres, and prints/serializes passages. Its **only** write permission is appending
-  unanswered questions to `dados/perguntas_sem_resposta.txt`
-  (`search/lacuna.py`) — never to the acervo itself.
-
-`research` and `search` never import from each other (acyclic dependency rule); both
-import from `comum`, never the reverse.
-
-**`gutendex_pro/` is unchanged and remains the sole source of book structure.** The
-acervo layer never re-implements HTML parsing or segmentation — `research/fonte.py` is
-the only bridge, calling `GutendexClient.obter_v5` and consuming the V5 `LivroV5`/
-`Divisao` contract described above (recursive `divisoes[]`, `papel`/`tipo`/`origem`/
-`confianca` per node, rich `Paragrafo`/`Marca`/`NotaRodape` payloads). Fragmentation,
-storage, and search are all built downstream of that contract, not a replacement for
-it.
-
-Full design spec: `docs/superpowers/specs/2026-07-25-acervo-semantico-design.md`.
-Implementation plan (task briefs + reports for this "acervo semântico — fundação"
-milestone): `.superpowers/sdd/2026-07-25-acervo-fundacao/`. User-facing docs:
-`README.md` (quickstart), `docs/COMO_USAR.md` (walkthrough), `docs/COMANDOS.md`
-(command/flag reference).
+Postgres/Neo4j/Qdrant schema and column/label names are now **English**
+(`schema_version = '2.0'`; see `infrastructure/persistence/postgres/schema.sql` and
+`infrastructure/persistence/neo4j/constraints.cypher`). A few **data values** —
+not identifiers — remain Portuguese by design, matching the ENTITY_TYPES/
+RELATION_VERBS exception above: `book_author.contribution` isn't (`author`/
+`translator` are English), but GLiNER/GLiREL-facing labels and the raw `content`
+JSONB blobs on `assertion` rows (built directly from model output, keyed `nome`/
+`tipo`/`origem_caminho`/`confianca`) are Portuguese. Don't "fix" these without
+checking `domain/knowledge/entity.py` and `assertion.py` first.
 
 ## Conventions
 
-- Portuguese identifiers, docstrings, and CLI help throughout — **do not translate to English**.
-- Respect the package layout: put new code in the module that owns that responsibility,
-  and import cross-module helpers explicitly by name (no `import *`). New dependencies
-  break the dependency-light intent — confirm first.
-- Keep the module dependency order acyclic (see Package layout). Shared HTML helpers and
-  tag-set constants belong in `html_util.py` so lower modules don't import upward.
-- Helper families to know: `romano_para_int`, `sem_acento`, the `RE_ORD`/`RE_NUM`/
-  `ORDINAIS`/`RE_DIVISAO` label parsing (`texto.py`), and `GutendexClient` (`cliente.py`;
-  API paging + `.cache_gutendex/` disk cache, with ZIP→HTM URL fallback in `obter_html`).
+- English identifiers, docstrings, comments, and CLI help throughout the codebase.
+  Portuguese prose in docs, with English identifiers/commands cited inside it.
+- Respect the layer a module lives in — check that sub-package's `ports.py` before
+  writing infrastructure code, and never import outward (`domain`/`application` never
+  import `infrastructure`/`presentation`; `application` never imports
+  `infrastructure`/`presentation` either). `tests/test_dependency_rule.py` enforces
+  this and also bans third-party imports (`bs4`, `psycopg`, `qdrant_client`, `neo4j`,
+  `FlagEmbedding`, `torch`, `requests`, `openai`, `dotenv`, `spacy`, `gliner`,
+  `glirel`) inside `domain/`.
+- `presentation/cli/container.py` is the single composition root — new use cases get
+  wired there, not scattered `if __name__ == "__main__"` instantiation.
+- New dependencies go in `requirements.txt`; `domain/` itself stays stdlib-only even
+  as the rest of the tree isn't dependency-light anymore.
+- Fixed service versions: `postgres:16`, `qdrant/qdrant:v1.12.4`, `neo4j:5.26` (see
+  `docker-compose.yml`). Note: those three services are bind-mounted to
+  `dados/{postgres,qdrant,neo4j}/`, not named Docker volumes — `docker compose down
+  -v` does **not** clear that data; `infrastructure/provisioning/lifecycle.wipe()`
+  removes the directories explicitly for this reason.

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 
-from infrastructure.persistence.legacy_names import column as c, table as t
 from infrastructure.persistence.postgres.connection import connect
 
 from domain.chunking.fragment import Fragment
@@ -21,7 +20,7 @@ class FragmentRepository:
             with connection.cursor() as cursor:
                 # Delete existing fragments for this book
                 cursor.execute(
-                    f"DELETE FROM {t('fragment')} WHERE {c('book_id')} = %s",
+                    f"DELETE FROM fragment WHERE book_id = %s",
                     (fragments[0].book_id,)
                 )
                 
@@ -29,16 +28,16 @@ class FragmentRepository:
                 for fragment in fragments:
                     cursor.execute(
                         f"""
-                        INSERT INTO {t('fragment')} (
-                            {c('book_id')}, {c('path')}, {c('division_path')}, {c('work_key')},
-                            {c('global_order')}, {c('breadcrumb')}, {c('division_title')},
-                            {c('text')}, {c('indexed_text')}, {c('type')}, {c('role')},
-                            {c('voice')}, {c('language')}, {c('fts_config')}, {c('authors')},
-                            {c('year')}, {c('word_count')}, {c('page')}, {c('anchor')},
-                            {c('confidence')}, {c('synthetic_division')}, {c('indexable')},
-                            {c('structure')}, {c('marks')}, tsv
+                        INSERT INTO fragment (
+                            book_id, path, division_path, work_key,
+                            global_order, breadcrumb, division_title,
+                            text, indexed_text, type, role,
+                            voice, language, fts_config, authors,
+                            year, word_count, page, anchor,
+                            confidence, synthetic_division, indexable,
+                            structure, marks, tsv
                         )
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, to_tsvector(%s::regconfig, unaccent(%s)))
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, to_tsvector(%s::regconfig, unaccent(%s)))
                         """,
                         (
                             fragment.book_id, fragment.path, fragment.division_path, fragment.work_key,
@@ -60,7 +59,7 @@ class FragmentRepository:
         with connect() as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    f"DELETE FROM {t('fragment')} WHERE {c('book_id')} = %s",
+                    f"DELETE FROM fragment WHERE book_id = %s",
                     (book_id,)
                 )
 
@@ -88,15 +87,15 @@ class FragmentRepository:
                 for book_id, path in parsed_keys:
                     cursor.execute(
                         f"""
-                        SELECT {c('book_id')}, {c('path')}, {c('division_path')}, {c('work_key')},
-                               {c('global_order')}, {c('breadcrumb')}, {c('division_title')},
-                               {c('text')}, {c('indexed_text')}, {c('type')}, {c('role')},
-                               {c('voice')}, {c('language')}, {c('fts_config')}, {c('authors')},
-                               {c('year')}, {c('word_count')}, {c('page')}, {c('anchor')},
-                               {c('confidence')}, {c('synthetic_division')}, {c('indexable')},
-                               {c('structure')}, {c('marks')}
-                        FROM {t('fragment')}
-                        WHERE {c('book_id')} = %s AND {c('path')} = %s
+                        SELECT book_id, path, division_path, work_key,
+                               global_order, breadcrumb, division_title,
+                               text, indexed_text, type, role,
+                               voice, language, fts_config, authors,
+                               year, word_count, page, anchor,
+                               confidence, synthetic_division, indexable,
+                               structure, marks
+                        FROM fragment
+                        WHERE book_id = %s AND path = %s
                         """,
                         (book_id, path)
                     )
@@ -122,17 +121,17 @@ class FragmentRepository:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT {c('book_id')}, {c('path')}, {c('division_path')}, {c('work_key')},
-                           {c('global_order')}, {c('breadcrumb')}, {c('division_title')},
-                           {c('text')}, {c('indexed_text')}, {c('type')}, {c('role')},
-                           {c('voice')}, {c('language')}, {c('fts_config')}, {c('authors')},
-                           {c('year')}, {c('word_count')}, {c('page')}, {c('anchor')},
-                           {c('confidence')}, {c('synthetic_division')}, {c('indexable')},
-                           {c('structure')}, {c('marks')}
-                    FROM {t('fragment')}
-                    WHERE {c('book_id')} = %s
-                      AND {c('global_order')} BETWEEN %s AND %s
-                    ORDER BY {c('global_order')}
+                    SELECT book_id, path, division_path, work_key,
+                           global_order, breadcrumb, division_title,
+                           text, indexed_text, type, role,
+                           voice, language, fts_config, authors,
+                           year, word_count, page, anchor,
+                           confidence, synthetic_division, indexable,
+                           structure, marks
+                    FROM fragment
+                    WHERE book_id = %s
+                      AND global_order BETWEEN %s AND %s
+                    ORDER BY global_order
                     """,
                     (book_id, global_order - radius, global_order + radius)
                 )

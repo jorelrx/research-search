@@ -154,7 +154,7 @@ class Enrich:
                 self.assertions.mark_batch(enrichment_id, number, "ok")
                 ok += 1
             except Exception as error:                                 # noqa: BLE001
-                self.assertions.mark_batch(enrichment_id, number, "erro", str(error))
+                self.assertions.mark_batch(enrichment_id, number, "error", str(error))
                 failed += 1
 
         self.assertions.finish_pass(enrichment_id, ok, failed)
@@ -185,7 +185,7 @@ class Enrich:
             if not key:
                 continue
             self.assertions.save(enrichment_id, book_id, number, Assertion(
-                type="mencao", subject=key, predicate=None, object=None,
+                type="mention", subject=key, predicate=None, object=None,
                 source_path=mention["origem_caminho"],
                 confidence=float(mention["confianca"]),
                 weight=self.tier * float(mention["confianca"]), content=mention,
@@ -204,7 +204,7 @@ class Enrich:
             # origem_caminho/confianca, so consolidation and future
             # consumers treat both cases the same)
             self.assertions.save(enrichment_id, book_id, number, Assertion(
-                type="mencao", subject=subject_key, predicate=None, object=None,
+                type="mention", subject=subject_key, predicate=None, object=None,
                 source_path=relation["origem_caminho"],
                 confidence=float(relation["confianca"]),
                 weight=self.tier * float(relation["confianca"]),
@@ -213,7 +213,7 @@ class Enrich:
                           "confianca": relation["confianca"]},
             ))
             self.assertions.save(enrichment_id, book_id, number, Assertion(
-                type="mencao", subject=object_key, predicate=None, object=None,
+                type="mention", subject=object_key, predicate=None, object=None,
                 source_path=relation["origem_caminho"],
                 confidence=float(relation["confianca"]),
                 weight=self.tier * float(relation["confianca"]),
@@ -222,7 +222,7 @@ class Enrich:
                           "confianca": relation["confianca"]},
             ))
             self.assertions.save(enrichment_id, book_id, number, Assertion(
-                type="relacao", subject=subject_key, predicate=relation["verbo"],
+                type="relation", subject=subject_key, predicate=relation["verbo"],
                 object=object_key, source_path=relation["origem_caminho"],
                 confidence=float(relation["confianca"]),
                 weight=self.tier * float(relation["confianca"]), content=relation,

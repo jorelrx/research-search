@@ -1,7 +1,6 @@
 """Footnote persistence."""
 from __future__ import annotations
 
-from infrastructure.persistence.legacy_names import column as c, table as t
 from infrastructure.persistence.postgres.connection import connect
 
 from domain.documents.note import Note
@@ -19,7 +18,7 @@ class NoteRepository:
             with connection.cursor() as cursor:
                 # Delete existing notes for this book
                 cursor.execute(
-                    f"DELETE FROM {t('note')} WHERE {c('book_id')} = %s",
+                    f"DELETE FROM note WHERE book_id = %s",
                     (book_id,)
                 )
                 
@@ -27,8 +26,8 @@ class NoteRepository:
                 for note in notes:
                     cursor.execute(
                         f"""
-                        INSERT INTO {t('note')} (
-                            {c('book_id')}, {c('note_id')}, {c('label')}, {c('text')}, {c('references')}
+                        INSERT INTO note (
+                            book_id, note_id, label, text, "references"
                         )
                         VALUES (%s,%s,%s,%s,%s)
                         ON CONFLICT DO NOTHING
@@ -47,7 +46,7 @@ class NoteRepository:
         with connect() as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    f"DELETE FROM {t('note')} WHERE {c('book_id')} = %s",
+                    f"DELETE FROM note WHERE book_id = %s",
                     (book_id,)
                 )
 
@@ -58,9 +57,9 @@ class NoteRepository:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT {c('book_id')}, {c('note_id')}, {c('label')}, {c('text')}, {c('references')}
-                    FROM {t('note')}
-                    WHERE {c('book_id')} = %s
+                    SELECT book_id, note_id, label, text, "references"
+                    FROM note
+                    WHERE book_id = %s
                     """,
                     (book_id,)
                 )

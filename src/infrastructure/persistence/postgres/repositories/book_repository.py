@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 
-from infrastructure.persistence.legacy_names import column as c, table as t
 from infrastructure.persistence.postgres.connection import connect
 
 from domain.documents.book import Book
@@ -38,31 +37,31 @@ class BookRepository:
     def _save_authors(self, cursor, structure: BookStructure) -> None:
         """Save authors and translators."""
         cursor.execute(
-            f"DELETE FROM {t('book_author')} WHERE {c('book_id')} = %s",
+            f"DELETE FROM book_author WHERE book_id = %s",
             (structure.id,)
         )
-        for contribution, people in (("autor", structure.authors),
-                                      ("tradutor", structure.translators)):
+        for contribution, people in (("author", structure.authors),
+                                      ("translator", structure.translators)):
             for person in people:
                 key = slug(person.name)
                 if not key:
                     continue
                 cursor.execute(
-                    f"""INSERT INTO {t('author')} (
-                            {c('slug')}, {c('name')}, {c('birth_year')}, {c('death_year')})
-                        VALUES (%s,%s,%s,%s) ON CONFLICT ({c('slug')}) DO NOTHING""",
+                    f"""INSERT INTO author (
+                            slug, name, birth_year, death_year)
+                        VALUES (%s,%s,%s,%s) ON CONFLICT (slug) DO NOTHING""",
                     (key, person.name, person.birth_year, person.death_year),
                 )
                 cursor.execute(
-                    f"""INSERT INTO {t('book_author')} (
-                            {c('book_id')}, {c('slug')}, {c('contribution')})
+                    f"""INSERT INTO book_author (
+                            book_id, slug, contribution)
                         VALUES (%s,%s,%s) ON CONFLICT DO NOTHING""",
                     (structure.id, key, contribution),
                 )
 
     def _save_divisions(self, cursor, structure: BookStructure,
                          fragments: list[Fragment]) -> None:
-        cursor.execute(f"DELETE FROM {t('division')} WHERE {c('book_id')} = %s", (structure.id,))
+        cursor.execute(f"DELETE FROM division WHERE book_id = %s", (structure.id,))
         has_translator = bool(structure.translators)
         ranges: dict[str, list[int]] = {}
         counts: dict[str, list[int]] = {}
@@ -80,13 +79,13 @@ class BookRepository:
             n_fragments, n_words = counts.get(division.path, (0, 0))
             cursor.execute(
                 f"""
-                INSERT INTO {t('division')} (
-                    {c('book_id')}, {c('path')}, {c('parent_path')}, {c('order')},
-                    {c('depth')}, {c('type')}, {c('role')}, {c('voice')}, {c('title')},
-                    {c('label')}, {c('detected_number')}, {c('anchor')}, {c('origin')},
-                    {c('synthetic')}, {c('confidence')}, {c('global_order_start')},
-                    {c('global_order_end')}, {c('fragment_count')}, {c('word_count')},
-                    {c('title_tsv')})
+                INSERT INTO division (
+                    book_id, path, parent_path, "order",
+                    depth, type, role, voice, title,
+                    label, detected_number, anchor, origin,
+                    synthetic, confidence, global_order_start,
+                    global_order_end, fragment_count, word_count,
+                    title_tsv)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
                         to_tsvector(%s::regconfig, unaccent(%s)))
                 """,
@@ -127,27 +126,27 @@ class BookRepository:
     def _save_book(self, cursor, book: Book) -> None:
         cursor.execute(
             f"""
-            INSERT INTO {t('book')} (
-                {c('book_id')}, {c('work_key')}, {c('title')}, {c('subtitle')},
-                {c('languages')}, {c('publication_year')}, {c('publisher')},
-                {c('subjects')}, {c('gutenberg_url')}, {c('html_url')},
-                {c('strategy')}, {c('confidence')}, {c('coverage')}, {c('warnings')}
+            INSERT INTO book (
+                id, work_key, title, subtitle,
+                languages, publication_year, publisher,
+                subjects, gutenberg_url, html_url,
+                strategy, confidence, coverage, warnings
             )
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-            ON CONFLICT ({c('book_id')}) DO UPDATE SET
-                {c('work_key')}=EXCLUDED.{c('work_key')},
-                {c('title')}=EXCLUDED.{c('title')},
-                {c('subtitle')}=EXCLUDED.{c('subtitle')},
-                {c('languages')}=EXCLUDED.{c('languages')},
-                {c('publication_year')}=EXCLUDED.{c('publication_year')},
-                {c('publisher')}=EXCLUDED.{c('publisher')},
-                {c('subjects')}=EXCLUDED.{c('subjects')},
-                {c('gutenberg_url')}=EXCLUDED.{c('gutenberg_url')},
-                {c('html_url')}=EXCLUDED.{c('html_url')},
-                {c('strategy')}=EXCLUDED.{c('strategy')},
-                {c('confidence')}=EXCLUDED.{c('confidence')},
-                {c('coverage')}=EXCLUDED.{c('coverage')},
-                {c('warnings')}=EXCLUDED.{c('warnings')}
+            ON CONFLICT (id) DO UPDATE SET
+                work_key=EXCLUDED.work_key,
+                title=EXCLUDED.title,
+                subtitle=EXCLUDED.subtitle,
+                languages=EXCLUDED.languages,
+                publication_year=EXCLUDED.publication_year,
+                publisher=EXCLUDED.publisher,
+                subjects=EXCLUDED.subjects,
+                gutenberg_url=EXCLUDED.gutenberg_url,
+                html_url=EXCLUDED.html_url,
+                strategy=EXCLUDED.strategy,
+                confidence=EXCLUDED.confidence,
+                coverage=EXCLUDED.coverage,
+                warnings=EXCLUDED.warnings
             """,
             (
                 book.id, book.work_key, book.title, book.subtitle,
@@ -163,7 +162,7 @@ class BookRepository:
         with connect() as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
-                    f"DELETE FROM {t('book')} WHERE {c('book_id')} = %s",
+                    f"DELETE FROM book WHERE id = %s",
                     (book_id,)
                 )
 
@@ -173,12 +172,12 @@ class BookRepository:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT {c('book_id')}, {c('work_key')}, {c('title')}, {c('subtitle')},
-                           {c('languages')}, {c('publication_year')}, {c('publisher')},
-                           {c('subjects')}, {c('gutenberg_url')}, {c('html_url')},
-                           {c('strategy')}, {c('confidence')}, {c('coverage')}, {c('warnings')}
-                    FROM {t('book')}
-                    WHERE {c('book_id')} = %s
+                    SELECT id, work_key, title, subtitle,
+                           languages, publication_year, publisher,
+                           subjects, gutenberg_url, html_url,
+                           strategy, confidence, coverage, warnings
+                    FROM book
+                    WHERE id = %s
                     """,
                     (book_id,)
                 )
@@ -200,12 +199,12 @@ class BookRepository:
             with connection.cursor() as cursor:
                 cursor.execute(
                     f"""
-                    SELECT {c('book_id')}, {c('work_key')}, {c('title')}, {c('subtitle')},
-                           {c('languages')}, {c('publication_year')}, {c('publisher')},
-                           {c('subjects')}, {c('gutenberg_url')}, {c('html_url')},
-                           {c('strategy')}, {c('confidence')}, {c('coverage')}, {c('warnings')}
-                    FROM {t('book')}
-                    ORDER BY {c('title')}
+                    SELECT id, work_key, title, subtitle,
+                           languages, publication_year, publisher,
+                           subjects, gutenberg_url, html_url,
+                           strategy, confidence, coverage, warnings
+                    FROM book
+                    ORDER BY title
                     """
                 )
                 
