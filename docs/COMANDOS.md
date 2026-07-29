@@ -136,10 +136,16 @@ Exemplo de saída — `python -m research listar`:
 
 As quatro contagens são o teste de consistência entre bancos: `pg` é o total de
 fragmentos no Postgres, `idx` são só os **indexáveis**, `qd` são os pontos no Qdrant e
-`neo` são os nós `Fragmento` no Neo4j. O esperado é `idx == qd` e `pg == neo` — o
-Qdrant só recebe fragmentos indexáveis, enquanto o Neo4j recebe todos. Quando a etapa
-está `concluido` mas alguma dessas igualdades não fecha, a coluna vira `parcial`;
-reingerir o livro (`python -m research ingerir <id>`) costuma resolver.
+`neo` são os nós `Fragmento` no Neo4j.
+
+> A coluna `qd` (pontos no Qdrant) é maior que `idx` (fragmentos indexáveis) por
+> construção: o índice guarda um ponto por **trecho** de ~150 palavras, e um
+> fragmento tem vários. Ver `docs/superpowers/specs/2026-07-28-recuperacao-small-to-big-design.md`.
+
+O esperado é `qd >= idx` e `pg == neo` — o Qdrant só recebe fragmentos indexáveis
+(e vários pontos por fragmento), enquanto o Neo4j recebe todos os fragmentos (um nó
+cada). Quando a etapa está `concluido` mas `qd < idx` ou `pg != neo`, a coluna vira
+`parcial`; reingerir o livro (`python -m research ingerir <id>`) costuma resolver.
 
 ### Enriquecimento por LLM e consolidação
 

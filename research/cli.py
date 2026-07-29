@@ -90,6 +90,9 @@ def _listar() -> int:
     # `idx` conta só os indexáveis — únicos que `gravar_vetores` manda pro Qdrant.
     # Comparar `pg` com o Qdrant marcaria como "parcial", para sempre, todo livro
     # que tenha ao menos um fragmento não-indexável, sem defeito algum.
+    # Desde a indexação por trecho (N pontos por fragmento), `qd` é sempre MAIOR
+    # que `idx` por construção — cada fragmento indexável vira vários pontos.
+    # Só `qd < idx` indica problema real (pontos faltando).
     for livro_id, titulo, cobertura, fragmentos_pg, indexaveis_pg, etapa in linhas:
         fragmentos_qd = cliente().count(
             collection_name=config.COLECAO_FRAGMENTOS,
@@ -103,7 +106,7 @@ def _listar() -> int:
             ).single()["n"]
 
         etapa_exibida = etapa
-        if etapa == "concluido" and (indexaveis_pg != fragmentos_qd
+        if etapa == "concluido" and (fragmentos_qd < indexaveis_pg
                                       or fragmentos_pg != fragmentos_neo):
             etapa_exibida = "parcial"
         print(f" {livro_id:>7}  {titulo[:40]:40s} {cobertura or 0:>6.1%} "

@@ -22,6 +22,10 @@ def _status() -> int:
             # fragmento, o Qdrant só os indexáveis (ver research.gravar_vetores).
             # Comparar o total cru com o Qdrant acusaria divergência permanente
             # em qualquer acervo com fragmento não-indexável.
+            # Desde a indexação por trecho (N pontos por fragmento), o Qdrant
+            # sempre tem MAIS pontos que fragmentos indexáveis, por construção —
+            # cada fragmento vira vários trechos. Só `qd < indexáveis` é problema
+            # real (pontos faltando); `qd > indexáveis` é o estado esperado.
             fragmentos_pg, indexaveis_pg = conexao.execute(
                 "SELECT count(*), count(*) FILTER (WHERE indexavel) FROM fragmento"
             ).fetchone()
@@ -35,7 +39,7 @@ def _status() -> int:
 
         print(f"\n  acervo: {livros} livros · {fragmentos_pg} fragmentos "
               f"({indexaveis_pg} indexáveis)")
-        if indexaveis_pg != fragmentos_qd or fragmentos_pg != fragmentos_neo:
+        if fragmentos_qd < indexaveis_pg or fragmentos_pg != fragmentos_neo:
             print(f"  ! divergência entre bancos: postgres={fragmentos_pg} "
                   f"(indexáveis={indexaveis_pg}) qdrant={fragmentos_qd} "
                   f"neo4j={fragmentos_neo}")
