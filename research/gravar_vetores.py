@@ -1,12 +1,23 @@
 """Fragment[] → BGE-M3 → Qdrant 'fragments' collection."""
 from __future__ import annotations
 
+from application.chunking.slice_windows import SliceWindows
 from application.vector_store.store_vectors import StoreVectors
+from domain.chunking.chunking_policy import WindowPolicy
 from domain.chunking.fragment import Fragment
+from infrastructure.config.settings import settings
 from infrastructure.embeddings.bge_m3 import BgeM3
 from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import FragmentVectorRepository
 
 LOTE = 32
+
+
+def _slicer() -> SliceWindows:
+    s = settings()
+    return SliceWindows(WindowPolicy(
+        target=s.window_target,
+        overlap_sentences=s.window_overlap_sentences,
+    ))
 
 
 def gravar(fragmentos: list[Fragment]) -> int:
@@ -24,8 +35,8 @@ def gravar(fragmentos: list[Fragment]) -> int:
     # Initialize vector store
     vector_writer = FragmentVectorRepository()
     embedding_model = BgeM3()
-    store_vectors = StoreVectors(vector_writer, embedding_model)
-    
+    store_vectors = StoreVectors(vector_writer, embedding_model, _slicer())
+
     return store_vectors(fragmentos)
 
 

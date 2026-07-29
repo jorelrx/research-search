@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from application.chunking.slice_windows import SliceWindows
 from domain.chunking.fragment import Fragment
 from domain.embeddings.ports import EmbeddingModel
 from domain.vector_store.ports import VectorWriter
@@ -12,6 +13,7 @@ from domain.vector_store.ports import VectorWriter
 class StoreVectors:
     vector_writer: VectorWriter
     embedding_model: EmbeddingModel
+    slicer: SliceWindows
 
     def __call__(self, fragments: list[Fragment]) -> int:
         """Encode fragment windows and store vectors. Returns number of points stored."""
@@ -23,15 +25,10 @@ class StoreVectors:
         if not indexable_fragments:
             return 0
 
-        # Create windows and encode them
-        from application.chunking.slice_windows import SliceWindows, window_policy_from_settings
-        
-        slicer = SliceWindows(window_policy_from_settings())
-
         prepared_fragments = []
-        
+
         for fragment in indexable_fragments:
-            windows = slicer(fragment.text)
+            windows = self.slicer(fragment.text)
             if not windows:
                 continue
 
