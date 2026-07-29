@@ -5,6 +5,7 @@ import argparse
 import sys
 
 from presentation.cli.commands import parse as parse_command
+from presentation.cli.commands import search as search_command
 
 
 def _force_utf8() -> None:
@@ -24,6 +25,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     parse_command.add_parser(subparsers)
+    search_command.add_parser(subparsers)
     return parser
 
 

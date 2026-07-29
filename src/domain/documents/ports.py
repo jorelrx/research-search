@@ -6,6 +6,7 @@ from typing import Protocol
 from domain.chunking.fragment import Fragment
 
 from .book import Book
+from .note import Note
 
 
 class BookWriter(Protocol):
@@ -30,6 +31,10 @@ class FragmentReader(Protocol):
     def get_many(self, keys: list[str]) -> list[Fragment]: ...
 
     def neighbours(self, book_id: int, global_order: int, radius: int) -> list[Fragment]: ...
+
+
+class NoteReader(Protocol):
+    def get_many(self, book_id: int) -> list[Note]: ...
 
 
 class IngestionStateWriter(Protocol):
