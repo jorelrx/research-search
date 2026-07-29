@@ -28,7 +28,16 @@ sys.path.insert(0, str(RAIZ))
 from comum import config                                            # noqa: E402
 from comum.bge import codificar_documentos, codificar_pergunta      # noqa: E402
 from comum.qdrant import cliente                                    # noqa: E402
-from research.fragmentar import trechos_de                          # noqa: E402
+from application.chunking.slice_windows import SliceWindows
+from domain.chunking.chunking_policy import WindowPolicy
+
+def trechos_de(text: str, alvo: int | None = None, sobreposicao: int | None = None) -> list[str]:
+    """Wrapper for backward compatibility."""
+    target = alvo if alvo is not None else 150
+    overlap = sobreposicao if sobreposicao is not None else 1
+    slicer = SliceWindows(WindowPolicy(target=target, overlap_sentences=overlap))
+    windows = slicer(text)
+    return [window.text for window in windows]
 
 SEMENTE = 42
 FAIXAS = [(25, 150), (150, 300), (300, 450), (450, 600), (600, 800), (800, 10_000)]

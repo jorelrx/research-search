@@ -4,7 +4,9 @@ from __future__ import annotations
 from comum import config
 from . import extrair_entidades, gravar_grafo, gravar_texto, gravar_vetores
 from .fonte import obter_livro
-from .fragmentar import fragmentar
+from application.chunking.chunk_book import ChunkBook
+from domain.chunking.chunking_policy import ChunkingPolicy
+from comum import config
 
 
 class CoberturaInsuficiente(RuntimeError):
@@ -28,8 +30,13 @@ def ingerir(livro_id: int, forcar: bool = False) -> dict:
         )
 
     print("2/6 fragmentando…")
-    fragmentos = fragmentar(livro)
-    indexaveis = sum(1 for f in fragmentos if f.indexavel)
+    chunker = ChunkBook(ChunkingPolicy(
+        target=config.FRAGMENTO_ALVO,
+        ceiling=config.FRAGMENTO_TETO,
+        minimum=config.FRAGMENTO_MINIMO,
+    ))
+    fragmentos = chunker(livro)
+    indexaveis = sum(1 for f in fragmentos if f.indexable)
     print(f"    {len(fragmentos)} fragmentos ({indexaveis} indexáveis)")
 
     print("3/6 gravando texto no Postgres…")

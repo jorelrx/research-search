@@ -27,7 +27,16 @@ from comum import config
 from comum.bge import codificar_documentos, codificar_pergunta
 from comum.modelos import Resultado
 from comum.qdrant import cliente
-from research.fragmentar import trechos_de
+from application.chunking.slice_windows import SliceWindows
+from domain.chunking.chunking_policy import WindowPolicy
+
+def trechos_de(text: str, alvo: int | None = None, sobreposicao: int | None = None) -> list[str]:
+    """Wrapper for backward compatibility."""
+    target = alvo if alvo is not None else 150
+    overlap = sobreposicao if sobreposicao is not None else 1
+    slicer = SliceWindows(WindowPolicy(target=target, overlap_sentences=overlap))
+    windows = slicer(text)
+    return [window.text for window in windows]
 from search.fusao import fundir
 from search.preparar import _STOPWORDS
 

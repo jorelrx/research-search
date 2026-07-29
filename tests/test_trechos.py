@@ -1,7 +1,17 @@
 """Testes do recorte em trechos — função pura, sem banco, sem rede, sem modelo."""
 from __future__ import annotations
 
-from research.fragmentar import trechos_de
+from application.chunking.slice_windows import SliceWindows
+from domain.chunking.chunking_policy import WindowPolicy
+
+def trechos_de(text: str, alvo: int | None = None, sobreposicao: int | None = None) -> list[str]:
+    """Wrapper for backward compatibility with tests."""
+    from comum import config
+    target = alvo if alvo is not None else config.TRECHO_ALVO
+    overlap = sobreposicao if sobreposicao is not None else config.TRECHO_SOBREPOSICAO_FRASES
+    slicer = SliceWindows(WindowPolicy(target=target, overlap_sentences=overlap))
+    windows = slicer(text)
+    return [window.text for window in windows]
 
 
 def _frase(palavra: str, quantas: int) -> str:
