@@ -3,3 +3,7 @@ __pycache__/
 
 dados/
 .env
+
+*.egg-info/
+build/
+dist/
