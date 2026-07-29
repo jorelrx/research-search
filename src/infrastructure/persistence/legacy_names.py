@@ -53,6 +53,7 @@ COLUMNS = {
 GRAPH_LABELS = {
     "Book": "Livro", "Author": "Autor", "Division": "Divisao",
     "Fragment": "Fragmento", "Note": "Nota", "Subject": "Assunto",
+    "Entity": "Entidade",
 }
 
 GRAPH_PROPERTIES = {
@@ -62,12 +63,16 @@ GRAPH_PROPERTIES = {
     "key": "chave", "book_id": "livro_id", "path": "caminho",
     "type": "tipo", "role": "papel", "depth": "profundidade",
     "global_order": "ordem_global", "label": "rotulo",
+    "canonical_name": "nome_canonico", "aliases": "aliases", "weight": "peso",
+    "agreement": "concordancia", "max_tier": "nivel_max", "models": "modelos",
+    "predicate": "verbo", "origins": "origens",
 }
 
 GRAPH_RELATIONSHIPS = {
     "WROTE": "ESCREVEU", "TRANSLATED": "TRADUZIU", "ABOUT": "TRATA_DE",
     "HAS_DIVISION": "TEM_DIVISAO", "HAS_CHILD": "TEM_FILHA",
     "CONTAINS": "CONTEM", "NEXT": "PROXIMO", "CITES": "CITA",
+    "MENTIONS": "MENCIONA", "RELATES": "RELACIONA",
 }
 
 
