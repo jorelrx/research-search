@@ -27,6 +27,10 @@ class Paragraph:
     marks: list[Mark] = field(default_factory=list)
     page: str | None = None
     anchor: str = ""
+    word_count: int = 0                         # feeds Statistics.word_count (summed);
+                                                 # also drives the `word_count <= 5` short-
+                                                 # paragraph segmentation heuristic
+    character_count: int = 0                    # feeds Statistics.character_count (summed)
 
 
 @dataclass
@@ -35,3 +39,8 @@ class Footnote:
     label: str
     text: str
     references: list[str] = field(default_factory=list)   # paths of the calling paragraphs
+    path: str = ""                              # source location of the footnote itself
+    anchor: str = ""                            # source anchor of the footnote itself
+                                                 # (distinct from `references`, which lists
+                                                 # who cites it — this is where it lives, so
+                                                 # it can be reinserted at its call sites)
