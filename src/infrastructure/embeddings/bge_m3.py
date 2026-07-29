@@ -26,21 +26,51 @@ def _device() -> str:
         return "cpu"
 
 
+class BgeM3:
+    """BGE-M3 embedding model implementation."""
+    
+    def __init__(self):
+        self._model = None
+
+    def _load_model(self):
+        """Load BGE-M3 on demand and reuse it."""
+        if self._model is None:
+            from FlagEmbedding import BGEM3FlagModel
+
+            settings().models_dir.mkdir(parents=True, exist_ok=True)
+            print(f"loading {settings().embedding_model} on {_device()}…",
+                  file=sys.stderr)
+            self._model = BGEM3FlagModel(
+                settings().embedding_model,
+                use_fp16=_device() == "cuda",
+                cache_dir=str(settings().models_dir),
+                devices=_device(),
+            )
+        return self._model
+
+    def encode_documents(self, texts: list[str]) -> tuple[list[list[float]], list[dict[int, float]]]:
+        """Batch encode. Returns (dense, sparse) in the same order as input."""
+        if not texts:
+            return [], []
+        output = self._load_model().encode(
+            texts, batch_size=8, max_length=8192,
+            return_dense=True, return_sparse=True, return_colbert_vecs=False,
+        )
+        dense = [vector.tolist() for vector in output["dense_vecs"]]
+        sparse = [_convert_sparse(weights) for weights in output["lexical_weights"]]
+        return dense, sparse
+
+    def encode_query(self, text: str) -> tuple[list[float], dict[int, float]]:
+        """Encode a single query."""
+        dense, sparse = self.encode_documents([text])
+        return dense[0], sparse[0]
+
+
 def model():
-    """Load BGE-M3 on demand and reuse it."""
+    """Load BGE-M3 on demand and reuse it (backward compatibility)."""
     global _model
     if _model is None:
-        from FlagEmbedding import BGEM3FlagModel
-
-        settings().models_dir.mkdir(parents=True, exist_ok=True)
-        print(f"loading {settings().embedding_model} on {_device()}…",
-              file=sys.stderr)
-        _model = BGEM3FlagModel(
-            settings().embedding_model,
-            use_fp16=_device() == "cuda",
-            cache_dir=str(settings().models_dir),
-            devices=_device(),
-        )
+        _model = BgeM3()
     return _model
 
 

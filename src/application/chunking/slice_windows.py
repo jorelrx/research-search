@@ -57,4 +57,14 @@ class SliceWindows:
         return [part for part in parts if part]
 
 
+def window_policy_from_settings() -> WindowPolicy:
+    """Build window policy from the current settings."""
+    from infrastructure.config.settings import settings
+    s = settings()
+    return WindowPolicy(
+        target=s.window_target,
+        overlap_sentences=s.window_overlap_sentences,
+    )
+
+
 
