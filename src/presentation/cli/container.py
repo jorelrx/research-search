@@ -12,7 +12,6 @@ from application.graph.store_graph import StoreGraph
 from application.ingestion.ingest_book import IngestBook
 from application.ingestion.remove_book import RemoveBook
 from application.knowledge.consolidate import Consolidate
-from application.knowledge.enrich import Enrich
 from application.knowledge.extract_entities import ExtractEntities
 from application.knowledge.resolve_entity import ResolveEntity
 from application.parsing.parse_document import ParseDocument
@@ -26,7 +25,6 @@ from shared.contracts.progress import NullProgress, ProgressReporter
 from infrastructure.config.settings import settings
 from infrastructure.embeddings.bge_m3 import BgeM3
 from infrastructure.gutendex.client import GutendexSource
-from infrastructure.llm.openai_client import get_completion_model, model_tier
 from infrastructure.logging.unanswered_log import FileUnansweredLog
 import infrastructure.nlp.spacy_gliner_glirel as nlp
 from infrastructure.parsing.gutenberg_parser import GutenbergParser
@@ -68,15 +66,13 @@ class Container:
     search_acervo: SearchAcervo
     parse_document: ParseDocument
     discover_books: DiscoverBooks
-    enrich: Enrich
-    consolidate: Consolidate
     source: GutendexSource
     log_unanswered: LogUnanswered
 
 
 def build(progress: ProgressReporter | None = None) -> Container:
     """`progress` reaches the use cases that loop over something worth
-    watching: ingestion, enrichment, consolidation. The rest ignore it."""
+    watching: ingestion. The rest ignore it."""
     s = settings()
     progress = progress or NullProgress()
 
@@ -98,15 +94,6 @@ def build(progress: ProgressReporter | None = None) -> Container:
         gliner_word_limit=s.gliner_word_limit, gliner_threshold=s.gliner_threshold,
         glirel_threshold=s.glirel_threshold, glirel_top_k=s.glirel_top_k,
         tier=extraction_tier, tier_label=extraction_label,
-        progress=progress,
-    )
-
-    llm_tier, llm_label = model_tier()
-    enrich = Enrich(
-        completion_model=get_completion_model(), resolve_entity=resolve_entity,
-        assertions=assertions, consolidate=Consolidate(assertions, KnowledgeGraphRepository()),
-        provider=s.llm_provider, model=s.llm_model, tier=llm_tier, tier_label=llm_label,
-        token_budget=s.extraction_batch,
         progress=progress,
     )
 
@@ -146,10 +133,6 @@ def build(progress: ProgressReporter | None = None) -> Container:
         search_acervo=search_acervo,
         parse_document=ParseDocument(source=source, parser=parser),
         discover_books=DiscoverBooks(source=source),
-        enrich=enrich,
-        # The only Consolidate with a reporter: the two above run nested
-        # inside a stage owned by ExtractEntities'/Enrich's caller.
-        consolidate=Consolidate(assertions, KnowledgeGraphRepository(), progress=progress),
         source=source,
         log_unanswered=LogUnanswered(FileUnansweredLog()),
     )

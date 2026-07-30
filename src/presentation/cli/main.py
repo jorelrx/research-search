@@ -4,9 +4,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from presentation.cli.commands import consolidate as consolidate_command
 from presentation.cli.commands import discover as discover_command
-from presentation.cli.commands import enrich as enrich_command
 from presentation.cli.commands import infra as infra_command
 from presentation.cli.commands import ingest as ingest_command
 from presentation.cli.commands import list_books as list_command
@@ -35,8 +33,6 @@ def build_parser() -> argparse.ArgumentParser:
     parse_command.add_parser(subparsers)
     discover_command.add_parser(subparsers)
     ingest_command.add_parser(subparsers)
-    enrich_command.add_parser(subparsers)
-    consolidate_command.add_parser(subparsers)
     list_command.add_parser(subparsers)
     remove_command.add_parser(subparsers)
     search_command.add_parser(subparsers)
