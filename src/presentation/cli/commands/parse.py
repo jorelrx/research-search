@@ -20,6 +20,7 @@ from application.parsing.parse_document import ParseDocument
 from domain.parsing.book_structure import BookStructure, Division
 from infrastructure.gutendex.client import GutendexSource
 from infrastructure.parsing.gutenberg_parser import GutenbergParser
+from presentation.progress.rich_reporter import RichProgress
 
 
 def add_parser(subparsers: "argparse._SubParsersAction[Any]") -> None:
@@ -74,12 +75,16 @@ def run(args: argparse.Namespace) -> int:
     parser_ = GutenbergParser()
     use_case = ParseDocument(source=source, parser=parser_)
 
-    try:
-        book_id = source.resolve_id(reference, language=args.language)
-        structure = use_case(book_id)
-    except (requests.RequestException, RuntimeError, LookupError) as error:
-        print(f"[error] {error}", file=sys.stderr)
-        return 1
+    with RichProgress() as progress:
+        progress.begin_stage(f"fetching and parsing {reference}")
+        try:
+            book_id = source.resolve_id(reference, language=args.language)
+            structure = use_case(book_id)
+        except (requests.RequestException, RuntimeError, LookupError) as error:
+            print(f"[error] {error}", file=sys.stderr)
+            return 1
+        finally:
+            progress.end_stage()
 
     if args.tree or not args.output:
         print(render_tree(structure, max_paragraphs=args.samples))

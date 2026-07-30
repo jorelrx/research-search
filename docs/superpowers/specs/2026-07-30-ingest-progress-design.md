@@ -1,6 +1,9 @@
-# Progresso visível no `acervo ingest`
+# Progresso visível na CLI
 
 Data: 2026-07-30 · branch `feat/ingest-progress`
+
+> Escrito primeiro só para `acervo ingest`; estendido no mesmo dia para o resto
+> da CLI — ver "Extensão ao resto do projeto" no fim.
 
 ## Problema
 
@@ -108,3 +111,39 @@ with RichProgress() as progress:
   fragmento nas etapas 4 e 6); `set_total` chamado pela etapa 6.
 - `tests/test_dependency_rule.py` já cobre o resto: pega automaticamente
   qualquer `import rich` que vaze para `domain/` ou `application/`.
+
+## Extensão ao resto do projeto
+
+Três mudanças de projeto que a extensão obrigou:
+
+1. **A porta saiu de `domain/ingestion/ports.py` para
+   `shared/contracts/progress.py`.** `infrastructure/provisioning/lifecycle` e
+   `acervo search` também reportam progresso e não são ingestão; `shared` é a
+   camada importável por todas as outras.
+2. **O `Live` do rich passou a ligar por etapa, não por comando.**
+   `search --interactive` e `infra reset` chamam `input()` entre etapas, e uma
+   região redesenhando disputa o cursor com o prompt. `RichProgress.is_live`
+   expõe isso e um teste o fixa.
+3. **`lifecycle` deixou de imprimir.** Cada função aceita
+   `progress: ProgressReporter | None = None`; `_wait_ready` vira barra de
+   3 serviços. Nada em `infrastructure` importa `rich`.
+
+Onde ficou cada comando:
+
+| Comando | O que mostra |
+|---|---|
+| `ingest` | 6 etapas; barra por fragmento em 4 (Qdrant) e 6 (conhecimento) |
+| `enrich` | barra por janela de LLM (`Enrich` conta, o comando nomeia a etapa) |
+| `consolidate` | barra sobre entidades + relações |
+| `remove` | uma etapa por livro (4 deleções, não vale contar) |
+| `search` | spinner ao carregar BGE-M3 e por pergunta; some antes das passagens |
+| `list` | barra por livro (uma contagem no Qdrant + uma no Neo4j cada) |
+| `discover` | spinner na chamada ao Gutendex |
+| `parse` | spinner no download + parse |
+| `infra` | etapas do `docker compose`, espera 3 serviços, provisionamento |
+
+`python -m search` (wrapper legado em português) recebe o mesmo spinner.
+
+Ainda fora de escopo, como antes: log em arquivo, timing por etapa, flags
+`--quiet`/`--verbose`. `infrastructure/logging/logger.py` continua sendo código
+morto e `loguru` continua sem uso — nenhum dos dois foi tocado.

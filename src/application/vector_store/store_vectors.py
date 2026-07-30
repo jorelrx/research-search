@@ -6,9 +6,8 @@ from dataclasses import dataclass, field
 from application.chunking.slice_windows import SliceWindows
 from domain.chunking.fragment import Fragment
 from domain.embeddings.ports import EmbeddingModel
-from domain.ingestion.ports import ProgressReporter
-from domain.ingestion.progress import NullProgress
 from domain.vector_store.ports import VectorWriter
+from shared.contracts.progress import NullProgress, ProgressReporter
 
 
 @dataclass

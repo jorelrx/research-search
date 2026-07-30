@@ -22,11 +22,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from domain.ingestion.ports import ProgressReporter
-from domain.ingestion.progress import NullProgress
 from domain.knowledge.assertion import RELATION_VERBS, Assertion
 from domain.knowledge.entity import ENTITY_TYPES
 from domain.knowledge.ports import AssertionRepository
+from shared.contracts.progress import NullProgress, ProgressReporter
 from .consolidate import Consolidate
 from .resolve_entity import ResolveEntity
 

@@ -5,6 +5,7 @@ import argparse
 from typing import Any
 
 from presentation.cli.container import build
+from presentation.progress.rich_reporter import RichProgress
 
 
 def add_parser(subparsers: "argparse._SubParsersAction[Any]") -> None:
@@ -18,22 +19,35 @@ def add_parser(subparsers: "argparse._SubParsersAction[Any]") -> None:
 
 
 def run(args: argparse.Namespace) -> int:
-    container = build()
-    found = container.discover_books(args.term, language=args.language, limit=args.limit)
-    if not found:
-        print("nothing found.")
-        return 1
+    # Printing between stages is safe: no live region runs while none is open.
+    with RichProgress() as progress:
+        progress.begin_stage("loading models")
+        try:
+            container = build(progress=progress)
+        finally:
+            progress.end_stage()
 
-    print(f"\n {'id':>7}  {'title':45s} {'author':28s} {'lang':4s} {'downloads':>10s}")
-    for raw in found:
-        authors = ", ".join(a["name"] for a in raw.get("authors", [])) or "—"
-        languages = ",".join(raw.get("languages", []))
-        print(f" {raw['id']:>7}  {raw['title'][:45]:45s} {authors[:28]:28s} "
-              f"{languages[:4]:4s} {raw.get('download_count', 0):>10,}")
-    ids = " ".join(str(b["id"]) for b in found[:5])
-    print(f"\n ingest:  acervo ingest {ids}\n")
+        progress.begin_stage(f'searching Gutendex for "{args.term}"')
+        try:
+            found = container.discover_books(
+                args.term, language=args.language, limit=args.limit)
+        finally:
+            progress.end_stage()
 
-    if args.ingest_all:
+        if not found:
+            print("nothing found.")
+            return 1
+
+        print(f"\n {'id':>7}  {'title':45s} {'author':28s} {'lang':4s} {'downloads':>10s}")
         for raw in found:
-            container.ingest_book(raw["id"], force=args.force)
+            authors = ", ".join(a["name"] for a in raw.get("authors", [])) or "—"
+            languages = ",".join(raw.get("languages", []))
+            print(f" {raw['id']:>7}  {raw['title'][:45]:45s} {authors[:28]:28s} "
+                  f"{languages[:4]:4s} {raw.get('download_count', 0):>10,}")
+        ids = " ".join(str(b["id"]) for b in found[:5])
+        print(f"\n ingest:  acervo ingest {ids}\n")
+
+        if args.ingest_all:
+            for raw in found:
+                container.ingest_book(raw["id"], force=args.force)
     return 0

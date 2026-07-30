@@ -161,14 +161,10 @@ a `BookStructure`: a single recursive `Division` tree (free depth), never fails.
    `acervo ingest` fails the whole book if every fragment fails this stage (a spaCy
    model that didn't load must not silently look like "ingested with 0 entities").
 
-**Progresso no terminal:** `IngestBook` é o dono do ciclo de vida das 6 etapas
-(`begin_stage`/`end_stage` da porta `domain/ingestion/ports.ProgressReporter`);
+**Progresso no terminal:** `IngestBook` é o dono do ciclo de vida das 6 etapas;
 `StoreVectors` e `ExtractEntities` recebem o mesmo reporter e só chamam
-`set_total`/`advance` por fragmento, sem nunca abrir etapa. O default é
-`NullProgress` (`domain/ingestion/progress.py`) — só a CLI injeta o renderer
-`rich`, em `presentation/progress/rich_reporter.py`, via `build(progress=…)`.
-`rich` fica confinado a `presentation`, verificado por
-`tests/test_dependency_rule.py::test_rendering_stays_in_presentation`.
+`set_total`/`advance` por fragmento, sem nunca abrir etapa. Ver a seção
+"Progresso" abaixo para a regra geral.
 
 `acervo enrich` (`application/knowledge/enrich.py`) is the same `Assertion` shape,
 same `Consolidate`, but an LLM votes instead of GLiNER/GLiREL — an optional pass on
@@ -205,6 +201,35 @@ RELATION_VERBS exception above: `book_author.contribution` isn't (`author`/
 JSONB blobs on `assertion` rows (built directly from model output, keyed `nome`/
 `tipo`/`origem_caminho`/`confianca`) are Portuguese. Don't "fix" these without
 checking `domain/knowledge/entity.py` and `assertion.py` first.
+
+## Progresso (`shared/contracts/progress.py`)
+
+Porta transversal `ProgressReporter` — `begin_stage`/`set_total`/`advance`/
+`end_stage`/`note`. Fica em `shared` porque quem reporta vai de `application`
+(ingestão, enriquecimento, consolidação) a `infrastructure`
+(`provisioning/lifecycle`, que espera os containers subirem).
+
+**Regra de propriedade da etapa:** quem conhece o *nome e a numeração* da etapa
+chama `begin_stage`/`end_stage`; o que roda dentro dela só reporta a própria
+contagem (`set_total`/`advance`). Por isso `IngestBook` abre as 6 etapas e
+`StoreVectors`/`ExtractEntities`/`Enrich` nunca abrem nenhuma — são chamados
+por comandos diferentes e não sabem que número são. `lifecycle._wait_ready` é a
+exceção legítima: ele é dono da própria etapa **e** já sabe o total, então passa
+`begin_stage(total=3)`.
+
+`Consolidate` recebe reporter **só** na instância que o comando
+`acervo consolidate` usa. As instâncias aninhadas dentro de `ExtractEntities` e
+`Enrich` ficam em `NullProgress`: elas rodam dentro de uma etapa que não é
+delas, e um `set_total` ali zeraria a barra de quem chamou.
+
+O default em todo lugar é `NullProgress`, então testes e scripts não passam
+nada. Só a CLI injeta `presentation/progress/rich_reporter.RichProgress`, que
+mantém a região `Live` do rich ligada **apenas enquanto uma etapa está aberta**
+— `search --interactive` e `infra reset` chamam `input()` entre etapas, e uma
+região redesenhando disputa o cursor com o prompt. Fora de terminal (saída
+redirecionada, CI) o renderer imprime linhas simples. `rich` só pode ser
+importado em `presentation`, verificado por
+`tests/test_dependency_rule.py::test_rendering_stays_in_presentation`.
 
 ## Conventions
 

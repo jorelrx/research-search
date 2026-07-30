@@ -31,6 +31,8 @@ from infrastructure.persistence.qdrant.repositories.dense_strategy import DenseS
 from infrastructure.persistence.qdrant.repositories.sparse_strategy import SparseStrategy
 from presentation.formatters.console import print_passages
 from presentation.formatters.json_output import as_json
+from presentation.progress.rich_reporter import RichProgress
+from shared.contracts.progress import NullProgress, ProgressReporter
 
 
 def add_parser(subparsers: "argparse._SubParsersAction[Any]") -> None:
@@ -84,15 +86,24 @@ def _filters(args: argparse.Namespace) -> Filters:
 
 
 def _ask(search_acervo: SearchAcervo, log_unanswered: LogUnanswered,
-          question: str, args: argparse.Namespace) -> int:
+          question: str, args: argparse.Namespace,
+          progress: ProgressReporter | None = None) -> int:
+    progress = progress or NullProgress()
     if _acervo_empty():
         log_unanswered(question)
         print("acervo empty — no book ingested.")
         print('run:  acervo discover "<term>"')
         return 1
 
+    # A spinner, not a bar: the three strategies fan out in parallel, so there
+    # is nothing to count. It is transient and closes before any passage is
+    # printed, so the result stays the clean thing on screen.
     start = time.perf_counter()
-    passages, candidates, warnings = search_acervo(question, _filters(args), top=args.top)
+    progress.begin_stage("searching (dense + sparse + graph)")
+    try:
+        passages, candidates, warnings = search_acervo(question, _filters(args), top=args.top)
+    finally:
+        progress.end_stage()
     milliseconds = int((time.perf_counter() - start) * 1000)
 
     if not passages:
@@ -111,22 +122,29 @@ def _ask(search_acervo: SearchAcervo, log_unanswered: LogUnanswered,
 
 
 def run(args: argparse.Namespace) -> int:
-    search_acervo = _build_search_acervo()
-    log_unanswered = LogUnanswered(FileUnansweredLog())
+    with RichProgress() as progress:
+        # BGE-M3 loads before the first question and dominates a cold search.
+        progress.begin_stage("loading the embedding model")
+        try:
+            search_acervo = _build_search_acervo()
+        finally:
+            progress.end_stage()
+        log_unanswered = LogUnanswered(FileUnansweredLog())
 
-    if args.interactive:
-        print("interactive mode — Ctrl+C to exit\n")
-        while True:
-            try:
-                question = input("question> ").strip()
-            except (EOFError, KeyboardInterrupt):
-                print()
-                return 0
-            if question:
-                _ask(search_acervo, log_unanswered, question, args)
-        return 0
+        if args.interactive:
+            print("interactive mode — Ctrl+C to exit\n")
+            while True:
+                try:
+                    # input() and a live region fight over the cursor, so the
+                    # renderer only runs while a question is being answered.
+                    question = input("question> ").strip()
+                except (EOFError, KeyboardInterrupt):
+                    print()
+                    return 0
+                if question:
+                    _ask(search_acervo, log_unanswered, question, args, progress)
 
-    if not args.question:
-        print("[error] provide a question or use --interactive", file=sys.stderr)
-        return 2
-    return _ask(search_acervo, log_unanswered, args.question, args)
+        if not args.question:
+            print("[error] provide a question or use --interactive", file=sys.stderr)
+            return 2
+        return _ask(search_acervo, log_unanswered, args.question, args, progress)

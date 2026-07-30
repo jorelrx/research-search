@@ -17,12 +17,12 @@ repeats never become false corroboration.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field
 
 from domain.knowledge.assertion import Assertion
 from domain.knowledge.ports import AssertionRepository
 from domain.llm.ports import CompletionModel
+from shared.contracts.progress import NullProgress, ProgressReporter
 from .consolidate import Consolidate
 from .resolve_entity import ResolveEntity
 
@@ -127,7 +127,8 @@ class Enrich:
     tier: float
     tier_label: str
     token_budget: int
-    report: Any = print
+    # Reports inside the stage its caller opened — never opens one itself.
+    progress: ProgressReporter = field(default_factory=NullProgress)
 
     def __call__(self, book_id: int) -> dict:
         ok, failed, total_windows = 0, 0, 0
@@ -135,6 +136,8 @@ class Enrich:
         fragments = self.assertions.fragments_with_order(book_id)
         windows = _plan_windows(fragments, self.token_budget)
         total_windows = len(windows)
+        # Only the planner knows how many LLM calls this book costs.
+        self.progress.set_total(total_windows)
 
         enrichment_id = self.assertions.start_pass(
             book_id, self.provider, self.model, self.tier, self.tier_label)
@@ -145,7 +148,6 @@ class Enrich:
         cache: dict[str, str] = {}
         names_by_key: dict[str, str] = {}
         for number, window in enumerate(windows, start=1):
-            self.report(f"    window {number}/{total_windows}…")
             try:
                 # No per-window rollback: append-only ledger — whatever was
                 # already saved before the error in this window stays saved.
@@ -156,14 +158,13 @@ class Enrich:
             except Exception as error:                                 # noqa: BLE001
                 self.assertions.mark_batch(enrichment_id, number, "error", str(error))
                 failed += 1
+            self.progress.advance()
 
         self.assertions.finish_pass(enrichment_id, ok, failed)
 
-        self.report(f"    enrichment {book_id} · {self.provider}:{self.model} · "
-                     f"{total_windows} windows · {ok} ok · {failed} error")
         if failed:
-            self.report(f"    to retry (reprocesses the WHOLE book, in a new pass): "
-                         f"python -m research enriquecer {book_id}")
+            self.progress.note(f"to retry (reprocesses the WHOLE book, in a new "
+                                f"pass): acervo enrich {book_id}")
 
         self.consolidate([book_id])
         return {"book_id": book_id, "windows": total_windows, "ok": ok, "error": failed}

@@ -22,8 +22,7 @@ from application.retrieval.prepare_query import PrepareQuery
 from application.retrieval.search_acervo import SearchAcervo
 from application.vector_store.store_vectors import StoreVectors
 from domain.chunking.chunking_policy import ChunkingPolicy, WindowPolicy
-from domain.ingestion.ports import ProgressReporter
-from domain.ingestion.progress import NullProgress
+from shared.contracts.progress import NullProgress, ProgressReporter
 from infrastructure.config.settings import settings
 from infrastructure.embeddings.bge_m3 import BgeM3
 from infrastructure.gutendex.client import GutendexSource
@@ -76,8 +75,8 @@ class Container:
 
 
 def build(progress: ProgressReporter | None = None) -> Container:
-    """`progress` is only consumed by the ingestion pipeline; every other use
-    case is unaffected by it."""
+    """`progress` reaches the use cases that loop over something worth
+    watching: ingestion, enrichment, consolidation. The rest ignore it."""
     s = settings()
     progress = progress or NullProgress()
 
@@ -108,6 +107,7 @@ def build(progress: ProgressReporter | None = None) -> Container:
         assertions=assertions, consolidate=Consolidate(assertions, KnowledgeGraphRepository()),
         provider=s.llm_provider, model=s.llm_model, tier=llm_tier, tier_label=llm_label,
         token_budget=s.extraction_batch,
+        progress=progress,
     )
 
     ingest_book = IngestBook(
@@ -147,7 +147,9 @@ def build(progress: ProgressReporter | None = None) -> Container:
         parse_document=ParseDocument(source=source, parser=parser),
         discover_books=DiscoverBooks(source=source),
         enrich=enrich,
-        consolidate=Consolidate(assertions, KnowledgeGraphRepository()),
+        # The only Consolidate with a reporter: the two above run nested
+        # inside a stage owned by ExtractEntities'/Enrich's caller.
+        consolidate=Consolidate(assertions, KnowledgeGraphRepository(), progress=progress),
         source=source,
         log_unanswered=LogUnanswered(FileUnansweredLog()),
     )

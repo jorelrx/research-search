@@ -12,7 +12,7 @@ import pytest
 from application.ingestion.ingest_book import IngestBook
 from application.knowledge.extract_entities import ExtractEntities
 from application.vector_store.store_vectors import StoreVectors
-from domain.ingestion.progress import NullProgress
+from shared.contracts.progress import NullProgress
 
 
 class SpyProgress:
@@ -180,6 +180,25 @@ def test_rich_progress_falls_back_to_plain_lines_when_not_a_terminal() -> None:
     assert "4/6 vectors to Qdrant" in output
     assert "2 vectors" in output
     assert "\r" not in output
+
+
+def test_rich_progress_runs_no_live_region_between_stages() -> None:
+    """`search --interactive` and `infra reset` call input() between stages —
+    a live region redrawing at the same time fights over the cursor."""
+    from io import StringIO
+
+    from rich.console import Console
+
+    from presentation.progress.rich_reporter import RichProgress
+
+    console = Console(file=StringIO(), force_terminal=True, width=80)
+    with RichProgress(console=console) as progress:
+        assert not progress.is_live       # nothing opened yet
+        progress.begin_stage("loading the embedding model")
+        assert progress.is_live
+        progress.end_stage()
+        assert not progress.is_live       # safe to call input() here
+    assert not progress.is_live
 
 
 def test_rich_progress_survives_an_exception_inside_a_stage() -> None:

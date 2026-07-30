@@ -14,6 +14,7 @@ from infrastructure.config.settings import settings
 from presentation.cli.commands.search import _acervo_empty, _ask, _build_search_acervo
 from application.retrieval.log_unanswered import LogUnanswered
 from infrastructure.logging.unanswered_log import FileUnansweredLog
+from presentation.progress.rich_reporter import RichProgress
 
 
 class _Args(argparse.Namespace):
@@ -51,24 +52,28 @@ def main(argumentos: list[str] | None = None) -> int:
         excerpt=lidos.trecho, explain=lidos.explicar, json=lidos.json,
     )
 
-    search_acervo = _build_search_acervo()
-    log_unanswered = LogUnanswered(FileUnansweredLog())
+    with RichProgress() as progresso:
+        progresso.begin_stage("carregando o modelo de embeddings")
+        try:
+            search_acervo = _build_search_acervo()
+        finally:
+            progresso.end_stage()
+        log_unanswered = LogUnanswered(FileUnansweredLog())
 
-    if lidos.interativo:
-        print("modo interativo — Ctrl+C para sair\n")
-        while True:
-            try:
-                pergunta = input("pergunta> ").strip()
-            except (EOFError, KeyboardInterrupt):
-                print()
-                return 0
-            if pergunta:
-                _ask(search_acervo, log_unanswered, pergunta, args)
-        return 0
+        if lidos.interativo:
+            print("modo interativo — Ctrl+C para sair\n")
+            while True:
+                try:
+                    pergunta = input("pergunta> ").strip()
+                except (EOFError, KeyboardInterrupt):
+                    print()
+                    return 0
+                if pergunta:
+                    _ask(search_acervo, log_unanswered, pergunta, args, progresso)
 
-    if not lidos.pergunta:
-        analisador.error("informe a pergunta ou use --interativo")
-    return _ask(search_acervo, log_unanswered, lidos.pergunta, args)
+        if not lidos.pergunta:
+            analisador.error("informe a pergunta ou use --interativo")
+        return _ask(search_acervo, log_unanswered, lidos.pergunta, args, progresso)
 
 
 if __name__ == "__main__":

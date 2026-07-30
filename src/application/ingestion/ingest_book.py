@@ -13,9 +13,8 @@ from application.vector_store.store_vectors import StoreVectors
 from domain.chunking.fragment import Fragment
 from domain.documents.ports import BookWriter, FragmentWriter, IngestionStateWriter
 from domain.ingestion import ingestion_stage as stage
-from domain.ingestion.ports import ProgressReporter
-from domain.ingestion.progress import NullProgress
 from domain.parsing.book_structure import BookStructure
+from shared.contracts.progress import NullProgress, ProgressReporter
 from shared.exceptions import InsufficientCoverage
 
 
