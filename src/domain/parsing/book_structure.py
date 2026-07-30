@@ -1,9 +1,7 @@
 """The output contract: a book collapsed into one recursive `Division` tree.
 
-Translated field-by-field from `gutendex_pro.modelos_v5.Divisao`/`LivroV5` (the V5
-contract — see project CLAUDE.md, "Two output contracts"). V4's fixed
-Capítulo/Subcapítulo/Seção tree is not ported: Task 2's plan discontinues V4 and
-keeps only the recursive `Division` shape.
+Depth is free-form — a division nests as deep as the source structure goes, and
+`type`/`label` are informational, never a reason to move a node.
 """
 from __future__ import annotations
 

@@ -1,9 +1,5 @@
 """Collapse of the `_Node` tree into the recursive `Division` list: free depth,
 role/origin/confidence per node.
-
-Port of `gutendex_pro/normalizar_v5.py`. V4's `normalizar()` (the fixed 4-level
-tree) is not ported — this task discontinues the V4 contract (see
-task-2-brief.md's explicit scope decision).
 """
 from __future__ import annotations
 
@@ -16,14 +12,14 @@ from domain.parsing.paragraph import Paragraph
 from .node import _Node
 
 
-# Same scale as compute_confidence, but applied per division.
+# Starting confidence per division, by the strategy that produced it.
 BASE_CONFIDENCE: Dict[str, float] = {
     "toc": 0.95, "headings": 0.85, "containers": 0.70,
     "pseudo": 0.50, "separators": 0.40, "document": 0.20,
 }
 
 
-def _synthetic_node_v5(title: str, blocks: List[Paragraph], role: str = "") -> _Node:
+def _synthetic_node(title: str, blocks: List[Paragraph], role: str = "") -> _Node:
     node = _Node(rank=0, tag="", raw_title=title, anchor="", classes=[], synthetic=True,
                 forced_role=role)
     node.blocks = blocks
@@ -126,19 +122,19 @@ def normalise(preamble: List[Paragraph], roots: List[_Node], strategy: str,
 
     if not roots:
         warnings.append("no divisions: single synthetic division holding the whole text")
-        roots = [_synthetic_node_v5("Full text", preamble)]
+        roots = [_synthetic_node("Full text", preamble)]
         preamble = []
     elif len(preamble) >= 2:
         warnings.append(f"{len(preamble)} paragraphs before the first division "
                         f"became the title page (role=title_page)")
-        roots = [_synthetic_node_v5("Front matter", preamble, role="title_page")] + roots
+        roots = [_synthetic_node("Front matter", preamble, role="title_page")] + roots
     elif preamble:
         roots[0].blocks = preamble + roots[0].blocks
 
     divisions = [_build(node, i, "", 0, strategy, warnings)
                 for i, node in enumerate(roots, start=1)]
 
-    # drop the duplicate table of contents (already captured in original_toc), as in V4
+    # drop the duplicate table of contents (already captured in original_toc)
     divisions = [d for d in divisions if not (d.role == "table_of_contents" and not d.divisions)]
     for i, d in enumerate(divisions, start=1):
         if d.path != str(i):

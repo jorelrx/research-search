@@ -114,7 +114,7 @@ a `BookStructure`: a single recursive `Division` tree (free depth), never fails.
    inference is appended to `diagnostics.warnings`.
 5. `normalise` — collapse the internal node tree into `Division`s with
    `role`/`type`/`origin`/**per-node `confidence`**.
-6. `collect_footnotes`, `compute_statistics`, `compute_confidence`.
+6. `collect_footnotes`, `compute_statistics`.
 
 ### Key semantic distinctions (unchanged from the pre-refactor design)
 

@@ -1,9 +1,6 @@
 """`acervo parse` — parse one Gutenberg book and print/save its structure.
 
-Port of `gutendex_pro/cli.py`, V5-only (the `--v5` flag is gone: V5 is now the
-only contract) with the renamed flags from task-2-brief.md: `--arvore`->
-`--tree`, `--trechos`->`--samples`, `--sem-cache`->`--no-cache`,
-`--idioma`->`--language`.
+Flags: `--tree`, `--samples`, `--no-cache`, `--language`.
 """
 from __future__ import annotations
 

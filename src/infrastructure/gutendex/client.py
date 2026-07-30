@@ -1,11 +1,8 @@
 """Gutendex client: API paging, disk cache (`.cache_gutendex/`), ZIP->HTM fallback.
 
-Port of `gutendex_pro/cliente.py`. `GutendexClient` -> `GutendexSource`. Unlike the
-original, this class no longer parses HTML itself (`montar_livro`/`montar_livro_v5`
-are gone) — it only fetches raw bytes/JSON. Parsing is `GutenbergParser`'s job
-(`infrastructure/parsing/gutenberg_parser.py`), invoked by
-`application.parsing.parse_document.ParseDocument`. This is the minimal `BookSource`
-implementation the brief calls for until Task 4 builds the real adapter.
+`GutendexSource` only fetches raw bytes/JSON; it parses nothing. Parsing is
+`GutenbergParser`'s job (`infrastructure/parsing/gutenberg_parser.py`), invoked by
+`application.parsing.parse_document.ParseDocument`.
 """
 from __future__ import annotations
 

@@ -1,12 +1,9 @@
 """GutenbergParser: HTML -> BookStructure. The only DocumentParser implementation.
 
-Port of `gutendex_pro/parser.py` (V5 branch only — V4 is discontinued by this
-task, see task-2-brief.md's scope decision) plus the bibliographic-metadata
-half of `gutendex_pro/cliente.py::_novo`/`montar_livro_v5` (Author/BookStructure
-construction from the raw Gutendex API JSON), since `DocumentParser.parse`
-receives that JSON as `metadata` and must return a fully populated
-`BookStructure` — the source (`GutendexSource`) no longer parses anything
-itself.
+Also builds the bibliographic half of `BookStructure` (`Author`, title, languages,
+subjects, …) from the raw Gutendex API JSON, since `DocumentParser.parse` receives
+that JSON as `metadata` and must return a fully populated `BookStructure` — the
+source (`GutendexSource`) fetches bytes and parses nothing itself.
 """
 from __future__ import annotations
 
@@ -24,7 +21,7 @@ from .html_utils import (BOILERPLATE_SELECTORS, HEADINGS, _real_headings,
                          _remove_legacy_boilerplate)
 from .metadata import extract_header_metadata
 from .node import _Node
-from .normalise import BASE_CONFIDENCE, normalise
+from .normalise import normalise
 from .strategies import (_build_from_headings, _container_strategy,
                          _pseudo_strategy, _reconcile_with_toc,
                          _remove_h1_from_title, _separator_strategy,
@@ -140,18 +137,6 @@ def compute_statistics(structure: BookStructure) -> Statistics:
     stats.word_count = sum(p.word_count for p in all_paragraphs)
     stats.character_count = sum(p.character_count for p in all_paragraphs)
     return stats
-
-
-def compute_confidence(diagnostics: Diagnostics) -> float:
-    """Whole-book confidence from the legacy V4 formula. Superseded, for V5,
-    by the per-division average computed in `GutenbergParser.parse` — kept
-    here (per the task-2 rename table) for parity with the original
-    `calcular_confianca`; not called by the V5 pipeline itself."""
-    base = BASE_CONFIDENCE.get(diagnostics.strategy, 0.2)
-    if diagnostics.toc_entries:
-        base += 0.05 * (diagnostics.toc_entries_found / diagnostics.toc_entries)
-    base -= min(0.2, 0.02 * diagnostics.synthetic_nodes)
-    return round(max(0.0, min(1.0, base)), 2)
 
 
 def _count_captured_words(nodes: List[Division]) -> int:
