@@ -69,9 +69,7 @@ existirem as receitas da seção 6.
    PARTE/LIVRO/BOOK x CAPÍTULO/CHAPTER com numeração própria consistente promovem
    hierarquia (com aviso); buraco ou duplicata na sequência de `detected_number`
    derruba a confiança daquela divisão.
-8. **Heading-lixo não vira capítulo.** Heading de topo sem papel e com poucas
-   palavras, tipo "by X", é candidato a `role="title_page"`, não a capítulo.
-9. **Confiança enxerga perda de conteúdo.** `diagnostics.text_coverage` é o balanço
+8. **Confiança enxerga perda de conteúdo.** `diagnostics.text_coverage` é o balanço
    palavras capturadas / palavras visíveis do miolo; abaixo de ~0,9 o parser avisa, e
    abaixo de `MIN_COVERAGE` (padrão 0,90) o `acervo ingest` recusa o livro sem
    `--force`. Sem esse balanço, uma perda de bloco inteiro sai com confiança alta.
@@ -153,7 +151,7 @@ dataclasses em `src/domain/parsing/`):
 {
   "number": 4,
   "path": "2.b4",
-  "type": "paragraph",       // paragraph|verse|pre|list|table
+  "type": "text",            // text|verse|quote|list|table|pre|note
   "text": "texto plano completo, sempre presente",
   "lines": [],               // verse/pre: uma entrada por linha
   "items": [],               // list: um item por li/dt+dd
@@ -171,7 +169,9 @@ dataclasses em `src/domain/parsing/`):
 ```
 
 `word_count` alimenta `Statistics.word_count` e também a heurística de segmentação
-que trata parágrafo de até 5 palavras como candidato a pseudo-heading.
+que trata parágrafo de até 5 palavras como candidato a pseudo-heading. Parágrafos
+`type="note"` não sobrevivem até aqui: são extraídos para `footnotes[]` e removidos
+da árvore antes da saída final, então nunca aparecem dentro de `divisions`.
 
 ## 5. Cascata de estratégias
 
@@ -218,3 +218,6 @@ Não bloqueiam nada; precisam de corpus ou decisão.
 - **`role` multilíngue de/es/it/la** — sem livro nesses idiomas no cache para validar.
 - **Figura como bloco no fluxo, com legenda** — hoje a ilustração fica pendurada na
   divisão (`Division.illustrations`), sem posição no meio do texto nem `figcaption`.
+- **Heading de topo sem papel** — um heading curto tipo "by X" ainda entra como
+  capítulo com `role="content"` em vez de virar `title_page` (visível na Apology,
+  id 1656). Precisa de regra própria; hoje só o preâmbulo solto vira `title_page`.
