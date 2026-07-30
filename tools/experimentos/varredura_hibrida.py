@@ -2,11 +2,11 @@
 
 Diferenca crucial para tools/avaliar_busca.py --varrer, que mede so' o vetor denso:
 aqui a coleccao temporaria recebe OS DOIS vetores (denso e esparso, mesmo forward
-pass do BGE-M3, mesma config IDF da producao) e a fusao usa `search.fusao.fundir`
+pass do BGE-M3, mesma config IDF da producao) e a fusao usa `domain.retrieval.rrf.fuse`
 de verdade — incluindo o colapso de trechos no fragmento pai.
 
-Sem Neo4j: a estrategia grafo fica fora por decisao explicita (medido em A/B que
-ela piora o ranking em 15/15 consultas onde faz diferenca).
+O acervo tem duas estrategias de recuperacao, densa e esparsa, e as duas estao
+aqui: a medicao cobre o pipeline inteiro.
 
 Dois modos de consulta:
   - verbatim: a frase do meio do fragmento, literal (favorece a esparsa)

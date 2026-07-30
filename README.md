@@ -4,11 +4,10 @@ Pré-requisitos: Docker Desktop rodando, Python 3.11+.
 
 ```bash
 pip install -r requirements.txt
-pip install -e .                                          # console script `acervo`
-python -m spacy download pt_core_news_sm en_core_web_sm    # modelos de idioma
+pip install -e .                # console script `acervo`
 copy .env.example .env          # Linux/macOS: cp .env.example .env
 
-acervo infra start                       # 1. sobe os bancos (Postgres/Qdrant/Neo4j)
+acervo infra start                       # 1. sobe os bancos (Postgres/Qdrant)
 acervo discover "plato"                  # 2. procura livros
 acervo ingest 1497                       # 3. ingere um deles
 acervo search "what is justice?"         # 4. pergunta
@@ -17,15 +16,11 @@ acervo list                              # 5. confere o estado do acervo
 
 Todos os comandos rodam a partir da raiz do repositório.
 
-Os dois modelos do spaCy são **obrigatórios**: a última etapa de `acervo ingest`
-extrai entidades e relações (spaCy + GLiNER + GLiREL) para povoar o grafo, e sem eles
-essa etapa falha para todos os fragmentos e a ingestão do livro é abortada com erro.
-
-`acervo list` mostra o estado do acervo por livro (`pg`/`idx`/`qd`/`neo`):
+`acervo list` mostra o estado do acervo por livro (`pg`/`idx`/`qd`):
 
 ```
-      id  title                                       cov     pg    idx     qd    neo  stage
-    1497  The Republic                             100.0%    503    502   2136    503  completed
+      id  title                                       cov     pg    idx     qd  stage
+    1497  The Republic                             100.0%    503    502   2136  completed
 ```
 
 > A coluna `qd` (pontos no Qdrant) é maior que `idx` (fragmentos indexáveis) por
@@ -42,8 +37,8 @@ Detalhes: [docs/COMO_USAR.md](docs/COMO_USAR.md) · [docs/COMANDOS.md](docs/COMA
 É o **acervo semântico**: baixa livros de domínio público do Project Gutenberg,
 entende a estrutura de cada um (capítulos, poemas, notas de rodapé, tabelas — cada
 livro do acervo foi digitado por um voluntário diferente, num HTML diferente),
-fragmenta, indexa em três bancos (texto + vetores + grafo) e responde perguntas em
-linguagem natural com passagens reais do acervo, sem usar LLM na busca.
+fragmenta, indexa em dois bancos (texto + vetores) e responde perguntas em
+linguagem natural com passagens reais do acervo, sem usar LLM em lugar nenhum.
 
 ```
 Project Gutenberg (HTML de mil formatos diferentes)
@@ -52,15 +47,15 @@ Project Gutenberg (HTML de mil formatos diferentes)
 BookStructure — árvore única, mesmo contrato não importa a origem do HTML
         │  fragment (src/application/chunking)
         ▼
-Fragment[] ──────┬──────────────┬───────────────┐
-                  │              │               │
-             Postgres        Qdrant           Neo4j
-           (texto, fonte   (denso+esparso,   (grafo estrutural +
-            de verdade)     por window)       grafo de conhecimento,
-                                               spaCy+GLiNER+GLiREL)
-                  │              │               │
-                  └──────┬───────┴───────┬───────┘
-                         acervo search (RRF sobre as 3 estratégias)
+Fragment[] ──────┬───────────────┐
+                 │               │
+             Postgres         Qdrant
+          (texto, fonte   (denso+esparso,
+           de verdade)      por window)
+                 │               │
+                 └───────┬───────┘
+                         │
+    acervo search (RRF sobre as 2 estratégias)
 ```
 
 Arquitetura completa (camadas, regra de dependência, glossário): [`CLAUDE.md`](CLAUDE.md).
@@ -73,7 +68,7 @@ Design e plano de implementação do refactor para Clean Architecture:
 |---|---|
 | `domain/` | Contratos (dataclasses), funções puras, portas (`Protocol`). Só stdlib. |
 | `application/` | Casos de uso — orquestram `domain` + portas. Nunca importam infraestrutura concreta. |
-| `infrastructure/` | Adaptadores concretos: parsing HTML, Postgres/Qdrant/Neo4j, embedding, LLM, config. |
+| `infrastructure/` | Adaptadores concretos: parsing HTML, Postgres/Qdrant, embedding, config. |
 | `presentation/` | CLI `acervo` — `presentation/cli/container.py` é o único composition root. |
 | `shared/` | Exceções, tipos, utilitários de texto — importável por todas as camadas. |
 

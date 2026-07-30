@@ -6,23 +6,29 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Acervo semântico** (semantic library): fetches public-domain books from the
 [Gutendex API](https://gutendex.com/books) + Project Gutenberg, parses them into a
-standardized structure, fragments them, and stores them across three databases
-(Postgres for text, Qdrant for dense+sparse vectors, Neo4j for structural and
-knowledge graphs) behind a single CLI, `acervo`. No LLM is required for ingestion or
-search — an entity/relation graph is extracted for free with spaCy+GLiNER+GLiREL; an
-LLM-based enrichment pass is available as an explicit opt-in on top of that.
+standardized structure, fragments them, and stores them across two databases
+(Postgres for text — the source of truth — and Qdrant for dense+sparse vectors)
+behind a single CLI, `acervo`. **No LLM is involved anywhere**: neither ingestion
+nor search calls a model other than the BGE-M3 embedder.
 
-The project went through a **Clean Architecture refactor** (branch
-`refactor/clean-architecture`, see `docs/superpowers/plans/2026-07-29-clean-architecture.md`
+There was a third store, Neo4j, holding a structural graph plus a knowledge graph
+extracted with spaCy+GLiNER+GLiREL, and an optional LLM enrichment pass on top of
+it. The whole subsystem was removed (branch `refactor/remove-graph-neo4j`, see
+`docs/superpowers/plans/2026-07-30-remover-grafo-neo4j.md` and
+`docs/superpowers/specs/2026-07-30-remover-grafo-neo4j-design.md`): it cost an extra
+container, three extra NLP models and two whole layers of code, and none of that
+survived the decision to make retrieval purely vectorial. Removal was total on
+purpose — half a graph would only leave dead data behind.
+
+The project also went through a **Clean Architecture refactor** (see
+`docs/superpowers/plans/2026-07-29-clean-architecture.md`
 and `docs/superpowers/specs/2026-07-29-clean-architecture-design.md`). Everything now
 lives under `src/`, layered `domain` → `application` → `infrastructure` →
 `presentation`, plus a cross-cutting `shared/`. The old flat packages
-(`gutendex_pro/`, `research/`, `infra/`, `comum/`, most of `search/`) are gone —
+(`gutendex_pro/`, `research/`, `infra/`, `comum/`, `search/`) are gone —
 `research`'s ideas live in `application/{parsing,chunking,documents,vector_store,
-graph,knowledge,retrieval,ingestion}` + `infrastructure/*`, `infra`'s in
+retrieval,ingestion}` + `infrastructure/*`, `infra`'s in
 `infrastructure/provisioning`, `comum`'s in `shared/` + `infrastructure/config`.
-`search/cli.py` survives only as a thin Portuguese-flag wrapper over
-`presentation.cli.commands.search`, for backward compatibility.
 
 **Identifiers, comments, docstrings, and CLI help are now in English** (this is the
 opposite of the pre-refactor convention — do not revert). Prose documentation
@@ -36,9 +42,9 @@ Source under `src/`, one top-level package per layer:
 ```
 domain/          — dataclasses (contracts), pure functions, Protocol ports. stdlib only.
 application/     — use cases: orchestrate domain + ports. No bs4/psycopg/qdrant_client/
-                   neo4j/torch/requests/openai imports — those are infrastructure's job.
-infrastructure/  — concrete adapters: HTTP clients, HTML parsing, Postgres/Qdrant/Neo4j
-                   repositories, the embedding model, the LLM client, config, logging.
+                   torch/requests imports — those are infrastructure's job.
+infrastructure/  — concrete adapters: HTTP clients, HTML parsing, Postgres/Qdrant
+                   repositories, the embedding model, config, logging.
 presentation/    — the `acervo` CLI: argument parsing, formatters, and
                    `presentation/cli/container.py`, the **composition root** — the only
                    place that instantiates concrete adapters and wires use cases together.
@@ -55,23 +61,20 @@ implements the `Protocol`s declared in each domain module's `ports.py`.
 that predates the container).
 
 Each domain sub-package (`domain/parsing`, `domain/chunking`, `domain/documents`,
-`domain/embeddings`, `domain/vector_store`, `domain/graph`, `domain/knowledge`,
-`domain/llm`, `domain/retrieval`, `domain/ingestion`) owns its own `ports.py` — read
-that file first when wiring a new adapter or use case for that concept.
+`domain/embeddings`, `domain/vector_store`, `domain/retrieval`, `domain/ingestion`)
+owns its own `ports.py` — read that file first when wiring a new adapter or use case
+for that concept.
 
 ## Commands
 
 ```bash
 pip install -r requirements.txt
 pip install -e .                                    # console script `acervo`
-python -m spacy download pt_core_news_sm en_core_web_sm   # required, see below
 
-acervo infra {start|stop|status|reset}               # the three databases' lifecycle
+acervo infra {start|stop|status|reset}               # the two databases' lifecycle
 acervo discover "<term>"                              # search Gutendex
 acervo ingest <id> [<id> ...] [--force]               # parse -> fragment -> write everywhere
-acervo list                                           # per-book status across the 3 stores
-acervo enrich <id> [<id> ...]                         # optional LLM pass (costs tokens)
-acervo consolidate <id> [<id> ...]                    # recompute the knowledge graph, free
+acervo list                                           # per-book status across the 2 stores
 acervo remove <id> [<id> ...]                         # delete a book everywhere
 acervo search "<question>" [--json] [--explain]       # read-only; the one thing users want
 acervo parse <id> --tree                              # parse only, print/save the structure
@@ -132,7 +135,7 @@ never fails.
   TOC removal. Below ~0.9 the parser warns; below `MIN_COVERAGE` (default 0.90)
   `acervo ingest` refuses the book unless `--force` is passed.
 
-## The pipeline behind `acervo ingest` (six stages)
+## The pipeline behind `acervo ingest` (four stages)
 
 `IngestBook` (`application/ingestion/ingest_book.py`), assembled by
 `presentation/cli/container.py`:
@@ -150,63 +153,49 @@ never fails.
    (`infrastructure/embeddings/bge_m3.py`), writes to Qdrant
    (`FragmentVectorRepository`, batched — a single unbatched upsert can exceed
    Qdrant's request-size limit on a long book).
-5. **write structural graph** — `StoreGraph` (`application/graph`) writes Layer 1 to
-   Neo4j: `Book`/`Division`/`Fragment` nodes and their edges, deterministic, no LLM.
-6. **extract knowledge** — `ExtractEntities` (`application/knowledge`) writes Layer 2:
-   spaCy segments sentences, GLiNER finds entities, GLiREL finds relations between
-   them, each vote becomes an `Assertion` row; `Consolidate` folds assertions into
-   `Entity`/`MENTIONS`/`RELATES` via noisy-OR aggregated first within each
-   `(provider, model)` then across distinct models. Mandatory — no LLM, no cost, and
-   `acervo ingest` fails the whole book if every fragment fails this stage (a spaCy
-   model that didn't load must not silently look like "ingested with 0 entities").
+The stage labels the CLI prints are `1/4 fetch and parse`, `2/4 fragment`,
+`3/4 text to Postgres`, `4/4 vectors to Qdrant` — the numbering lives in
+`_STAGE_LABELS` in `ingest_book.py` and nowhere else.
 
-**Progresso no terminal:** `IngestBook` é o dono do ciclo de vida das 6 etapas;
-`StoreVectors` e `ExtractEntities` recebem o mesmo reporter e só chamam
-`set_total`/`advance` por fragmento, sem nunca abrir etapa. Ver a seção
-"Progresso" abaixo para a regra geral.
-
-`acervo enrich` (`application/knowledge/enrich.py`) is the same `Assertion` shape,
-same `Consolidate`, but an LLM votes instead of GLiNER/GLiREL — an optional pass on
-top of an already-ingested book. Not resumable: reprocesses the whole book every call.
-
-**Entity type labels and relation verbs stay in Portuguese as DATA**
-(`domain/knowledge/entity.ENTITY_TYPES`, `domain/knowledge/assertion.RELATION_VERBS`)
-— they're prompted to GLiNER/GLiREL as zero-shot labels, and translating them could
-change what gets extracted (the multilingual model matches by label semantics). This
-is a deliberate, documented exception to the "identifiers in English" rule; revisit
-only with a measured before/after extraction comparison.
+**Progresso no terminal:** `IngestBook` é o dono do ciclo de vida das 4 etapas;
+`StoreVectors` recebe o mesmo reporter e só chama `set_total`/`advance` por
+fragmento, sem nunca abrir etapa. Ver a seção "Progresso" abaixo para a regra
+geral.
 
 ## `acervo search` (read-only)
 
-`SearchAcervo` (`application/retrieval/search_acervo.py`) fans out three strategies
-in parallel — `DenseStrategy`, `SparseStrategy` (Qdrant), `GraphStrategy` (Neo4j
-entity match, deterministic n-gram matching first, dense-vector fallback) — with
+`SearchAcervo` (`application/retrieval/search_acervo.py`) fans out two strategies
+in parallel — `DenseStrategy` and `SparseStrategy`, both over Qdrant — with
 graceful degradation (a strategy that times out or errors returns empty, not a
 crash), fuses with RRF (`domain/retrieval/rrf.py`, pure function, weights/k passed
 in, no config coupling), hydrates from Postgres
 (`PassageHydrationRepository`), and expands the top-3 with neighbours + cited notes
-(`Neighborhood`). The only write permission anywhere in `search` is logging an
-unanswered question to `dados/unanswered_questions.txt`
+(`Neighborhood`). The progress label is `searching (dense + sparse)`. The only write
+permission anywhere in `search` is logging an unanswered question to
+`dados/unanswered_questions.txt`
 (`infrastructure/logging/unanswered_log.py`) — never to the acervo itself.
 
-## Persisted data: still partly Portuguese
+## Persisted data
 
-Postgres/Neo4j/Qdrant schema and column/label names are now **English**
-(`schema_version = '2.0'`; see `infrastructure/persistence/postgres/schema.sql` and
-`infrastructure/persistence/neo4j/constraints.cypher`). A few **data values** —
-not identifiers — remain Portuguese by design, matching the ENTITY_TYPES/
-RELATION_VERBS exception above: `book_author.contribution` isn't (`author`/
-`translator` are English), but GLiNER/GLiREL-facing labels and the raw `content`
-JSONB blobs on `assertion` rows (built directly from model output, keyed `nome`/
-`tipo`/`origem_caminho`/`confianca`) are Portuguese. Don't "fix" these without
-checking `domain/knowledge/entity.py` and `assertion.py` first.
+Postgres schema and column names are **English**, and so are the enumerated data
+values (`book_author.contribution` is `author`/`translator`) — `schema_version` is
+now `'3.0'`, and the eight tables in
+`infrastructure/persistence/postgres/schema.sql` are `book`, `author`,
+`book_author`, `division`, `fragment`, `note`, `ingestion` and `schema_version`.
+The `assertion`, `enrichment` and `enrichment_batch` tables went away with the
+graph, along with the Portuguese-keyed JSONB blobs they held. The only Portuguese
+left in the stores is the book text itself, when the book is in Portuguese.
+
+**There is deliberately no migration.** A database provisioned before the removal
+keeps those three tables sitting there, orphaned and unread; nothing writes to them
+and nothing breaks. `acervo infra reset` is the way to get a clean schema.
 
 ## Progresso (`shared/contracts/progress.py`)
 
 Porta transversal `ProgressReporter` — `plan`/`begin_stage`/`set_total`/
 `advance`/`detail`/`end_stage`/`note`/`paused`. Fica em `shared` porque quem
-reporta vai de `application` (ingestão, enriquecimento, consolidação) a
-`infrastructure` (`provisioning/lifecycle`, repositórios Qdrant/Neo4j, o
+reporta vai de `application` (ingestão, vetorização) a
+`infrastructure` (`provisioning/lifecycle`, repositórios Qdrant, o
 carregamento do BGE-M3).
 
 - `plan(labels)` anuncia todas as etapas antes da primeira abrir, para o painel
@@ -221,16 +210,11 @@ carregamento do BGE-M3).
 
 **Regra de propriedade da etapa:** quem conhece o *nome e a numeração* da etapa
 chama `begin_stage`/`end_stage`; o que roda dentro dela só reporta a própria
-contagem (`set_total`/`advance`). Por isso `IngestBook` abre as 6 etapas e
-`StoreVectors`/`ExtractEntities`/`Enrich` nunca abrem nenhuma — são chamados
-por comandos diferentes e não sabem que número são. `lifecycle._wait_ready` é a
-exceção legítima: ele é dono da própria etapa **e** já sabe o total, então passa
-`begin_stage(total=3)`.
-
-`Consolidate` recebe reporter **só** na instância que o comando
-`acervo consolidate` usa. As instâncias aninhadas dentro de `ExtractEntities` e
-`Enrich` ficam em `NullProgress`: elas rodam dentro de uma etapa que não é
-delas, e um `set_total` ali zeraria a barra de quem chamou.
+contagem (`set_total`/`advance`). Por isso `IngestBook` abre as 4 etapas e
+`StoreVectors` nunca abre nenhuma — é chamado por comandos diferentes e não sabe
+que número é. `lifecycle._wait_ready` é a exceção legítima: ele é dono da própria
+etapa **e** já sabe o total (um por serviço), então passa
+`begin_stage(total=len(pending))`.
 
 O default em todo lugar é `NullProgress`, então testes e scripts não passam
 nada. Só a CLI injeta `presentation/progress/rich_reporter.RichProgress`, que
@@ -261,13 +245,18 @@ voltam.
   `infrastructure`/`presentation` either). `tests/test_dependency_rule.py` enforces
   this and also bans third-party imports (`bs4`, `psycopg`, `qdrant_client`, `neo4j`,
   `FlagEmbedding`, `torch`, `requests`, `openai`, `dotenv`, `spacy`, `gliner`,
-  `glirel`) inside `domain/`.
+  `glirel`, `rich`) inside `domain/`. `neo4j`/`spacy`/`gliner`/`glirel`/`openai` are
+  no longer dependencies at all and stay on that list on purpose, as a tripwire
+  against reintroducing the graph; `tests/test_stores.py` guards the same line for
+  the whole of `src/`.
 - `presentation/cli/container.py` is the single composition root — new use cases get
   wired there, not scattered `if __name__ == "__main__"` instantiation.
 - New dependencies go in `requirements.txt`; `domain/` itself stays stdlib-only even
   as the rest of the tree isn't dependency-light anymore.
-- Fixed service versions: `postgres:16`, `qdrant/qdrant:v1.12.4`, `neo4j:5.26` (see
-  `docker-compose.yml`). Note: those three services are bind-mounted to
-  `dados/{postgres,qdrant,neo4j}/`, not named Docker volumes — `docker compose down
+- Fixed service versions: `postgres:16` and `qdrant/qdrant:v1.12.4` (see
+  `docker-compose.yml`). Note: both services are bind-mounted to
+  `dados/{postgres,qdrant}/`, not named Docker volumes — `docker compose down
   -v` does **not** clear that data; `infrastructure/provisioning/lifecycle.wipe()`
-  removes the directories explicitly for this reason.
+  removes the directories explicitly for this reason. `wipe()` also removes
+  `dados/neo4j/` on purpose, to clean up acervos provisioned before the graph was
+  removed.

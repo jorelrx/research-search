@@ -10,33 +10,29 @@ Todos os comandos rodam a partir da raiz do repositório (`PYTHONPATH=src`, ou
 `pip install -e .` para o console script `acervo`). Para o passo a passo com
 explicação de cada saída, veja [`COMO_USAR.md`](COMO_USAR.md).
 
-## `infra` — sobe/derruba/inspeciona os três bancos
+## `infra` — sobe/derruba/inspeciona os dois bancos
 
 | Comando/flag | O que faz |
 |---|---|
-| `acervo infra start` | Sobe Postgres/Qdrant/Neo4j (Docker Compose), espera o healthcheck de cada um, aplica o esquema SQL, cria as coleções do Qdrant e as constraints do Neo4j. Idempotente. |
+| `acervo infra start` | Sobe Postgres/Qdrant (Docker Compose), espera o healthcheck de cada um, aplica o esquema SQL e cria as coleções do Qdrant. Idempotente. |
 | `acervo infra stop` | Derruba os containers e a rede Docker. Os dados ficam nos bind mounts em `dados/` — não são apagados. |
-| `acervo infra status` | Reporta a saúde dos três bancos (`ok`/`DOWN`) e, se todos `ok`, a contagem de livros/fragmentos no acervo. Sai com código `1` se algum serviço estiver `DOWN`. |
-| `acervo infra reset` | **Apaga todos os dados dos três bancos, sem volta.** Pede confirmação digitando literalmente `APAGAR`; qualquer outra entrada cancela. Depois de zerar, sobe a infraestrutura de novo (vazia). |
+| `acervo infra status` | Reporta a saúde dos dois bancos (`ok`/`DOWN`) e, se ambos `ok`, a contagem de livros/fragmentos no acervo. Sai com código `1` se algum serviço estiver `DOWN`. |
+| `acervo infra reset` | **Apaga todos os dados dos dois bancos, sem volta.** Pede confirmação digitando literalmente `APAGAR`; qualquer outra entrada cancela. Depois de zerar, sobe a infraestrutura de novo (vazia). |
 
 Exemplo de saída — `acervo infra start` (primeira subida):
 
 ```
  postgres Pulling / Pulled
- neo4j Pulling / Pulled
  qdrant Pulling / Pulled
  Network research_default  Created
  Container acervo-postgres  Started
  Container acervo-qdrant  Started
- Container acervo-neo4j  Started
 starting the containers…
   qdrant: ready
   postgres: ready
-  neo4j: ready
 applying the Postgres schema…
 creating the Qdrant collections…
-  created: fragments, divisions, entities
-applying the Neo4j constraints…
+  created: fragments, divisions
 infrastructure ready.
 ```
 
@@ -44,8 +40,7 @@ Exemplo de saída — `acervo infra status` (acervo com livros ingeridos):
 
 ```
   ok    postgres   PostgreSQL 16.14 (Debian 16.14-1.pgdg13+1) on x86_64-pc-linux-gnu
-  ok    qdrant     3 collections
-  ok    neo4j      connected
+  ok    qdrant     2 collections
 
   acervo: 1 books · 503 fragments (502 indexable)
 ```
@@ -55,12 +50,15 @@ Exemplo de saída — `acervo infra status` com os containers derrubados:
 ```
   DOWN  postgres   connection timeout expired
   DOWN  qdrant     [WinError 10061] no connection could be made because the target machine actively refused it
-  DOWN  neo4j      Couldn't connect to localhost:7687 (resolved to ('[::1]:7687', '127.0.0.1:7687')):
 
-  3 service(s) down. run:  acervo infra start
+  2 service(s) down. run:  acervo infra start
 ```
 
-## Comandos que escrevem no acervo (`discover`, `ingest`, `enrich`, `consolidate`, `remove`)
+> `acervo infra reset` também apaga `dados/neo4j/`, se existir: o acervo já teve um
+> terceiro banco, e um diretório provisionado antes da remoção continuaria ocupando
+> disco sem nunca mais ser lido.
+
+## Comandos que escrevem no acervo (`discover`, `ingest`, `remove`)
 
 | Comando | Args | Flags | O que faz |
 |---|---|---|---|
@@ -69,12 +67,10 @@ Exemplo de saída — `acervo infra status` com os containers derrubados:
 | | | `--limit N` | Quantos resultados trazer da API (padrão `10`). |
 | | | `--ingest-all` | Depois de listar, ingere automaticamente todos os resultados encontrados. |
 | | | `--force` | Combinado com `--ingest-all`, ignora a porta de cobertura mínima em cada ingestão. |
-| `ingest` | `ids` (um ou mais, obrigatório) | | Para cada id, roda os 6 passos: obtém e parseia o livro (contrato V5), fragmenta, grava texto no Postgres, vetoriza+grava no Qdrant, grava o grafo estrutural no Neo4j e extrai o grafo de conhecimento (spaCy+GLiNER+GLiREL, sem LLM). Para na etapa 1 se a cobertura de texto ficar abaixo de `MIN_COVERAGE` (padrão 90%). Imprime `balance: N ingested · M failed` ao final; sai com código `1` se `M > 0`. |
+| `ingest` | `ids` (um ou mais, obrigatório) | | Para cada id, roda os 4 passos: obtém e parseia o livro (contrato V5), fragmenta, grava texto no Postgres e vetoriza+grava no Qdrant. Para na etapa 1 se a cobertura de texto ficar abaixo de `MIN_COVERAGE` (padrão 90%). Imprime `balance: N ingested · M failed` ao final; sai com código `1` se `M > 0`. |
 | | | `--force` | Ignora a porta de cobertura mínima (ingere mesmo com texto parcialmente perdido pelo parser). |
-| `list` | | | Lista os livros já no acervo: id, título, cobertura, contagem de fragmentos nos três bancos e etapa da ingestão (`completed`, `text`, `vectors`, `graph`, `knowledge` ou `no ingestion`). Mostra `partial` quando as contagens não fecham. |
-| `enrich` | `ids` (um ou mais, obrigatório) | | **Opcional.** Passe de LLM sobre um livro já ingerido: monta janelas de fragmentos (~`EXTRACTION_BATCH` tokens), pede ao modelo entidades e relações, grava tudo como asserções e consolida no grafo ao final. Custa tokens. Configurado por `LLM_PROVIDER`/`LLM_MODEL` no `.env`. |
-| `consolidate` | `ids` (um ou mais, obrigatório) | | Recalcula `Entity`/`MENTIONS`/`RELATES` no Neo4j a partir das asserções já gravadas no Postgres. Não chama LLM e não custa nada — rode depois de mudar `model_tier` ou a fórmula de peso. Já roda sozinho no fim de `ingest` e de `enrich`. |
-| `remove` | `ids` (um ou mais, obrigatório) | | Remove um ou mais livros do acervo — Neo4j primeiro, depois Qdrant, depois Postgres (ordem inversa da escrita, para nunca sobrar órfão). |
+| `list` | | | Lista os livros já no acervo: id, título, cobertura, contagem de fragmentos nos dois bancos e etapa da ingestão (`completed`, `text`, `vectors` ou `no ingestion`). Mostra `partial` quando as contagens não fecham. |
+| `remove` | `ids` (um ou mais, obrigatório) | | Remove um ou mais livros do acervo — Qdrant primeiro, depois Postgres (ordem inversa da escrita, para nunca sobrar órfão). |
 
 Exemplo de saída — `acervo discover "plato"`:
 
@@ -90,30 +86,29 @@ Exemplo de saída — `acervo discover "plato"`:
  ingest:  acervo ingest 1656 1658 55201 1600 1636
 ```
 
-Exemplo de saída — `acervo ingest 1497` (execução real):
+Exemplo de saída — `acervo ingest 1497` (com a saída redirecionada; num terminal as
+mesmas quatro etapas viram um painel ao vivo, com barra de progresso):
 
 ```
-=== book 1497 ===
-1/6 fetching and parsing…
-    The Republic · coverage 100.0% · confidence 0.98
-2/6 fragmenting…
-    503 fragments (502 indexable)
-3/6 writing text to Postgres…
-4/6 vectorising and writing to Qdrant…
-5/6 writing structural graph to Neo4j…
-6/6 extracting knowledge (spaCy+GLiNER+GLiREL, no LLM)…
-    free knowledge 1497 · local:gliner_glirel · 502 fragments · 502 ok · 0 error
-    done: 503 fragments · 2136 vectors
-
+loading models
+  24.8s
+  · 1/4 fetch and parse
+  · 2/4 fragment
+  · 3/4 text to Postgres
+  · 4/4 vectors to Qdrant
+  book 1497
+1/4 fetch and parse
+  coverage 100.0% · 9.7s
+  The Republic · strategy headings · confidence 0.98
+2/4 fragment
+  503 fragments (502 indexable) · 0.4s
+3/4 text to Postgres
+  503 fragments · 2.2s
+4/4 vectors to Qdrant
+  2136 vectors · 341.6s
+  done: 503 fragments · 2136 vectors
 balance: 1 ingested · 0 failed
 ```
-
-As etapas 5 e 6 povoam o Neo4j: a **5** escreve a Camada 1 (grafo estrutural — nós
-`Book`/`Division`/`Fragment` e suas arestas) e a **6** escreve a Camada 2 (grafo de
-conhecimento — `Entity`, `MENTIONS`, `RELATES`). As duas são **obrigatórias**: não
-há flag para pular. A etapa 6 depende dos modelos de idioma do spaCy
-(`python -m spacy download pt_core_news_sm en_core_web_sm`); sem eles ela falha em
-todos os fragmentos e a ingestão do livro é abortada com erro.
 
 Quando a cobertura fica abaixo de `MIN_COVERAGE` e `--force` não foi passado, a
 etapa 1 imprime até 5 avisos do parser e levanta `InsufficientCoverage`; `acervo
@@ -124,45 +119,20 @@ entre os falhos.
 Exemplo de saída — `acervo list` (execução real):
 
 ```
-      id  title                                       cov     pg    idx     qd    neo  stage
-    1497  The Republic                             100.0%    503    502   2136    503  completed
+      id  title                                       cov     pg    idx     qd  stage
+    1497  The Republic                             100.0%    503    502   2136  completed
 ```
 
-As quatro contagens são o teste de consistência entre bancos: `pg` é o total de
-fragmentos no Postgres, `idx` são só os **indexáveis**, `qd` são os pontos no Qdrant e
-`neo` são os nós `Fragment` no Neo4j.
+As três contagens são o teste de consistência entre os dois bancos: `pg` é o total de
+fragmentos no Postgres, `idx` são só os **indexáveis** e `qd` são os pontos no Qdrant.
 
 > A coluna `qd` (pontos no Qdrant) é maior que `idx` (fragmentos indexáveis) por
 > construção: o índice guarda um ponto por **window** de ~150 palavras, e um
 > fragmento tem vários. Ver `docs/superpowers/specs/2026-07-28-recuperacao-small-to-big-design.md`.
 
-O esperado é `qd >= idx` e `pg == neo` — o Qdrant só recebe fragmentos indexáveis
-(e vários pontos por fragmento), enquanto o Neo4j recebe todos os fragmentos (um nó
-cada). Quando a etapa está `completed` mas `qd < idx` ou `pg != neo`, a coluna vira
+O esperado é `qd >= idx` — o Qdrant só recebe fragmentos indexáveis (e vários pontos
+por fragmento). Quando a etapa está `completed` mas `qd < idx`, a coluna vira
 `partial`; reingerir o livro (`acervo ingest <id>`) costuma resolver.
-
-### Enriquecimento por LLM e consolidação
-
-O grafo de conhecimento (`Entity`, `MENTIONS`, `RELATES`) é povoado de graça na
-etapa 6 de `ingest`. `enrich` é um passe **opcional e adicional**, que paga tokens
-para um LLM ler o mesmo livro e votar de novo:
-
-```bash
-acervo enrich 1656       # passe de LLM (custa tokens)
-acervo consolidate 1656  # recalcula os pesos (de graça)
-```
-
-Os dois caminhos gravam na mesma tabela `assertion` — nenhum sobrescreve o outro, é
-um livro-razão append-only. `consolidate` combina os votos por **noisy-OR**: agrega
-primeiro dentro de cada `(provider, model)`, pegando o voto mais forte daquele
-modelo, e só então combina modelos **distintos**. Por isso rodar o mesmo modelo
-várias vezes não aumenta o peso de nada — só um segundo modelo concordando aumenta.
-As propriedades `weight`, `agreement` (quantos modelos distintos) e `models` de cada
-nó `Entity` registram esse cálculo.
-
-> `enrich` **não é resumível**: cada chamada abre um passe novo e reprocessa o
-> livro inteiro do zero, inclusive as janelas que já tinham dado certo antes. Depois
-> de uma falha parcial, rodar de novo custa o livro inteiro em tokens.
 
 ## `search` — só lê do acervo, nunca escreve (exceto o registro de lacunas)
 
@@ -180,13 +150,13 @@ nó `Entity` registram esse cálculo.
 | | `--explain` | Mostra, por passagem, o score bruto de cada estratégia que a encontrou. |
 | | `--json` | Imprime o resultado no contrato JSON estável em vez do texto formatado (nada em `stdout` além do JSON — seguro para `| python -m json.tool` ou pipes). |
 
-Exemplo de saída — `acervo search "what is justice?"` (execução real, acervo com só
+Exemplo de saída — `acervo search "what is justice?"` (acervo com só
 *The Republic*):
 
 ```
 "what is justice?"          8 passages · 178 candidates · 11740 ms
 
-┌ 1 ─ score 0.039 ─ dense+graph+sparse ──────────────────────
+┌ 1 ─ score 0.039 ─ dense+sparse ────────────────────────────
 │ The Republic › INTRODUCTION AND ANALYSIS
 │ The Republic · Plato
 │ path 2.f15 · voice translator · confidence 1.00
