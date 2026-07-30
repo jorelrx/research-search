@@ -107,49 +107,6 @@ class Settings:
     divisions_collection: str = "divisions"
     entities_collection: str = "entities"
 
-    # LLM (enrichment)
-    llm_provider: str = field(default_factory=lambda: _text("LLM_PROVIDER", "local"))
-    llm_model: str = field(default_factory=lambda: _text("LLM_MODEL", "qwen/qwen3.5-9b"))
-    llm_base_url: str = field(default_factory=lambda: _text(
-        "LLM_BASE_URL", "http://localhost:1234/v1"))
-    llm_api_key: str = field(default_factory=lambda: _text("LLM_API_KEY", "lm-studio"))
-    llm_timeout: int = field(default_factory=lambda: _integer("LLM_TIMEOUT", 120))
-    extraction_batch: int = field(default_factory=lambda: _integer("EXTRACTION_BATCH", 3000))
-    # On reasoning models (gpt-5*, o*) this ceiling covers reasoning + answer:
-    # too low and the reasoning eats it all, returning content='' with
-    # finish_reason='length'. 16000 gives headroom for a 3000-token batch.
-    max_output_tokens: int = field(default_factory=lambda: _integer(
-        "MAX_OUTPUT_TOKENS", 16000))
-    # 'minimal'|'low'|'medium'|'high' — only real OpenAI uses this; empty
-    # disables sending the parameter (LM Studio and non-reasoning models
-    # reject an unknown parameter).
-    llm_reasoning_effort: str = field(default_factory=lambda: _text(
-        "LLM_REASONING_EFFORT", "low"))
-
-    model_tier: dict = field(default_factory=lambda: {
-        "local:qwen/qwen3.5-9b": (0.40, "low"),
-        "openai:gpt-4o-mini": (0.60, "medium"),
-        "openai:gpt-4o": (0.85, "high"),
-        "local:gliner_glirel": (0.35, "low"),
-    })
-    default_tier: tuple = (0.50, "medium")
-
-    # free extraction (Layer 2, mandatory at ingest, no LLM)
-    gliner_model: str = field(default_factory=lambda: _text(
-        "GLINER_MODEL", "urchade/gliner_multi"))
-    glirel_model: str = field(default_factory=lambda: _text(
-        "GLIREL_MODEL", "jackboyla/glirel-large-v0"))
-    spacy_model_pt: str = field(default_factory=lambda: _text(
-        "SPACY_MODEL_PT", "pt_core_news_sm"))
-    spacy_model_en: str = field(default_factory=lambda: _text(
-        "SPACY_MODEL_EN", "en_core_web_sm"))
-
-    gliner_word_limit: int = field(default_factory=lambda: _integer(
-        "GLINER_WORD_LIMIT", 250))
-    gliner_threshold: float = field(default_factory=lambda: _real("GLINER_THRESHOLD", 0.5))
-    glirel_threshold: float = field(default_factory=lambda: _real("GLIREL_THRESHOLD", 0.3))
-    glirel_top_k: int = field(default_factory=lambda: _integer("GLIREL_TOP_K", 1))
-
 
 @lru_cache(maxsize=1)
 def settings() -> Settings:

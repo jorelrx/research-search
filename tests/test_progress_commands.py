@@ -5,54 +5,10 @@ infrastructure lifecycle the other `acervo` commands drive.
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
-from application.knowledge.consolidate import Consolidate
 from infrastructure.provisioning import lifecycle
 from tests.test_progress import SpyProgress
-
-
-def _assertion_row(model: str = "gliner_glirel", confidence: float = 0.8) -> dict:
-    return {"provider": "local", "model": model, "tier": 1.0, "confidence": confidence,
-            "book_id": 1342, "source_path": "1.f1",
-            "content": {"nome": "Sócrates", "tipo": "pessoa"}}
-
-
-def test_consolidate_advances_over_entities_and_relations() -> None:
-    progress = SpyProgress()
-    consolidate = Consolidate(
-        assertions=SimpleNamespace(
-            affected_entities=lambda book_ids: ["socrates", "platao"],
-            mention_rows=lambda key: [_assertion_row()],
-            relation_groups=lambda book_ids: {
-                ("socrates", "INFLUENCIA", "platao"): [_assertion_row()]}),
-        graph=SimpleNamespace(store_entity=lambda *a, **k: None,
-                              store_mention=lambda *a, **k: None,
-                              store_relation=lambda *a, **k: None),
-        progress=progress,
-    )
-
-    consolidate([1342])
-
-    assert ("set_total", 3) in progress.calls          # 2 entities + 1 relation
-    assert progress.names().count("advance") == 3
-
-
-def test_consolidate_reports_nothing_by_default() -> None:
-    """`ExtractEntities` and `Enrich` call `Consolidate` from inside a stage
-    they do not own — the nested call must not touch that stage's bar."""
-    consolidate = Consolidate(
-        assertions=SimpleNamespace(
-            affected_entities=lambda book_ids: [],
-            mention_rows=lambda key: [],
-            relation_groups=lambda book_ids: {}),
-        graph=SimpleNamespace(store_entity=lambda *a, **k: None,
-                              store_mention=lambda *a, **k: None,
-                              store_relation=lambda *a, **k: None),
-    )
-    assert consolidate([1342]) == {"entities": 0}
 
 
 def test_lifecycle_start_reports_through_progress(monkeypatch: pytest.MonkeyPatch) -> None:
