@@ -7,13 +7,8 @@ from application.chunking.chunk_book import ChunkBook
 from application.chunking.slice_windows import SliceWindows
 from application.documents.discover_books import DiscoverBooks
 from application.documents.fetch_book import FetchBook
-from application.graph.remove_graph import RemoveGraph
-from application.graph.store_graph import StoreGraph
 from application.ingestion.ingest_book import IngestBook
 from application.ingestion.remove_book import RemoveBook
-from application.knowledge.consolidate import Consolidate
-from application.knowledge.extract_entities import ExtractEntities
-from application.knowledge.resolve_entity import ResolveEntity
 from application.parsing.parse_document import ParseDocument
 from application.retrieval.log_unanswered import LogUnanswered
 from application.retrieval.neighborhood import Neighborhood
@@ -26,17 +21,7 @@ from infrastructure.config.settings import settings
 from infrastructure.embeddings.bge_m3 import BgeM3
 from infrastructure.gutendex.client import GutendexSource
 from infrastructure.logging.unanswered_log import FileUnansweredLog
-import infrastructure.nlp.spacy_gliner_glirel as nlp
 from infrastructure.parsing.gutenberg_parser import GutenbergParser
-from infrastructure.persistence.neo4j.repositories.knowledge_graph_repository import (
-    KnowledgeGraphRepository,
-)
-from infrastructure.persistence.neo4j.repositories.structure_graph_repository import (
-    StructureGraphRepository,
-)
-from infrastructure.persistence.postgres.repositories.assertion_repository import (
-    AssertionRepository,
-)
 from infrastructure.persistence.postgres.repositories.book_repository import BookRepository
 from infrastructure.persistence.postgres.repositories.fragment_repository import (
     FragmentRepository,
@@ -49,9 +34,6 @@ from infrastructure.persistence.postgres.repositories.passage_hydration_reposito
     PassageHydrationRepository,
 )
 from infrastructure.persistence.qdrant.repositories.dense_strategy import DenseStrategy
-from infrastructure.persistence.qdrant.repositories.entity_index_repository import (
-    EntityIndexRepository,
-)
 from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
     FragmentVectorRepository,
 )
@@ -81,20 +63,7 @@ def build(progress: ProgressReporter | None = None) -> Container:
 
     fragments = FragmentRepository()
     books = BookRepository()
-    assertions = AssertionRepository()
     notes = NoteRepository()
-
-    resolve_entity = ResolveEntity(embedding_model, EntityIndexRepository())
-    extraction_tier, extraction_label = s.model_tier.get(
-        "local:gliner_glirel", s.default_tier)
-    extract_entities = ExtractEntities(
-        nlp=nlp, resolve_entity=resolve_entity, assertions=assertions,
-        consolidate=Consolidate(assertions, KnowledgeGraphRepository()),
-        gliner_word_limit=s.gliner_word_limit, gliner_threshold=s.gliner_threshold,
-        glirel_threshold=s.glirel_threshold, glirel_top_k=s.glirel_top_k,
-        tier=extraction_tier, tier_label=extraction_label,
-        progress=progress,
-    )
 
     ingest_book = IngestBook(
         fetch_book=FetchBook(source=source, parser=parser, progress=progress),
@@ -106,15 +75,12 @@ def build(progress: ProgressReporter | None = None) -> Container:
             SliceWindows(WindowPolicy(
                 target=s.window_target, overlap_sentences=s.window_overlap_sentences)),
             progress=progress),
-        store_graph=StoreGraph(StructureGraphRepository(progress=progress)),
-        extract_entities=extract_entities,
         state=IngestionStateRepository(), min_coverage=s.min_coverage,
         progress=progress,
     )
 
     remove_book = RemoveBook(
-        graph=StructureGraphRepository(), vectors=FragmentVectorRepository(),
-        fragments=fragments, books=books,
+        vectors=FragmentVectorRepository(), fragments=fragments, books=books,
     )
 
     search_acervo = SearchAcervo(

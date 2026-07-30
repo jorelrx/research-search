@@ -7,8 +7,6 @@ from typing import Protocol
 
 from application.chunking.chunk_book import ChunkBook
 from application.documents.fetch_book import FetchBook
-from application.graph.store_graph import StoreGraph
-from application.knowledge.extract_entities import ExtractEntities
 from application.vector_store.store_vectors import StoreVectors
 from domain.chunking.fragment import Fragment
 from domain.documents.ports import BookWriter, FragmentWriter, IngestionStateWriter
@@ -19,14 +17,12 @@ from shared.exceptions import InsufficientCoverage
 
 
 # Kept short on purpose: a long label squeezes the bar's own columns, and the
-# panel shows all six at once.
+# panel shows all four at once.
 _STAGE_LABELS = (
-    "1/6 fetch and parse",
-    "2/6 fragment",
-    "3/6 text to Postgres",
-    "4/6 vectors to Qdrant",
-    "5/6 graph to Neo4j",
-    "6/6 knowledge",
+    "1/4 fetch and parse",
+    "2/4 fragment",
+    "3/4 text to Postgres",
+    "4/4 vectors to Qdrant",
 )
 
 
@@ -45,13 +41,11 @@ class IngestBook:
     structure_writer: BookStructureWriter
     fragments: FragmentWriter
     store_vectors: StoreVectors
-    store_graph: StoreGraph
-    extract_entities: ExtractEntities
     state: IngestionStateWriter
     min_coverage: float
-    # Owns the stage lifecycle. `store_vectors` and `extract_entities` share
-    # this reporter but only advance inside the stage opened for them here —
-    # the `n/6` numbering lives in one place.
+    # Owns the stage lifecycle. `store_vectors` shares this reporter but only
+    # advances inside the stage opened for it here — the `n/4` numbering lives
+    # in one place.
     progress: ProgressReporter = field(default_factory=NullProgress)
 
     def __call__(self, book_id: int, force: bool = False) -> dict:
@@ -111,26 +105,6 @@ class IngestBook:
             self.progress.end_stage()
             raise
         self.progress.end_stage(f"{sent} vectors")
-
-        self.progress.begin_stage(_STAGE_LABELS[4])
-        try:
-            self.store_graph(structure, fragments)
-            self.state.mark_stage(book_id, stage.GRAPH, stage.OK)
-        except Exception as error:                                     # noqa: BLE001
-            self.state.mark_stage(book_id, stage.GRAPH, stage.ERROR, str(error))
-            self.progress.end_stage()
-            raise
-        self.progress.end_stage()
-
-        self.progress.begin_stage(_STAGE_LABELS[5])
-        try:
-            knowledge = self.extract_entities(book_id)
-            self.state.mark_stage(book_id, stage.KNOWLEDGE, stage.OK)
-        except Exception as error:                                     # noqa: BLE001
-            self.state.mark_stage(book_id, stage.KNOWLEDGE, stage.ERROR, str(error))
-            self.progress.end_stage()
-            raise
-        self.progress.end_stage(f"{knowledge['ok']} ok · {knowledge['error']} error")
 
         self.state.mark_stage(book_id, stage.COMPLETED, stage.OK)
         self.progress.note(f"done: {saved} fragments · {sent} vectors")

@@ -23,10 +23,10 @@ def run(args: argparse.Namespace) -> int:
         finally:
             progress.end_stage()
 
-        # One stage per book rather than a bar: `RemoveBook` is four store
+        # One stage per book rather than a bar: `RemoveBook` is three store
         # deletions, not a loop worth counting.
         for book_id in args.ids:
-            progress.begin_stage(f"removing {book_id} from Neo4j, Qdrant, Postgres")
+            progress.begin_stage(f"removing {book_id} from Qdrant, Postgres")
             try:
                 container.remove_book(book_id)
             finally:
