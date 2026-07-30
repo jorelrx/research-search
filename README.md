@@ -146,7 +146,7 @@ regressão por snapshot**, que roda 100% offline (parseia os HTMLs já em
 `.cache_gutendex/`, sem tocar a API):
 
 ```bash
-python tools/snapshot.py                  # compara com tests/snapshots/v5/ — sai !=0 se algo mudou
+python tools/snapshot.py                  # compara com tests/snapshots/ — sai !=0 se algo mudou
 python tools/snapshot.py --update         # (re)grava as baselines após uma mudança intencional
 python tools/snapshot.py --ids 11 55201   # só um subconjunto
 ```
@@ -170,4 +170,4 @@ O corpus em `.cache_gutendex/` cobre as 5 formas distintas de marcação observa
 | `43098` | Selected Works of Voltairine | 🟣 coletânea heterogênea (poesia em `span`) |
 
 Análise detalhada das famílias e do modelo em
-[`docs/modelo_estruturado_v5.md`](docs/modelo_estruturado_v5.md).
+[`docs/modelo_estruturado.md`](docs/modelo_estruturado.md).

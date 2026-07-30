@@ -58,7 +58,7 @@ def parse_from_cache(book_id: str) -> Dict[str, Any]:
 
 
 def snapshot_path(book_id: str) -> Path:
-    return SNAP_DIR / "v5" / f"{book_id}.json"
+    return SNAP_DIR / f"{book_id}.json"
 
 
 def serialize(data: Dict[str, Any]) -> str:
@@ -79,7 +79,7 @@ def main(argv: List[str] | None = None) -> int:
             except (ValueError, OSError):
                 pass
 
-    (SNAP_DIR / "v5").mkdir(parents=True, exist_ok=True)
+    SNAP_DIR.mkdir(parents=True, exist_ok=True)
     ids = args.ids or ids_from_cache()
     if not ids:
         print("no HTML in .cache_gutendex/", file=sys.stderr)
@@ -92,16 +92,16 @@ def main(argv: List[str] | None = None) -> int:
         fam = FAMILIES.get(book_id, "?")
         if args.update:
             target.write_text(current, encoding="utf-8")
-            print(f"  written v5 {book_id:>6}  [{fam}]")
+            print(f"  written {book_id:>6}  [{fam}]")
             continue
         if not target.exists():
-            print(f"  MISSING v5 {book_id:>6}  (run --update)")
-            divergent.append(f"v5/{book_id}")
+            print(f"  MISSING {book_id:>6}  (run --update)")
+            divergent.append(book_id)
         elif target.read_text(encoding="utf-8") != current:
-            print(f"  DIFFERS v5 {book_id:>6}  [{fam}]")
-            divergent.append(f"v5/{book_id}")
+            print(f"  DIFFERS {book_id:>6}  [{fam}]")
+            divergent.append(book_id)
         else:
-            print(f"  ok      v5 {book_id:>6}")
+            print(f"  ok      {book_id:>6}")
 
     if args.update:
         print(f"\n{len(ids)} baselines written to {SNAP_DIR}")

@@ -83,13 +83,12 @@ Full flag reference: `docs/COMANDOS.md`. Walkthrough with example output:
 **Snapshot regression harness** (offline; no API/network — parses cached HTMLs):
 
 ```bash
-python tools/snapshot.py            # compare against tests/snapshots/v5/ (exit !=0 on diff)
+python tools/snapshot.py            # compare against tests/snapshots/ (exit !=0 on diff)
 python tools/snapshot.py --update   # (re)write baselines after an intended change
 ```
 
 The 8 cached books cover the 5 observed HTML families (see
-`docs/modelo_estruturado_v5.md`). Only the V5 contract exists now (V4 was
-discontinued during the refactor — see Task 2 of the clean-architecture plan). Run it
+`docs/modelo_estruturado.md`). There is a single output contract. Run it
 before/after any parsing heuristic change; only `--update` when the diff is expected.
 
 ## Parsing (`domain/parsing` + `infrastructure/parsing`)
