@@ -1,11 +1,10 @@
-# Modelo estruturado v5 — análise do corpus e schema genérico
+# Modelo estruturado — famílias de HTML e contrato de saída
 
-Análise dos 8 livros em `.cache_gutendex/` + 9 JSONs gerados na raiz, com inventário
-das perdas de conteúdo do parser atual (v4) e proposta de um modelo genérico único,
-pensado para consumo posterior como **base de conhecimento** (busca, RAG, citação,
-navegação).
-
----
+O parser converte qualquer HTML do Project Gutenberg em uma `BookStructure`: uma
+árvore recursiva única de `Division`, pensada para consumo como **base de
+conhecimento** (busca, RAG, citação, navegação). Este documento descreve as famílias
+de HTML que o corpus apresenta, os princípios do modelo, o contrato de saída e as
+receitas de extração de cada família.
 
 ## 1. Famílias de estrutura HTML observadas no corpus
 
@@ -14,200 +13,208 @@ navegação).
 | 11 | Alice in Wonderland | **A. Semântico moderno**: `div.chapter` + `h2`, `p.poem` com `<br>`, `<pre>` com poema concreto |
 | 1656 | Apology (Platão) | **A** rasa: 6 `h2`, diálogo contínuo sem capítulos reais |
 | 2680 | Meditations | **A**: 16 `div.chapter`, notas `div.footnote` |
-| 15877 | Thoughts of M. Aurelius | **B. Legado com âncoras**: pares `<a id="FNanchor_X">`↔`<a id="Footnote_X">`, TOC em tabela, 166 notas |
-| 52190 | Ecce Homo (Nietzsche) | **C. Aninhamento profundo**: hierarquia real `h2→h5`, 215 `pagenum` |
+| 15877 | Thoughts of M. Aurelius | **B. Legado com âncoras**: pares `<a id="FNanchor_X">`/`<a id="Footnote_X">`, TOC em tabela, 166 notas |
+| 52190 | Ecce Homo (Nietzsche) | **C. Aninhamento profundo**: hierarquia real `h2`..`h5`, 215 `pagenum` |
 | 55752 | Dom Casmurro | **C invertido**: título em `h4`, capítulo em `h5` (151+154), índice guia |
 | 55201 | República (Jowett) | **D. Aparato crítico**: 769 `span.sidenote` com conteúdo real, 2239 marcadores Stephanus (`pagenum`), 175 `smcap`, análise + tradução entrelaçadas, `<b>BOOK I.</b>` inline como pseudo-heading |
 | 43098 | Voltairine de Cleyre | **E. Coletânea heterogênea**: ensaios + poesia em `div.poem > div.stanza > span.i0/.i2/.i5` (indentação métrica por classe), 476 `pagenum`, 107 `smcap` |
+
+Os 8 livros estão em `.cache_gutendex/` e cobrem as 5 famílias. `tools/snapshot.py`
+congela a saída de cada um em `tests/snapshots/` — é a regressão que roda offline.
+A mesma tabela vive em `tools/snapshot.py` (`FAMILIES`), como legenda das linhas.
 
 Tipos de conteúdo presentes no corpus: prosa, verso (3 codificações distintas:
 `p.poem`+`<br>`, `div.stanza`+`span.iN`, `<pre>` concreto), citação, tabela, lista,
 figura, nota de rodapé bidirecional, sidenote-conteúdo, sidenote-rótulo, número de
 página impressa, paginação canônica (Stephanus), versalete/itálico/negrito semânticos.
 
-## 2. Inventário de perdas do v4 (verificado nos JSONs gerados)
+## 2. Princípios do modelo
 
-1. **Poesia span-based some inteira.** `caminhar()` só coleta `BLOCOS_CONTEUDO`;
-   `div.poem > div.stanza > span` não é bloco → texto descartado. Voltairine: **1902
-   linhas de poema ausentes** do JSON (`grep "love supreme"` = 0 ocorrências) — com
-   `confianca: 0.98` reportada. República: 112 blocos poem; 15877: 12.
-2. **Poesia `p.poem` achatada.** `_paragrafo_de` faz `.replace("\n", " ")`:
-   alice.json:623 tem o "crocodile" em linha única. Verso sem versos; indentação
-   métrica (espaços à esquerda) já morta pelo colapso de whitespace.
-3. **Poema concreto em `<pre>` achatado** (cauda do rato em Alice, linha 883 do HTML).
-   A forma visual É o significado.
-4. **Notas órfãs.** O HTML tem pares navegáveis `FNanchor_X`↔`Footnote_X`; o parser
-   apaga a chamada do texto e guarda a nota com o caminho de onde ela *estava*, não de
-   quem a *referencia*. Impossível reinserir.
-5. **Sidenotes com conteúdo real descartados.** Na República os 769 sidenotes carregam
-   o resumo do argumento e o rótulo INTRODUCTION/ANALYSIS de cada trecho — conteúdo
-   editorial valioso, removido por `RE_CLASSE_NOTA`.
-6. **Paginação canônica descartada.** 2239 marcadores Stephanus removidos — citação
-   acadêmica de Platão (ex. "327a") fica impossível a partir do JSON.
-7. **Formatação inline perdida.** Itálico/negrito/versalete removidos; `<b>BOOK I.</b>`
-   dentro de parágrafo (pseudo-estrutura da Analysis) vira texto indistinto.
-8. **Tabela e lista viram texto corrido** (só o `tipo` sobrevive).
-9. **Hierarquia colapsada/contaminada.** República: **1 capítulo** com 37
-   subcapítulos. Apology: heading-lixo "by Plato" virou capítulo 1 com
-   `papel=conteudo`, o que impediu o split — "INTRODUCTION" ficou no corpo.
-10. **Ilustração sem legenda nem posição** (`src`+`alt` apenas, pendurada no nó).
-11. **Confiança cega a perda de conteúdo** — nenhum balanço palavras-HTML × palavras-JSON.
+- **Zero perda**: todo texto visível do miolo existe em algum campo da saída.
+- **Árvore recursiva única** (`Division`) — profundidade livre; capítulo e
+  subcapítulo são apresentação, não tipos distintos. A profundidade vem da posição
+  no HTML, nunca de palavra-chave detectada no título.
+- **`text` plano sempre presente** em cada parágrafo (pronto para busca e
+  embedding); a estrutura fina (versos, células, itens) vive em campos paralelos.
+- **Eventos pontuais como `Mark`**: chamada de nota, página impressa, página
+  canônica e sidenote são todos "algo ancorado a um offset do texto" — um mecanismo
+  só, não três.
+- **Endereçabilidade estável**: todo parágrafo tem `path` (`2.1.b4`) — chunk natural
+  da base de conhecimento, com breadcrumb reconstruível pelos títulos ancestrais.
+- **Nunca falha**: a cascata de estratégias termina em `document` (livro inteiro como
+  uma divisão só). Toda inferência vira aviso em `diagnostics.warnings`.
 
-## 3. Modelo genérico v5
+## 3. Invariantes de captura
 
-Princípios:
+Cada item abaixo foi medido no corpus e é garantido pelo parser. São o motivo de
+existirem as receitas da seção 6.
 
-- **Zero perda**: todo texto visível do miolo existe em algum campo do JSON.
-- **Árvore recursiva única** (`Divisao`) — profundidade livre; os nomes
-  Capítulo/Subcapítulo viram apresentação, não tipos distintos.
-- **`texto` plano sempre presente** em cada bloco (pronto para busca/embedding);
-  estrutura fina (versos, células, spans) em campos paralelos opcionais.
-- **Eventos pontuais como `Marca`**: chamada de nota, página impressa, página
-  canônica e sidenote são todos "algo ancorado a um offset do texto" — um mecanismo só.
-- **Endereçabilidade estável**: todo bloco tem `caminho` (`2.1.b4`) — chunk natural
-  de base de conhecimento, com breadcrumb reconstruível pelos títulos ancestrais.
+1. **Poesia span-based é capturada.** `div.poem > div.stanza > span.iN` vira
+   parágrafo `type="verse"`; dentro de container de poema, `span` é linha, não
+   inline. As 1902 linhas de poema da Voltairine estão na saída.
+2. **Poesia `p.poem` preserva os versos.** Cada `<br>` é uma linha em
+   `Paragraph.lines`; o texto plano continua disponível em `text`.
+3. **Poema concreto em `<pre>` fica verbatim** (`type="pre"`) — quebras e espaços
+   intactos, porque a forma visual É o significado (a cauda do rato em Alice).
+4. **Notas são reinseríveis.** O par navegável `FNanchor_X`/`Footnote_X` é resolvido:
+   a chamada vira `Mark type="note"` no offset onde aparece e `Footnote.references[]`
+   guarda o `path` de quem cita, não só de onde a nota estava.
+5. **Sidenotes com conteúdo real são preservados.** Os 769 sidenotes da República
+   carregam o resumo do argumento e o rótulo INTRODUCTION/ANALYSIS de cada trecho;
+   viram `Mark type="sidenote"` com o texto completo.
+6. **Paginação canônica é preservada.** Os 2239 marcadores Stephanus viram
+   `Mark type="page"`, o que torna possível responder "onde Platão diz X" com
+   "República 327a".
+7. **Hierarquia não colapsa nem se contamina.** Rótulos alternando
+   PARTE/LIVRO/BOOK x CAPÍTULO/CHAPTER com numeração própria consistente promovem
+   hierarquia (com aviso); buraco ou duplicata na sequência de `detected_number`
+   derruba a confiança daquela divisão.
+8. **Heading-lixo não vira capítulo.** Heading de topo sem papel e com poucas
+   palavras, tipo "by X", é candidato a `role="title_page"`, não a capítulo.
+9. **Confiança enxerga perda de conteúdo.** `diagnostics.text_coverage` é o balanço
+   palavras capturadas / palavras visíveis do miolo; abaixo de ~0,9 o parser avisa, e
+   abaixo de `MIN_COVERAGE` (padrão 0,90) o `acervo ingest` recusa o livro sem
+   `--force`. Sem esse balanço, uma perda de bloco inteiro sai com confiança alta.
+
+Pendências conhecidas estão na seção 7.
+
+## 4. Contrato de saída
+
+`BookStructure`, serializável direto em JSON (os nomes abaixo são os campos reais das
+dataclasses em `src/domain/parsing/`):
 
 ```jsonc
 {
-  "schema_versao": "5.0",
-  "metadados": { /* como hoje: id, titulo, autores, idiomas, assuntos, ... */ },
-  "indice_original": [ { "titulo": "...", "ancora": "...", "nivel": 1 } ],
+  "schema_version": "5.0",
+  "id": 11, "title": "...", "subtitle": "", "authors": [ /* Author[] */ ],
+  "translators": [], "publisher": "", "publication_year": null,
+  "languages": ["en"], "subjects": [], "shelves": [], "formats": {},
 
-  "divisoes": [                       // árvore única; pre/corpo/pos vêm de `papel`
+  "original_toc": [ { "title": "...", "anchor": "...", "level": 1,
+                      "found_in_text": true } ],
+
+  "divisions": [                      // árvore única; front/body/back vêm de `role`
     {
-      "caminho": "2",                 // pre.1 / 2 / pos.1 — como hoje
-      "tipo": "capitulo",             // volume|parte|livro|capitulo|secao|poema|ensaio|carta|ato|cena|divisao
-      "papel": "conteudo",            // conteudo|rosto|prefacio|introducao|analise|apendice|notas|glossario|...
-      "titulo": "A Caucus-Race and a Long Tale",
-      "rotulo": "CHAPTER III",
-      "numero_detectado": 3,
-      "ancora": "chap03",
-      "origem": "heading",            // heading|indice|container|pseudo|separador|sintetico
-      "confianca": 0.95,              // POR DIVISÃO, não só global
-      "blocos": [ /* Bloco[] */ ],
-      "filhos": [ /* Divisao[] recursivo, profundidade livre */ ]
+      "path": "2",                    // pre.1 / 2 / pos.1
+      "type": "chapter",              // volume|part|book|chapter|section|poem|letter|…
+      "role": "content",              // content|title_page|preface|introduction|appendix|notes|glossary|…
+      "title": "A Caucus-Race and a Long Tale",
+      "label": "CHAPTER III",         // quando detectado
+      "detected_number": 3,
+      "anchor": "chap03",
+      "source_tag": "h2",
+      "classes": [],
+      "synthetic": false,             // título inventado pelo parser
+      "confirmed_by_toc": true,       // título conferido contra o índice do livro
+      "origin": "headings",           // synthetic|toc|headings|containers|pseudo|separators|document
+      "confidence": 0.95,             // POR DIVISÃO, não só global
+      "depth": 0,                     // informacional; a árvore é livre
+      "paragraphs": [ /* Paragraph[] */ ],
+      "illustrations": [ { "src": "...", "alt": "..." } ],
+      "divisions": [ /* Division[] recursivo, profundidade livre */ ]
     }
   ],
 
-  "notas": [
+  "footnotes": [
     {
       "id": "Footnote_A_2",
-      "rotulo": "[A]",
-      "texto": "Eusebius (v. 5) quotes Tertullian...",
-      "referencias": [ { "bloco": "2.b14", "offset": 213 } ]   // reinserível
+      "label": "[A]",
+      "text": "Eusebius (v. 5) quotes Tertullian...",
+      "references": ["2.b14"],        // paths dos parágrafos que a chamam
+      "path": "2.b31",                // onde a nota mora
+      "anchor": "Footnote_A_2"
     }
   ],
 
-  "diagnostico": {
-    "estrategia": "indice",
-    "confianca": 0.92,
-    "cobertura_texto": 0.998,         // palavras capturadas / palavras visíveis no HTML
-    "avisos": [ "..." ]
+  "diagnostics": {
+    "strategy": "toc",
+    "confidence": 0.92,
+    "html_levels": ["h2", "h3"],
+    "toc_entries": 12, "toc_entries_found": 12,
+    "synthetic_nodes": 0,
+    "body_words": 26543,              // palavras visíveis do miolo
+    "captured_words": 26490,          // palavras que chegaram na árvore
+    "text_coverage": 0.998,           // captured / body
+    "warnings": [ "..." ]
   },
-  "estatisticas": { /* como hoje + n_versos, n_marcas_pagina */ }
+
+  "statistics": {
+    "front_matter_count": 1, "chapter_count": 12, "subchapter_count": 0,
+    "section_count": 0, "back_matter_count": 1, "paragraph_count": 830,
+    "illustration_count": 42, "footnote_count": 0,
+    "word_count": 26490, "character_count": 144302
+  }
 }
 ```
 
-### Bloco — unidade de conteúdo, ordem do fluxo preservada
+### `Paragraph` — unidade de conteúdo, ordem do fluxo preservada
 
 ```jsonc
 {
-  "caminho": "2.b4",
-  "tipo": "paragrafo",     // paragrafo|verso|citacao|lista|tabela|figura|pre|separador
-  "texto": "texto plano completo, sempre presente",
-  "ancora": "",
-  "spans":  [ { "inicio": 10, "fim": 24, "estilo": "italico" } ],   // italico|negrito|versalete
-  "marcas": [                                   // eventos pontuais no texto
-    { "offset": 213, "tipo": "nota",     "valor": "Footnote_A_2" },
-    { "offset": 890, "tipo": "pagina",   "valor": "419" },          // Stephanus/folio → citação canônica
-    { "offset": 0,   "tipo": "sidenote", "valor": "Republic I. ANALYSIS." }
-  ]
+  "number": 4,
+  "path": "2.b4",
+  "type": "paragraph",       // paragraph|verse|pre|list|table
+  "text": "texto plano completo, sempre presente",
+  "lines": [],               // verse/pre: uma entrada por linha
+  "items": [],               // list: um item por li/dt+dd
+  "cells": [],               // table: células por linha
+  "page": null,              // página impressa vigente, quando conhecida
+  "anchor": "",
+  "marks": [                                            // eventos pontuais no texto
+    { "word_offset": 213, "type": "note",     "value": "Footnote_A_2" },
+    { "word_offset": 890, "type": "page",     "value": "419" },
+    { "word_offset": 0,   "type": "sidenote", "value": "Republic I. ANALYSIS." }
+  ],
+  "word_count": 84,
+  "character_count": 470
 }
 ```
 
-Payload adicional por `tipo`:
+`word_count` alimenta `Statistics.word_count` e também a heurística de segmentação
+que trata parágrafo de até 5 palavras como candidato a pseudo-heading.
 
-| tipo | campo extra | conteúdo |
-|------|-------------|----------|
-| `verso` | `estrofes: [[{texto, indent}]]` | linhas agrupadas por estrofe; `indent` vem de `class="iN"`, de espaços à esquerda ou de css |
-| `pre` | `texto_verbatim` | quebras e espaços intactos (poema concreto, cartas) |
-| `lista` | `itens: [str]` | um item por `li`/`dt+dd` |
-| `tabela` | `linhas: [[str]]` | células por linha |
-| `figura` | `figura: {src, alt, legenda}` | legenda de `figcaption`/`p.caption`; figura é bloco no fluxo → posição preservada |
-| `citacao` | — | `texto` + estrutura interna se aninhar verso |
+## 5. Cascata de estratégias
 
-### Regras de extração por família (receitas)
+Primeira que funciona vence; a última nunca falha:
 
-- `p.poem` + `<br>` → `verso`; linha por `<br>`, estrofe por linha vazia, `indent`
-  pelos espaços à esquerda **antes** do colapso de whitespace.
-- `div.poem > div.stanza > span.iN` → `verso`; estrofe por `div.stanza`, `indent=N`.
-  (Correção estrutural: dentro de container de poema, `span` é linha, não inline.)
-- `<pre>` → `pre` verbatim.
-- `div.footnote` / classes `RE_CLASSE_NOTA` → `Nota`; resolver o par
-  chamada↔corpo por `href`/`id` (`FNanchor_X`↔`Footnote_X`) e registrar `Marca`
-  `tipo=nota` no offset da chamada.
-- `span.sidenote|margin` → `Marca tipo=sidenote` com o texto completo preservado.
-- `span/a` com `RE_CLASSE_PAGINA` ou `id^=page` → `Marca tipo=pagina`.
-- `i/em`, `b/strong`, `span.smcap` → `spans` (offsets sobre o texto plano).
-- Hierarquia: cascata atual + duas correções — (a) quando rótulos detectados alternam
-  PARTE/LIVRO/BOOK × CAPÍTULO/CHAPTER com numeração própria consistente no mesmo nível
-  de heading, promover hierarquia (com aviso); (b) validar sequência de
-  `numero_detectado` (buraco/duplicata = aviso + queda de confiança da divisão).
-- `papel` por dicionário do idioma dos `metadados.idiomas` (pt/en/fr/de/es/it/la…).
-- Heading de topo sem papel e com ≤3 palavras tipo "by X" → candidato a rosto, não a
-  capítulo (corrige Apology).
+`toc` -> `headings` -> `containers` (`div.chapter` e similares, sintetiza headings)
+-> `pseudo` (parágrafos em negrito/centralizados promovidos) -> `separators` (`<hr>`)
+-> `document` (livro inteiro = uma divisão).
 
-### Verificação de cobertura (mata a classe inteira de bug nº 1)
+O índice publicado guia a segmentação apenas quando os headings crus são pouco
+confiáveis (esparsos ou invertidos). Quando os headings são coerentes, eles vencem e
+o índice só confirma ou corrige títulos, por casamento de âncora.
 
-Após o parse: `cobertura_texto = palavras_capturadas / palavras_visíveis_do_miolo`
-(miolo = body sem boilerplate e sem TOC). Abaixo de 0,99 → aviso apontando os maiores
-elementos não capturados + penalidade forte na confiança. Teria denunciado na hora as
-1902 linhas da Voltairine que hoje somem com confiança 0.98.
+## 6. Receitas de extração por família
 
-## 4. Consumo como base de conhecimento
+- `p.poem` + `<br>` -> `verse`; uma linha por `<br>`, estrofe por linha vazia,
+  indentação pelos espaços à esquerda **antes** do colapso de whitespace.
+- `div.poem > div.stanza > span.iN` -> `verse`; estrofe por `div.stanza`, indentação
+  pelo `N` da classe. Dentro de container de poema, `span` é linha, não inline.
+- `<pre>` -> `pre` verbatim.
+- `div.footnote` e classes de nota -> `Footnote`; resolver o par chamada/corpo por
+  `href`/`id` (`FNanchor_X` / `Footnote_X`) e registrar `Mark type="note"` no offset
+  da chamada.
+- `span.sidenote|margin` -> `Mark type="sidenote"` com o texto completo preservado.
+- `span`/`a` com classe de página ou `id^=page` -> `Mark type="page"`.
+- `role` por dicionário do idioma declarado em `languages` (pt/en/fr/…).
 
-- **Chunk natural** = `Bloco` (caminho estável) ou `Divisao` folha; breadcrumb
-  `Livro > Parte > Capítulo` reconstruível pelos ancestrais para dar contexto ao chunk.
-- **Embedding** usa `texto` plano direto; renderização/citações usam `spans`/`estrofes`.
-- **Citação canônica**: `marcas tipo=pagina` permitem responder "onde Platão diz X" com
-  "República 327a", padrão acadêmico.
+## 7. Consumo como base de conhecimento
+
+- **Chunk natural** = `Paragraph` (path estável) ou `Division` folha; o breadcrumb
+  `Livro > Parte > Capítulo` é reconstruível pelos ancestrais e dá contexto ao chunk.
+- **Embedding** usa `text` plano direto; renderização e citação usam `lines`/`cells`.
+- **Citação canônica**: `marks` de `type="page"` permitem responder "onde Platão diz
+  X" com "República 327a", padrão acadêmico.
 - **Notas reinseríveis** viram contexto opcional do chunk que as referencia.
-- `confianca` por divisão permite filtrar/priorizar trechos confiáveis na indexação.
+- **`confidence` por divisão** permite filtrar ou priorizar trechos confiáveis na
+  indexação.
 
-## 5. Ordem de implementação sugerida
+## 8. Pendências
 
-1. **Corpus de snapshot primeiro**: os 8 HTMLs do cache já cobrem as 5 famílias —
-   congelar JSONs esperados e diffar a cada mudança.
-2. Cobertura de texto (denúncia de perda) — pequeno e independente do schema.
-3. Blocos ricos (verso/pre/lista/tabela/figura) + spans + marcas.
-4. Notas ancoradas (pares FNanchor↔Footnote).
-5. Árvore recursiva única + correções de hierarquia (rótulo consistente, heading-lixo).
-6. Papel multilíngue; confiança por divisão.
+Não bloqueiam nada; precisam de corpus ou decisão.
 
-O v4 permanece gerável a partir do v5 por adaptador (achatar blocos em `Paragrafo`,
-recortar árvore nos 4 níveis) se algum consumidor ainda depender do contrato antigo.
-
-## 6. Status de implementação
-
-Entregue (V4 e V5 coexistem, chamáveis separadamente):
-
-- ✅ **Harness de snapshot** — `tools/snapshot.py`, congela `tests/snapshots/{v4,v5}/`.
-- ✅ **Cobertura de texto** — `diagnostico.cobertura_texto` + aviso < 0,9.
-- ✅ **Blocos ricos** — `Paragrafo.linhas/itens/celulas` (verso/pre/lista/tabela).
-  Voltairine 88% → 99%.
-- ✅ **Marcas** — `Marca(offset_palavra, tipo, valor)` para nota/página/sidenote
-  (República: 768 sidenotes + 2209 marcadores Stephanus preservados).
-- ✅ **Notas ancoradas** — `NotaRodape.referencias[]` (reinseríveis; 163/182 em M.
-  Aurelius, 93/131 na República).
-- ✅ **Árvore recursiva única (V5)** — `Divisao` de profundidade livre, `divisoes[]`,
-  pre/corpo/pós por `papel`; `tipo` do rótulo (República expõe `BOOK I/II…` como
-  `tipo=livro` aninhado); `origem` e **`confianca` por nó**; `_validar_sequencia`
-  penaliza buraco de numeração.
-- ✅ **Exposição** — `parsear_html`/`parsear_html_v5`, `GutendexClient.obter`/`obter_v5`,
-  CLI `--v5`.
-
-Pendente (não bloqueia; precisa de corpus/decisão):
-
-- ⏳ **`spans` inline** (itálico/negrito/versalete) — não é perda de texto, adiado.
-- ⏳ **`papel` multilíngue de/es/it/la** — sem livro não-en/pt no cache para validar.
-- ⏳ **`figura` como bloco no fluxo com legenda** — hoje ilustração fica pendurada no nó.
+- **`spans` inline** (itálico, negrito, versalete) — não é perda de texto, adiado.
+- **`role` multilíngue de/es/it/la** — sem livro nesses idiomas no cache para validar.
+- **Figura como bloco no fluxo, com legenda** — hoje a ilustração fica pendurada na
+  divisão (`Division.illustrations`), sem posição no meio do texto nem `figcaption`.
