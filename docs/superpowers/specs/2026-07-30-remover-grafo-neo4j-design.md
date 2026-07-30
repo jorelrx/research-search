@@ -82,9 +82,10 @@ tools/experimentos/teste_grafo.py
 | `presentation/cli/container.py` | desfaz o wiring de StoreGraph, ExtractEntities, Consolidate, Enrich e dos adaptadores Neo4j/NLP/LLM |
 | `presentation/cli/main.py` | remove os subcomandos `enrich` e `consolidate` |
 | `presentation/cli/commands/search.py` | remove `GraphStrategy` e `ResolveEntity`; rótulo de progresso vira `searching (dense + sparse)` |
-| `presentation/cli/commands/{list_books,infra,remove,ingest}.py` | remove a coluna/estado do Neo4j |
+| `presentation/cli/commands/{list_books,infra}.py` | remove a coluna/estado do Neo4j; `remove.py` só corrige o rótulo de progresso |
 | `tools/avaliar_busca.py`, `tools/experimentos/varredura_hibrida.py` | só menções a Neo4j em docstring; nenhum dos dois importa `GraphStrategy` |
-| `tests/test_dependency_rule.py` | remove `graph`/`knowledge` da lista de pacotes; **mantém** os bans de import (`neo4j`, `spacy`, `gliner`, `glirel`, `openai`) para impedir reintrodução em `domain/` |
+| `tests/test_dependency_rule.py` | nenhuma mudança: varre as camadas por glob, sem lista de sub-pacotes. Os bans de import (`neo4j`, `spacy`, `gliner`, `glirel`, `openai`) **ficam**, para impedir reintrodução em `domain/` |
+| `tests/test_stores.py` | novo: falha se qualquer módulo em `src/` importar um driver Neo4j |
 | `tests/test_progress.py`, `tests/test_progress_commands.py` | ajusta as expectativas para 4 estágios |
 | `README.md`, `CLAUDE.md`, `docs/COMANDOS.md`, `docs/COMO_USAR.md` | descrevem dois bancos, sete comandos, sem `python -m spacy download` |
 
