@@ -1,11 +1,10 @@
-"""`acervo infra {start|stop|status|reset}` — the three databases' lifecycle."""
+"""`acervo infra {start|stop|status|reset}` — the two databases' lifecycle."""
 from __future__ import annotations
 
 import argparse
 from typing import Any
 
 from infrastructure.config.settings import settings
-from infrastructure.persistence.neo4j.driver import driver
 from infrastructure.persistence.postgres.connection import connect
 from infrastructure.persistence.qdrant.client import client
 from infrastructure.provisioning import lifecycle
@@ -40,7 +39,7 @@ def _status() -> int:
     if problems == 0:
         with connect() as connection:
             books = connection.execute(f"SELECT count(*) FROM book").fetchone()[0]
-            # Two totals because the destinations differ: Neo4j gets every
+            # Two totals because the destinations differ: Postgres keeps every
             # fragment, Qdrant only the indexable ones (see StoreVectors).
             # Comparing the raw total against Qdrant would flag a permanent
             # divergence in any acervo with a non-indexable fragment.
@@ -54,17 +53,12 @@ def _status() -> int:
                 f"FROM fragment"
             ).fetchone()
         fragments_qd = client().count(collection_name=settings().fragments_collection).count
-        with driver().session() as session:
-            fragments_neo = session.run(
-                "MATCH (f:Fragment) RETURN count(f) AS n"
-            ).single()["n"]
 
         print(f"\n  acervo: {books} books · {fragments_pg} fragments "
               f"({indexable_pg} indexable)")
-        if fragments_qd < indexable_pg or fragments_pg != fragments_neo:
+        if fragments_qd < indexable_pg:
             print(f"  ! divergence between stores: postgres={fragments_pg} "
-                  f"(indexable={indexable_pg}) qdrant={fragments_qd} "
-                  f"neo4j={fragments_neo}")
+                  f"(indexable={indexable_pg}) qdrant={fragments_qd}")
             print("    run:  acervo list   (shows per book)")
     else:
         print(f"\n  {problems} service(s) down. run:  acervo infra start")
@@ -74,7 +68,7 @@ def _status() -> int:
 def _reset() -> int:
     # The confirmation prompt runs BEFORE any live region: rich's redraw and a
     # blocking input() on the same terminal fight over the cursor.
-    print("This WIPES all data in the three databases, no way back.")
+    print("This WIPES all data in the two databases, no way back.")
     if input('type "APAGAR" to confirm: ').strip() != "APAGAR":
         print("cancelled.")
         return 1

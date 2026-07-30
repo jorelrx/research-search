@@ -7,7 +7,6 @@ from typing import Any
 from qdrant_client import models
 
 from infrastructure.config.settings import settings
-from infrastructure.persistence.neo4j.driver import driver
 from infrastructure.persistence.postgres.connection import connect
 from infrastructure.persistence.qdrant.client import client
 from presentation.progress.rich_reporter import RichProgress
@@ -37,20 +36,18 @@ def run(args: argparse.Namespace) -> int:
         print('acervo empty. run:  acervo discover "<term>"')
         return 0
 
-    # `pg` counts every fragment (that is the total Neo4j has to match),
-    # `idx` counts only the indexable ones — the only ones StoreVectors sends
-    # to Qdrant. Comparing `pg` against Qdrant would flag "partial" forever
-    # on any book with at least one non-indexable fragment, with no defect.
-    # Since window-level indexing (N points per fragment), `qd` is always
-    # LARGER than `idx` by construction — each indexable fragment becomes
-    # several points. Only `qd < idx` signals a real problem.
-    # Counts are gathered first, table printed after: each book costs one
-    # Qdrant count plus one Neo4j query, so a 50-book acervo is a real wait,
-    # and printing rows into a live region interleaves badly.
+    # `pg` counts every fragment, `idx` counts only the indexable ones — the
+    # only ones StoreVectors sends to Qdrant. Comparing `pg` against Qdrant
+    # would flag "partial" forever on any book with at least one
+    # non-indexable fragment, with no defect. Since window-level indexing
+    # (N points per fragment), `qd` is always LARGER than `idx` by
+    # construction — each indexable fragment becomes several points. Only
+    # `qd < idx` signals a real problem. Counts are gathered first, table
+    # printed after: each book costs one Qdrant count, and printing rows into
+    # a live region interleaves badly.
     lines = []
     with RichProgress() as progress:
-        progress.begin_stage("counting fragments per book in Qdrant and Neo4j",
-                              total=len(rows))
+        progress.begin_stage("counting fragments per book in Qdrant", total=len(rows))
         try:
             for book_id, title, coverage, fragments_pg, indexable_pg, stage in rows:
                 fragments_qd = client().count(
@@ -60,24 +57,19 @@ def run(args: argparse.Namespace) -> int:
                             key="book_id", match=models.MatchValue(value=book_id))
                     ]),
                 ).count
-                with driver().session() as session:
-                    fragments_neo = session.run(
-                        "MATCH (f:Fragment {book_id: $id}) RETURN count(f) AS n", id=book_id
-                    ).single()["n"]
 
                 displayed_stage = stage
-                if stage == "completed" and (fragments_qd < indexable_pg
-                                              or fragments_pg != fragments_neo):
+                if stage == "completed" and fragments_qd < indexable_pg:
                     displayed_stage = "partial"
                 lines.append(f" {book_id:>7}  {title[:40]:40s} {coverage or 0:>6.1%} "
-                              f"{fragments_pg:>6} {indexable_pg:>6} {fragments_qd:>6} "
-                              f"{fragments_neo:>6}  {displayed_stage}")
+                              f"{fragments_pg:>6} {indexable_pg:>6} {fragments_qd:>6}"
+                              f"  {displayed_stage}")
                 progress.advance()
         finally:
             progress.end_stage()
 
     print(f"\n {'id':>7}  {'title':40s} {'cov':>6s} {'pg':>6s} {'idx':>6s} "
-          f"{'qd':>6s} {'neo':>6s}  stage")
+          f"{'qd':>6s}  stage")
     for line in lines:
         print(line)
     print()
