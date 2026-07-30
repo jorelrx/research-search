@@ -14,8 +14,8 @@ dependencies = [
     "qdrant-client",
     "FlagEmbedding",
     "torch",
-    "openai",
     "python-dotenv",
+    "rich",
 ]
 
 [project.scripts]

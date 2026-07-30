@@ -255,7 +255,7 @@ def test_rich_progress_survives_an_exception_inside_a_stage() -> None:
             raise ValueError("qdrant down")
 
 
-def test_ingest_announces_all_six_stages_before_the_first_one_runs() -> None:
+def test_ingest_announces_all_four_stages_before_the_first_one_runs() -> None:
     progress = SpyProgress()
     _ingest_book(progress, [_fragment(1)])(book_id=1342)
 

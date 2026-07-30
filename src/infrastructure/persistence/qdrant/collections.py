@@ -36,12 +36,12 @@ def create_collections() -> list[str]:
             qd.create_payload_index(settings().fragments_collection, field, field_schema=field_type)
         created.append(settings().fragments_collection)
 
-    for name in (settings().divisions_collection,):
-        if name not in existing:
-            qd.create_collection(collection_name=name, vectors_config={"dense": _DENSE})
-            qd.create_payload_index(
-                name, "book_id", field_schema=models.PayloadSchemaType.INTEGER
-            )
-            created.append(name)
+    divisions = settings().divisions_collection
+    if divisions not in existing:
+        qd.create_collection(collection_name=divisions, vectors_config={"dense": _DENSE})
+        qd.create_payload_index(
+            divisions, "book_id", field_schema=models.PayloadSchemaType.INTEGER
+        )
+        created.append(divisions)
 
     return created

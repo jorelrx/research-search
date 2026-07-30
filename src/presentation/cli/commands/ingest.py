@@ -18,8 +18,8 @@ def add_parser(subparsers: "argparse._SubParsersAction[Any]") -> None:
 
 def run(args: argparse.Namespace) -> int:
     ok, failed = 0, []
-    # The live region wraps the whole run: `build()` alone loads BGE-M3 and the
-    # spaCy/GLiNER models, which is already worth a spinner.
+    # The live region wraps the whole run: `build()` alone loads BGE-M3, which
+    # is already worth a spinner.
     with RichProgress() as progress:
         progress.begin_stage("loading models")
         try:
