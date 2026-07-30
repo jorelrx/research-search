@@ -115,54 +115,8 @@ CREATE TABLE IF NOT EXISTS ingestion (
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- ---------- enrichment: created now, used from Plano 3 ----------
-
-CREATE TABLE IF NOT EXISTS enrichment (
-  id             SERIAL PRIMARY KEY,
-  book_id        INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
-  provider       TEXT NOT NULL,
-  model          TEXT NOT NULL,
-  tier           REAL NOT NULL,
-  tier_label     TEXT NOT NULL,
-  started_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
-  finished_at    TIMESTAMPTZ,
-  batches_ok     INTEGER NOT NULL DEFAULT 0,
-  batches_failed INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS enrichment_book ON enrichment (book_id, model);
-
-CREATE TABLE IF NOT EXISTS enrichment_batch (
-  enrichment_id INTEGER NOT NULL REFERENCES enrichment(id) ON DELETE CASCADE,
-  batch         INTEGER NOT NULL,
-  start_path    TEXT NOT NULL,
-  end_path      TEXT NOT NULL,
-  status        TEXT NOT NULL DEFAULT 'pending',
-  error         TEXT,
-  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (enrichment_id, batch)
-);
-
-CREATE TABLE IF NOT EXISTS assertion (
-  id            BIGSERIAL PRIMARY KEY,
-  enrichment_id INTEGER NOT NULL REFERENCES enrichment(id) ON DELETE CASCADE,
-  book_id       INTEGER NOT NULL,
-  batch         INTEGER NOT NULL,
-  type          TEXT NOT NULL,
-  subject       TEXT NOT NULL,
-  predicate     TEXT,
-  object        TEXT,
-  source_path   TEXT NOT NULL,
-  content       JSONB NOT NULL,
-  confidence    REAL NOT NULL,
-  weight        REAL NOT NULL,
-  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS assertion_book   ON assertion (book_id, type);
-CREATE INDEX IF NOT EXISTS assertion_triple ON assertion (subject, predicate, object);
-CREATE INDEX IF NOT EXISTS assertion_pass   ON assertion (enrichment_id);
-
 CREATE TABLE IF NOT EXISTS schema_version (
   version     TEXT PRIMARY KEY,
   applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-INSERT INTO schema_version (version) VALUES ('2.0') ON CONFLICT DO NOTHING;
+INSERT INTO schema_version (version) VALUES ('3.0') ON CONFLICT DO NOTHING;

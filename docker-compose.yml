@@ -24,17 +24,3 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-
-  neo4j:
-    image: neo4j:5.26
-    container_name: acervo-neo4j
-    environment:
-      NEO4J_AUTH: neo4j/acervo123
-      NEO4J_PLUGINS: '["apoc"]'
-    ports: ["7474:7474", "7687:7687"]
-    volumes: ["./dados/neo4j:/data"]
-    healthcheck:
-      test: ["CMD-SHELL", "cypher-shell -u neo4j -p acervo123 'RETURN 1' || exit 1"]
-      interval: 10s
-      timeout: 10s
-      retries: 20

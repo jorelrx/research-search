@@ -57,11 +57,6 @@ class Settings:
         "POSTGRES_DSN", "postgresql://acervo:acervo@localhost:5432/acervo"))
     qdrant_url: str = field(default_factory=lambda: _text(
         "QDRANT_URL", "http://localhost:6333"))
-    neo4j_uri: str = field(default_factory=lambda: _text(
-        "NEO4J_URI", "bolt://localhost:7687"))
-    neo4j_user: str = field(default_factory=lambda: _text("NEO4J_USER", "neo4j"))
-    neo4j_password: str = field(default_factory=lambda: _text(
-        "NEO4J_PASSWORD", "acervo123"))
 
     # models
     embedding_model: str = field(default_factory=lambda: _text(
@@ -105,7 +100,6 @@ class Settings:
     # Qdrant collections
     fragments_collection: str = "fragments"
     divisions_collection: str = "divisions"
-    entities_collection: str = "entities"
 
 
 @lru_cache(maxsize=1)

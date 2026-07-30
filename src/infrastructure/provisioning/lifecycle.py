@@ -2,7 +2,7 @@
 
 Every step reports through `ProgressReporter` rather than printing: `docker
 compose up` can sit for minutes pulling images, and the readiness wait polls
-three services for up to MAX_WAIT seconds. The default reporter is silent, so
+both services for up to MAX_WAIT seconds. The default reporter is silent, so
 importing this module from a script still prints nothing.
 """
 from __future__ import annotations
@@ -12,7 +12,6 @@ import subprocess
 import time
 
 from infrastructure.config.settings import settings
-from infrastructure.persistence.neo4j.driver import available as neo4j_available
 from infrastructure.persistence.postgres.connection import available as postgres_available
 from infrastructure.persistence.qdrant.client import available as qdrant_available
 from infrastructure.persistence.qdrant.collections import create_collections
@@ -49,7 +48,7 @@ def stop(progress: ProgressReporter | None = None) -> None:
 def wipe(progress: ProgressReporter | None = None) -> None:
     """Removes containers, the network, and the actual data on disk.
 
-    docker-compose.yml mounts `dados/{postgres,qdrant,neo4j}` as host bind
+    docker-compose.yml mounts `dados/{postgres,qdrant}` as host bind
     mounts, not named Docker volumes — `docker compose down -v` only removes
     named/anonymous volumes, so it leaves this data untouched. Without the
     explicit rmtree below, `acervo infra reset` restarts the same containers
@@ -59,6 +58,8 @@ def wipe(progress: ProgressReporter | None = None) -> None:
     progress.begin_stage("WIPING containers and volumes")
     try:
         _compose("down", "-v")
+        # `neo4j` is a legacy directory: the service is gone, but an acervo
+        # provisioned before its removal still has data on disk here.
         for name in ("postgres", "qdrant", "neo4j"):
             shutil.rmtree(settings().root / "dados" / name, ignore_errors=True)
     finally:
@@ -66,11 +67,10 @@ def wipe(progress: ProgressReporter | None = None) -> None:
 
 
 def _wait_ready(progress: ProgressReporter | None = None) -> None:
-    """Waits for all three to answer, up to MAX_WAIT seconds."""
+    """Waits for both services to answer, up to MAX_WAIT seconds."""
     progress = progress or NullProgress()
     deadline = time.time() + MAX_WAIT
-    pending = {"postgres": postgres_available, "qdrant": qdrant_available,
-               "neo4j": neo4j_available}
+    pending = {"postgres": postgres_available, "qdrant": qdrant_available}
     progress.begin_stage("waiting for the services", total=len(pending))
     try:
         while pending and time.time() < deadline:
@@ -103,12 +103,6 @@ def provision(progress: ProgressReporter | None = None) -> None:
         progress.end_stage()
     progress.note(f"created: {', '.join(created) if created else 'none (already existed)'}")
 
-    progress.begin_stage("applying the Neo4j constraints")
-    try:
-        schema.apply_neo4j_constraints()
-    finally:
-        progress.end_stage()
-
     progress.note("infrastructure ready.")
 
 
@@ -116,5 +110,4 @@ def status() -> list[tuple[str, bool, str]]:
     return [
         ("postgres", *postgres_available()),
         ("qdrant", *qdrant_available()),
-        ("neo4j", *neo4j_available()),
     ]
