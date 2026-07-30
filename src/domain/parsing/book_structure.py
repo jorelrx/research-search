@@ -40,12 +40,12 @@ class Division:
     """A single node of the recursive structure tree.
 
     `role` (`content|preface|introduction|appendix|notes|…`) plus position decide
-    front/body/back-matter placement. `type` (`chapter|part|book|poem|letter|…`) is
+    front/body/back-matter placement. `type` (`chapter|part|book|section|letter|…`) is
     inferred from the label, when reliable, and is informational only — depth comes
     strictly from the node's position in the tree, never from `type` or `label`.
     """
     path: str = ""
-    type: str = "division"              # volume|part|book|chapter|section|poem|letter|…
+    type: str = "division"              # volume|part|book|chapter|section|letter|…
     role: str = "content"                # content|title_page|preface|appendix|notes|…
     title: str = ""
     label: str = ""                     # "CHAPTER I", when detected
@@ -55,7 +55,7 @@ class Division:
     classes: list[str] = field(default_factory=list)
     synthetic: bool = False
     confirmed_by_toc: bool = False
-    origin: str = ""                     # heading|toc|container|pseudo|separator|synthetic
+    origin: str = ""                     # synthetic|toc|headings|containers|pseudo|separators|document
     confidence: float = 0.0              # confidence specific to this division
     depth: int = 0                       # 0 = top (informational only; the tree is free-form)
     paragraphs: list[Paragraph] = field(default_factory=list)

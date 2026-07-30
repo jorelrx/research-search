@@ -94,9 +94,9 @@ before/after any parsing heuristic change; only `--update` when the diff is expe
 ## Parsing (`domain/parsing` + `infrastructure/parsing`)
 
 `GutenbergParser` (`infrastructure/parsing/gutenberg_parser.py`) implements
-`domain.parsing.ports.DocumentParser` and is the sole HTML→`BookStructure` pipeline
-(ported from the pre-refactor `gutendex_pro/`, behavior preserved). It always returns
-a `BookStructure`: a single recursive `Division` tree (free depth), never fails.
+`domain.parsing.ports.DocumentParser` and is the sole HTML→`BookStructure` pipeline.
+It always returns a `BookStructure`: a single recursive `Division` tree (free depth),
+never fails.
 
 1. `extract_header_metadata` — bibliographic fields from `#pg-machine-header` (new
    HTML) or a `<pre>` header (legacy).

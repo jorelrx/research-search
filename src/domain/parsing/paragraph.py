@@ -20,7 +20,9 @@ class Paragraph:
     number: int
     path: str
     text: str                                   # plain, always present, search-ready
-    type: str = "paragraph"                     # paragraph | verse | pre | list | table
+    type: str = "paragraph"                     # always overwritten; real values:
+                                                 # text | quote | verse | pre | list | table
+                                                 # (note-typed ones are extracted into footnotes[])
     lines: list[str] = field(default_factory=list)        # verse/pre
     items: list[str] = field(default_factory=list)        # list
     cells: list[list[str]] = field(default_factory=list)  # table

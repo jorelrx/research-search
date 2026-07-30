@@ -22,6 +22,8 @@ receitas de extração de cada família.
 Os 8 livros estão em `.cache_gutendex/` e cobrem as 5 famílias. `tools/snapshot.py`
 congela a saída de cada um em `tests/snapshots/` — é a regressão que roda offline.
 A mesma tabela vive em `tools/snapshot.py` (`FAMILIES`), como legenda das linhas.
+O cache guarda um nono HTML (id 1497) sem baseline — o harness reporta isso como
+`MISSING 1497`, uma divergência conhecida, fora do escopo desta tabela.
 
 Tipos de conteúdo presentes no corpus: prosa, verso (3 codificações distintas:
 `p.poem`+`<br>`, `div.stanza`+`span.iN`, `<pre>` concreto), citação, tabela, lista,
@@ -39,7 +41,7 @@ página impressa, paginação canônica (Stephanus), versalete/itálico/negrito 
 - **Eventos pontuais como `Mark`**: chamada de nota, página impressa, página
   canônica e sidenote são todos "algo ancorado a um offset do texto" — um mecanismo
   só, não três.
-- **Endereçabilidade estável**: todo parágrafo tem `path` (`2.1.b4`) — chunk natural
+- **Endereçabilidade estável**: todo parágrafo tem `path` (`2.1.p4`) — chunk natural
   da base de conhecimento, com breadcrumb reconstruível pelos títulos ancestrais.
 - **Nunca falha**: a cascata de estratégias termina em `document` (livro inteiro como
   uma divisão só). Toda inferência vira aviso em `diagnostics.warnings`.
@@ -59,27 +61,27 @@ existirem as receitas da seção 6.
 4. **Notas são reinseríveis.** O par navegável `FNanchor_X`/`Footnote_X` é resolvido:
    a chamada vira `Mark type="note"` no offset onde aparece e `Footnote.references[]`
    guarda o `path` de quem cita, não só de onde a nota estava.
-5. **Sidenotes com conteúdo real são preservados.** Os 769 sidenotes da República
+5. **Sidenotes com conteúdo real são preservados.** Os 768 sidenotes da República
    carregam o resumo do argumento e o rótulo INTRODUCTION/ANALYSIS de cada trecho;
    viram `Mark type="sidenote"` com o texto completo.
-6. **Paginação canônica é preservada.** Os 2239 marcadores Stephanus viram
+6. **Paginação canônica é preservada.** Os 2209 marcadores Stephanus viram
    `Mark type="page"`, o que torna possível responder "onde Platão diz X" com
    "República 327a".
-7. **Hierarquia não colapsa nem se contamina.** Rótulos alternando
-   PARTE/LIVRO/BOOK x CAPÍTULO/CHAPTER com numeração própria consistente promovem
-   hierarquia (com aviso); buraco ou duplicata na sequência de `detected_number`
-   derruba a confiança daquela divisão.
+7. **Hierarquia não colapsa nem se contamina.** A profundidade vem da posição no
+   HTML, nunca do rótulo; buraco ou duplicata na sequência de `detected_number`
+   derruba a confiança daquela divisão e emite aviso.
 8. **Confiança enxerga perda de conteúdo.** `diagnostics.text_coverage` é o balanço
    palavras capturadas / palavras visíveis do miolo; abaixo de ~0,9 o parser avisa, e
    abaixo de `MIN_COVERAGE` (padrão 0,90) o `acervo ingest` recusa o livro sem
    `--force`. Sem esse balanço, uma perda de bloco inteiro sai com confiança alta.
 
-Pendências conhecidas estão na seção 7.
+Pendências conhecidas estão na seção 8.
 
 ## 4. Contrato de saída
 
 `BookStructure`, serializável direto em JSON (os nomes abaixo são os campos reais das
-dataclasses em `src/domain/parsing/`):
+dataclasses em `src/domain/parsing/`). `schema_version` é fixo em `"5.0"` — o número
+congelado do schema serializado; não há outro contrato a versionar contra:
 
 ```jsonc
 {
@@ -87,14 +89,16 @@ dataclasses em `src/domain/parsing/`):
   "id": 11, "title": "...", "subtitle": "", "authors": [ /* Author[] */ ],
   "translators": [], "publisher": "", "publication_year": null,
   "languages": ["en"], "subjects": [], "shelves": [], "formats": {},
+  // + publication_place, original_publication, gutenberg_release_date, credits,
+  // rights, downloads, url_html, url_gutenberg (omitidos aqui por brevidade)
 
   "original_toc": [ { "title": "...", "anchor": "...", "level": 1,
                       "found_in_text": true } ],
 
   "divisions": [                      // árvore única; front/body/back vêm de `role`
     {
-      "path": "2",                    // pre.1 / 2 / pos.1
-      "type": "chapter",              // volume|part|book|chapter|section|poem|letter|…
+      "path": "2",                    // 1 / 2 / 2.1 — inteiros pontilhados
+      "type": "chapter",              // volume|part|book|chapter|section|letter|…
       "role": "content",              // content|title_page|preface|introduction|appendix|notes|glossary|…
       "title": "A Caucus-Race and a Long Tale",
       "label": "CHAPTER III",         // quando detectado
@@ -118,8 +122,8 @@ dataclasses em `src/domain/parsing/`):
       "id": "Footnote_A_2",
       "label": "[A]",
       "text": "Eusebius (v. 5) quotes Tertullian...",
-      "references": ["2.b14"],        // paths dos parágrafos que a chamam
-      "path": "2.b31",                // onde a nota mora
+      "references": ["2.p14"],        // paths dos parágrafos que a chamam
+      "path": "2.p31",                // onde a nota mora
       "anchor": "Footnote_A_2"
     }
   ],
@@ -150,7 +154,7 @@ dataclasses em `src/domain/parsing/`):
 ```jsonc
 {
   "number": 4,
-  "path": "2.b4",
+  "path": "2.p4",
   "type": "text",            // text|verse|quote|list|table|pre|note
   "text": "texto plano completo, sempre presente",
   "lines": [],               // verse/pre: uma entrada por linha
@@ -197,7 +201,7 @@ o índice só confirma ou corrige títulos, por casamento de âncora.
   da chamada.
 - `span.sidenote|margin` -> `Mark type="sidenote"` com o texto completo preservado.
 - `span`/`a` com classe de página ou `id^=page` -> `Mark type="page"`.
-- `role` por dicionário do idioma declarado em `languages` (pt/en/fr/…).
+- `role` por dicionário multilíngue de títulos (pt/en/fr/… na mesma tabela `ROLES`).
 
 ## 7. Consumo como base de conhecimento
 
