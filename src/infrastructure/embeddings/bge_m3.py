@@ -5,14 +5,40 @@ The model is loaded once per process (takes 15-25 s on CPU). That's why
 """
 from __future__ import annotations
 
-import sys
 import uuid
 from typing import Any
 
 from infrastructure.config.settings import settings
+from shared.contracts.progress import NullProgress, ProgressReporter
 
 _model = None
 NAMESPACE = uuid.NAMESPACE_URL
+
+
+def _silence_flagembedding_bars() -> None:
+    """Stop FlagEmbedding from drawing its own tqdm bars.
+
+    `pre tokenize` and `Inference Embeddings` are hardcoded as
+    `disable=len(sentences) < batch_size` inside FlagEmbedding, so there is no
+    flag to pass and `TQDM_DISABLE` loses to an explicit `disable=`. Every
+    fragment with 8+ windows drew two bars straight over our own panel. The
+    surgical fix is to replace the two names its m3 module imported.
+    """
+    try:
+        from FlagEmbedding.inference.embedder.encoder_only import m3
+    except ImportError:                                            # noqa: BLE001
+        return
+
+    def quiet(original):
+        def wrapper(*args, **kwargs):
+            kwargs["disable"] = True
+            return original(*args, **kwargs)
+        return wrapper
+
+    if not getattr(m3, "_acervo_silenced", False):
+        m3.tqdm = quiet(m3.tqdm)
+        m3.trange = quiet(m3.trange)
+        m3._acervo_silenced = True
 
 
 def _device() -> str:
@@ -29,8 +55,10 @@ def _device() -> str:
 class BgeM3:
     """BGE-M3 embedding model implementation."""
     
-    def __init__(self):
+    def __init__(self, progress: ProgressReporter | None = None):
         self._model = None
+        # Loading takes 15-25 s on CPU — worth a line saying so.
+        self.progress = progress or NullProgress()
 
     def _load_model(self):
         """Load BGE-M3 on demand and reuse it."""
@@ -38,8 +66,9 @@ class BgeM3:
             from FlagEmbedding import BGEM3FlagModel
 
             settings().models_dir.mkdir(parents=True, exist_ok=True)
-            print(f"loading {settings().embedding_model} on {_device()}…",
-                  file=sys.stderr)
+            self.progress.detail(
+                f"loading {settings().embedding_model} on {_device()}")
+            _silence_flagembedding_bars()
             self._model = BGEM3FlagModel(
                 settings().embedding_model,
                 use_fp16=_device() == "cuda",

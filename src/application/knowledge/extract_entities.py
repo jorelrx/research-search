@@ -113,6 +113,9 @@ class ExtractEntities:
         names_by_key: dict[str, str] = {}
         for number, (path, text, language) in enumerate(fragments, start=1):
             self.assertions.register_batch(enrichment_id, number, path, path)
+            self.progress.detail(
+                f"{path} · {len(text.split())} words · {language} · "
+                f"{len(names_by_key)} distinct entities so far")
             try:
                 self._process_fragment(enrichment_id, book_id, number, path, text,
                                         language, cache, names_by_key)
@@ -124,6 +127,7 @@ class ExtractEntities:
             self.progress.advance()
 
         self.assertions.finish_pass(enrichment_id, ok, failed)
+        self.progress.detail(f"consolidating {len(names_by_key)} entities into the graph")
 
         # Total failure is not "completed with zero results": if there was a
         # fragment to process and none succeeded, the fault is the whole step

@@ -53,9 +53,9 @@ def add_parser(subparsers: "argparse._SubParsersAction[Any]") -> None:
     parser.set_defaults(func=run)
 
 
-def _build_search_acervo() -> SearchAcervo:
+def _build_search_acervo(progress: ProgressReporter | None = None) -> SearchAcervo:
     s = settings()
-    embedding_model = BgeM3()
+    embedding_model = BgeM3(progress=progress)
     fragments = FragmentRepository()
     return SearchAcervo(
         strategies=[DenseStrategy(), SparseStrategy(), GraphStrategy(embedding_model)],
@@ -96,8 +96,7 @@ def _ask(search_acervo: SearchAcervo, log_unanswered: LogUnanswered,
         return 1
 
     # A spinner, not a bar: the three strategies fan out in parallel, so there
-    # is nothing to count. It is transient and closes before any passage is
-    # printed, so the result stays the clean thing on screen.
+    # is nothing to count.
     start = time.perf_counter()
     progress.begin_stage("searching (dense + sparse + graph)")
     try:
@@ -113,11 +112,14 @@ def _ask(search_acervo: SearchAcervo, log_unanswered: LogUnanswered,
         print('to grow the acervo:  acervo discover "<term>"')
         return 1
 
-    if args.json:
-        print(as_json(question, passages, candidates, milliseconds, warnings))
-    else:
-        print_passages(question, passages, candidates, milliseconds,
-                        excerpt=args.excerpt, explain=args.explain, warnings=warnings)
+    # The passages are the product: pause the panel so a redraw on stderr does
+    # not interleave with them on stdout.
+    with progress.paused():
+        if args.json:
+            print(as_json(question, passages, candidates, milliseconds, warnings))
+        else:
+            print_passages(question, passages, candidates, milliseconds,
+                            excerpt=args.excerpt, explain=args.explain, warnings=warnings)
     return 0
 
 
@@ -126,7 +128,7 @@ def run(args: argparse.Namespace) -> int:
         # BGE-M3 loads before the first question and dominates a cold search.
         progress.begin_stage("loading the embedding model")
         try:
-            search_acervo = _build_search_acervo()
+            search_acervo = _build_search_acervo(progress)
         finally:
             progress.end_stage()
         log_unanswered = LogUnanswered(FileUnansweredLog())
@@ -135,9 +137,10 @@ def run(args: argparse.Namespace) -> int:
             print("interactive mode — Ctrl+C to exit\n")
             while True:
                 try:
-                    # input() and a live region fight over the cursor, so the
-                    # renderer only runs while a question is being answered.
-                    question = input("question> ").strip()
+                    # The panel keeps redrawing after a stage ends, so it has
+                    # to be paused explicitly around the prompt.
+                    with progress.paused():
+                        question = input("question> ").strip()
                 except (EOFError, KeyboardInterrupt):
                     print()
                     return 0

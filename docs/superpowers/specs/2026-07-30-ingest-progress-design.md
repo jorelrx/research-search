@@ -144,6 +144,45 @@ Onde ficou cada comando:
 
 `python -m search` (wrapper legado em português) recebe o mesmo spinner.
 
-Ainda fora de escopo, como antes: log em arquivo, timing por etapa, flags
-`--quiet`/`--verbose`. `infrastructure/logging/logger.py` continua sendo código
-morto e `loguru` continua sem uso — nenhum dos dois foi tocado.
+Ainda fora de escopo, como antes: log em arquivo, flags `--quiet`/`--verbose`.
+`infrastructure/logging/logger.py` continua sendo código morto e `loguru`
+continua sem uso — nenhum dos dois foi tocado.
+
+## Painel ao vivo e sub-etapas
+
+Uma etapa por vez não bastava: quem roda quer ver o processo inteiro. O
+renderer virou um painel persistente e a porta ganhou três métodos.
+
+- `plan(labels)` — todas as etapas anunciadas antes da primeira abrir, para as
+  pendentes aparecerem apagadas em vez de surgirem do nada.
+- `detail(text)` — o que a etapa aberta faz agora. Transiente; `note` continua
+  sendo o que fica.
+- `paused()` — para o desenho enquanto quem chamou é dono do terminal. Passou a
+  ser necessário porque o painel não para mais entre etapas: `input()` no
+  `search --interactive` e os blocos de resultado indo para o stdout
+  (`search`, `discover`) disputariam a tela com o redesenho no stderr.
+
+Sub-etapas, por onde o detalhe vem:
+
+| Onde | Detalhe |
+|---|---|
+| `FetchBook` | download do HTML, metadados Gutendex, parse (com tamanho do HTML) |
+| `StoreVectors` | fragmento sendo codificado, janelas dele, total acumulado |
+| `FragmentVectorRepository` | lote i/N e pontos enviados ao Qdrant |
+| `StructureGraphRepository` | as 5 escritas do grafo, como barra de 5 |
+| `ExtractEntities` | fragmento, palavras, idioma, entidades distintas até agora |
+| `Enrich` | janela k/N, faixa de caminhos, entidades distintas até agora |
+| `BgeM3` | qual modelo carrega, em qual device |
+
+`ChunkBook` ficou de fora: é lógica pura em memória, termina antes de valer uma
+linha.
+
+## Barras do FlagEmbedding
+
+`pre tokenize` e `Inference Embeddings` apareciam por cima do painel a cada
+fragmento com 8+ janelas. Dentro do FlagEmbedding o parâmetro é
+`disable=len(sentences) < batch_size`, hardcoded — não há flag para passar, e
+`TQDM_DISABLE` perde para um `disable=` explícito. `_silence_flagembedding_bars`
+troca `tqdm`/`trange` no módulo `encoder_only.m3` quando o modelo carrega.
+Frágil de propósito e por escrito: se o FlagEmbedding renomear esse módulo, a
+função vira no-op e as barras voltam — não quebra nada, só volta a poluir.

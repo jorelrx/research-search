@@ -34,18 +34,21 @@ def run(args: argparse.Namespace) -> int:
         finally:
             progress.end_stage()
 
-        if not found:
-            print("nothing found.")
-            return 1
+        # The table goes to stdout while the panel redraws on stderr — pause it.
+        with progress.paused():
+            if not found:
+                print("nothing found.")
+                return 1
 
-        print(f"\n {'id':>7}  {'title':45s} {'author':28s} {'lang':4s} {'downloads':>10s}")
-        for raw in found:
-            authors = ", ".join(a["name"] for a in raw.get("authors", [])) or "—"
-            languages = ",".join(raw.get("languages", []))
-            print(f" {raw['id']:>7}  {raw['title'][:45]:45s} {authors[:28]:28s} "
-                  f"{languages[:4]:4s} {raw.get('download_count', 0):>10,}")
-        ids = " ".join(str(b["id"]) for b in found[:5])
-        print(f"\n ingest:  acervo ingest {ids}\n")
+            print(f"\n {'id':>7}  {'title':45s} {'author':28s} {'lang':4s} "
+                  f"{'downloads':>10s}")
+            for raw in found:
+                authors = ", ".join(a["name"] for a in raw.get("authors", [])) or "—"
+                languages = ",".join(raw.get("languages", []))
+                print(f" {raw['id']:>7}  {raw['title'][:45]:45s} {authors[:28]:28s} "
+                      f"{languages[:4]:4s} {raw.get('download_count', 0):>10,}")
+            ids = " ".join(str(b["id"]) for b in found[:5])
+            print(f"\n ingest:  acervo ingest {ids}\n")
 
         if args.ingest_all:
             for raw in found:

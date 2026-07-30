@@ -4,6 +4,7 @@ from __future__ import annotations
 from domain.chunking.fragment import Fragment
 from domain.parsing.book_structure import BookStructure, Division
 from infrastructure.persistence.neo4j.driver import driver
+from shared.contracts.progress import NullProgress, ProgressReporter
 
 
 def _store_book_authors_subjects(tx, book: BookStructure) -> None:
@@ -128,6 +129,10 @@ def _slug(text: str) -> str:
 class StructureGraphRepository:
     """Implements domain.graph.ports.GraphWriter."""
 
+    def __init__(self, progress: ProgressReporter | None = None) -> None:
+        # The five writes below are the only sub-steps this stage has.
+        self.progress = progress or NullProgress()
+
     def store_structure(self, book: BookStructure, fragments: list[Fragment]) -> None:
         """MERGE on everything — reingesting never duplicates a node or relationship.
 
@@ -138,12 +143,20 @@ class StructureGraphRepository:
         but never deletes the old one. Mirrors the same pattern as
         `StoreVectors`/`FragmentVectorRepository`.
         """
-        self.delete_for_book(book.id)
+        self.progress.set_total(5)
         with driver().session() as session:
-            session.execute_write(_store_book_authors_subjects, book)
-            session.execute_write(_store_divisions, book)
-            session.execute_write(_store_fragments, fragments)
-            session.execute_write(_store_notes, book)
+            for label, write in (
+                ("clearing the previous graph", lambda _: self.delete_for_book(book.id)),
+                ("book, authors and subjects", lambda s: s.execute_write(
+                    _store_book_authors_subjects, book)),
+                ("divisions", lambda s: s.execute_write(_store_divisions, book)),
+                (f"{len(fragments)} fragments", lambda s: s.execute_write(
+                    _store_fragments, fragments)),
+                ("notes", lambda s: s.execute_write(_store_notes, book)),
+            ):
+                self.progress.detail(f"writing {label}")
+                write(session)
+                self.progress.advance()
 
     def delete_for_book(self, book_id: int) -> None:
         """Deletes Book/Division/Fragment/Note for the book. Author/Subject survive

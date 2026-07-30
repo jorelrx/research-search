@@ -21,6 +21,12 @@ class SpyProgress:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
 
+    def plan(self, labels: list[str]) -> None:
+        self.calls.append(("plan", tuple(labels)))
+
+    def detail(self, text: str) -> None:
+        self.calls.append(("detail", text))
+
     def begin_stage(self, label: str, total: int | None = None) -> None:
         self.calls.append(("begin_stage", label, total))
 
@@ -43,7 +49,8 @@ class SpyProgress:
 def _structure(title: str = "Book", coverage: float = 0.99):
     return SimpleNamespace(
         title=title,
-        diagnostics=SimpleNamespace(text_coverage=coverage, confidence=0.9, warnings=[]),
+        diagnostics=SimpleNamespace(text_coverage=coverage, confidence=0.9, warnings=[],
+                                     strategy="headings"),
     )
 
 
@@ -182,9 +189,9 @@ def test_rich_progress_falls_back_to_plain_lines_when_not_a_terminal() -> None:
     assert "\r" not in output
 
 
-def test_rich_progress_runs_no_live_region_between_stages() -> None:
-    """`search --interactive` and `infra reset` call input() between stages —
-    a live region redrawing at the same time fights over the cursor."""
+def test_rich_progress_keeps_the_panel_live_between_stages() -> None:
+    """The panel is the point: finished stages stay on screen while the next
+    one runs, so the live region must NOT stop at every `end_stage`."""
     from io import StringIO
 
     from rich.console import Console
@@ -194,11 +201,76 @@ def test_rich_progress_runs_no_live_region_between_stages() -> None:
     console = Console(file=StringIO(), force_terminal=True, width=80)
     with RichProgress(console=console) as progress:
         assert not progress.is_live       # nothing opened yet
-        progress.begin_stage("loading the embedding model")
+        progress.begin_stage("1/6 fetch and parse")
         assert progress.is_live
-        progress.end_stage()
-        assert not progress.is_live       # safe to call input() here
-    assert not progress.is_live
+        progress.end_stage("done")
+        assert progress.is_live           # panel still showing stage 1 as done
+    assert not progress.is_live           # closed on the way out
+
+
+def test_rich_progress_pauses_the_panel_for_input() -> None:
+    """`search --interactive` and `infra reset` call input() mid-run — a
+    redrawing region fights the prompt for the cursor."""
+    from io import StringIO
+
+    from rich.console import Console
+
+    from presentation.progress.rich_reporter import RichProgress
+
+    console = Console(file=StringIO(), force_terminal=True, width=80)
+    with RichProgress(console=console) as progress:
+        progress.begin_stage("searching")
+        with progress.paused():
+            assert not progress.is_live   # safe to call input() here
+        assert progress.is_live
+
+
+def test_rich_progress_shows_planned_stages_before_they_run() -> None:
+    """Seeing what is still coming is half of `plan`'s value."""
+    from io import StringIO
+
+    from rich.console import Console
+
+    from presentation.progress.rich_reporter import RichProgress
+
+    buffer = StringIO()
+    console = Console(file=buffer, force_terminal=False, width=100)
+    with RichProgress(console=console) as progress:
+        progress.plan(["1/6 fetch and parse", "2/6 fragment", "3/6 text to Postgres"])
+        progress.begin_stage("1/6 fetch and parse")
+        progress.detail("downloading HTML")
+        progress.end_stage("coverage 98.2%")
+
+    output = buffer.getvalue()
+    assert "2/6 fragment" in output        # announced before it ran
+    assert "coverage 98.2%" in output
+    # Detail is deliberately dropped when not on a terminal: one line per
+    # fragment turns a redirected log into hundreds of lines of noise.
+    assert "downloading HTML" not in output
+
+
+def test_rich_progress_shows_the_detail_line_on_a_terminal() -> None:
+    from io import StringIO
+
+    from rich.console import Console
+
+    from presentation.progress.rich_reporter import RichProgress
+
+    console = Console(file=StringIO(), force_terminal=True, width=100)
+    with RichProgress(console=console) as progress:
+        progress.plan(["4/6 vectors to Qdrant", "5/6 graph to Neo4j"])
+        progress.begin_stage("4/6 vectors to Qdrant", total=2)
+        progress.detail("encoding 3.f78 · 4 windows")
+        progress.advance()
+
+        # The panel as it stands, not whatever frame the live loop happened to
+        # have flushed — `__rich__` is what the live region renders.
+        with console.capture() as capture:
+            console.print(progress)
+        panel = capture.get()
+
+    assert "encoding 3.f78" in panel
+    assert "5/6 graph to Neo4j" in panel        # still pending, still shown
 
 
 def test_rich_progress_survives_an_exception_inside_a_stage() -> None:
@@ -216,10 +288,40 @@ def test_rich_progress_survives_an_exception_inside_a_stage() -> None:
             raise ValueError("qdrant down")
 
 
+def test_ingest_announces_all_six_stages_before_the_first_one_runs() -> None:
+    progress = SpyProgress()
+    _ingest_book(progress, [_fragment(1)])(book_id=1342)
+
+    planned = [call for call in progress.calls if call[0] == "plan"]
+    assert len(planned) == 1
+    assert len(planned[0][1]) == 6
+    assert progress.calls.index(planned[0]) < progress.names().index("begin_stage")
+
+
+def test_store_vectors_details_the_fragment_being_encoded() -> None:
+    progress = SpyProgress()
+    store = StoreVectors(
+        vector_writer=SimpleNamespace(upsert_fragments=lambda prepared: len(prepared)),
+        embedding_model=SimpleNamespace(
+            encode_documents=lambda texts: ([[0.1]] * len(texts), [{}] * len(texts))),
+        slicer=lambda text: [SimpleNamespace(text=text)],
+        progress=progress,
+    )
+
+    store([_fragment(1)])
+
+    details = [call[1] for call in progress.calls if call[0] == "detail"]
+    assert any("/p1" in text for text in details)
+
+
 def test_null_progress_accepts_the_whole_protocol() -> None:
     progress = NullProgress()
+    with progress.paused():
+        pass
+    progress.plan(["1/6 fetch", "2/6 fragment"])
     progress.begin_stage("1/6 fetch", total=None)
     progress.set_total(10)
     progress.advance()
+    progress.detail("downloading HTML")
     progress.note("coverage 99%")
     progress.end_stage("done")

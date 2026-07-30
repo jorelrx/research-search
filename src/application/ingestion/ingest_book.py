@@ -18,6 +18,18 @@ from shared.contracts.progress import NullProgress, ProgressReporter
 from shared.exceptions import InsufficientCoverage
 
 
+# Kept short on purpose: a long label squeezes the bar's own columns, and the
+# panel shows all six at once.
+_STAGE_LABELS = (
+    "1/6 fetch and parse",
+    "2/6 fragment",
+    "3/6 text to Postgres",
+    "4/6 vectors to Qdrant",
+    "5/6 graph to Neo4j",
+    "6/6 knowledge",
+)
+
+
 class BookStructureWriter(Protocol):
     """Saves authors/translators and the division tree for a parsed book —
     see infrastructure.persistence.postgres.repositories.book_repository."""
@@ -43,18 +55,23 @@ class IngestBook:
     progress: ProgressReporter = field(default_factory=NullProgress)
 
     def __call__(self, book_id: int, force: bool = False) -> dict:
+        # Announced upfront so the renderer can show what is still coming.
+        self.progress.plan(list(_STAGE_LABELS))
         self.progress.note(f"book {book_id}")
 
-        # Every stage closes in a `finally`: a stage left open on the way out
-        # would keep the renderer's live region running under the traceback.
-        self.progress.begin_stage("1/6 fetch and parse")
+        # Every stage closes on the way out, including under an exception: a
+        # stage left open keeps the renderer spinning on it forever.
+        self.progress.begin_stage(_STAGE_LABELS[0])
         try:
             book, structure = self.fetch_book(book_id)
             coverage = structure.diagnostics.text_coverage
-        finally:
+        except BaseException:
             self.progress.end_stage()
+            raise
+        self.progress.end_stage(f"coverage {coverage:.1%}")
 
-        self.progress.note(f"{structure.title} · coverage {coverage:.1%} · "
+        self.progress.note(f"{structure.title} · strategy "
+                            f"{structure.diagnostics.strategy} · "
                             f"confidence {structure.diagnostics.confidence:.2f}")
         if coverage < self.min_coverage and not force:
             for warning in structure.diagnostics.warnings[:5]:
@@ -64,7 +81,7 @@ class IngestBook:
                 f"use force=True to ignore."
             )
 
-        self.progress.begin_stage("2/6 fragment")
+        self.progress.begin_stage(_STAGE_LABELS[1])
         try:
             fragments = self.chunk_book(structure)
             indexable = sum(1 for f in fragments if f.indexable)
@@ -74,7 +91,7 @@ class IngestBook:
             raise
         self.progress.end_stage(summary)
 
-        self.progress.begin_stage("3/6 text to Postgres")
+        self.progress.begin_stage(_STAGE_LABELS[2])
         try:
             self.books.save(book)
             self.structure_writer.save_structure(structure, fragments)
@@ -85,7 +102,7 @@ class IngestBook:
             raise
         self.progress.end_stage(f"{saved} fragments")
 
-        self.progress.begin_stage("4/6 vectors to Qdrant")
+        self.progress.begin_stage(_STAGE_LABELS[3])
         try:
             sent = self.store_vectors(fragments)
             self.state.mark_stage(book_id, stage.VECTORS, stage.OK)
@@ -95,7 +112,7 @@ class IngestBook:
             raise
         self.progress.end_stage(f"{sent} vectors")
 
-        self.progress.begin_stage("5/6 graph to Neo4j")
+        self.progress.begin_stage(_STAGE_LABELS[4])
         try:
             self.store_graph(structure, fragments)
             self.state.mark_stage(book_id, stage.GRAPH, stage.OK)
@@ -105,8 +122,7 @@ class IngestBook:
             raise
         self.progress.end_stage()
 
-        # Kept short on purpose: a long label squeezes the bar's own columns.
-        self.progress.begin_stage("6/6 knowledge")
+        self.progress.begin_stage(_STAGE_LABELS[5])
         try:
             knowledge = self.extract_entities(book_id)
             self.state.mark_stage(book_id, stage.KNOWLEDGE, stage.OK)

@@ -204,10 +204,21 @@ checking `domain/knowledge/entity.py` and `assertion.py` first.
 
 ## Progresso (`shared/contracts/progress.py`)
 
-Porta transversal `ProgressReporter` — `begin_stage`/`set_total`/`advance`/
-`end_stage`/`note`. Fica em `shared` porque quem reporta vai de `application`
-(ingestão, enriquecimento, consolidação) a `infrastructure`
-(`provisioning/lifecycle`, que espera os containers subirem).
+Porta transversal `ProgressReporter` — `plan`/`begin_stage`/`set_total`/
+`advance`/`detail`/`end_stage`/`note`/`paused`. Fica em `shared` porque quem
+reporta vai de `application` (ingestão, enriquecimento, consolidação) a
+`infrastructure` (`provisioning/lifecycle`, repositórios Qdrant/Neo4j, o
+carregamento do BGE-M3).
+
+- `plan(labels)` anuncia todas as etapas antes da primeira abrir, para o painel
+  mostrar o que ainda vem. Quem não sabe as etapas de antemão simplesmente não
+  chama.
+- `detail(text)` é o que a etapa aberta está fazendo **agora** (qual fragmento,
+  qual lote). Transiente: cada chamada substitui a anterior e fechar a etapa
+  limpa. Use `note` para o que precisa continuar na tela.
+- `paused()` para de desenhar enquanto quem chamou é dono do terminal — um
+  `input()`, ou um bloco de resultado indo para o stdout. Sem isso o redesenho
+  no stderr embaralha a saída.
 
 **Regra de propriedade da etapa:** quem conhece o *nome e a numeração* da etapa
 chama `begin_stage`/`end_stage`; o que roda dentro dela só reporta a própria
@@ -224,12 +235,22 @@ delas, e um `set_total` ali zeraria a barra de quem chamou.
 
 O default em todo lugar é `NullProgress`, então testes e scripts não passam
 nada. Só a CLI injeta `presentation/progress/rich_reporter.RichProgress`, que
-mantém a região `Live` do rich ligada **apenas enquanto uma etapa está aberta**
-— `search --interactive` e `infra reset` chamam `input()` entre etapas, e uma
-região redesenhando disputa o cursor com o prompt. Fora de terminal (saída
-redirecionada, CI) o renderer imprime linhas simples. `rich` só pode ser
+desenha um **painel persistente**: todas as etapas planejadas, marcadas
+concluída/atual/pendente, a atual com barra, linha de detalhe e tempo
+decorrido. A região `Live` fica ligada da primeira etapa até o reporter
+fechar — por isso `paused()` existe. Fora de terminal (saída redirecionada, CI)
+o renderer imprime linhas simples e **descarta os `detail`**: uma linha por
+fragmento viraria centenas de linhas de ruído no log. `rich` só pode ser
 importado em `presentation`, verificado por
 `tests/test_dependency_rule.py::test_rendering_stays_in_presentation`.
+
+**Barras de terceiros:** o FlagEmbedding desenha `pre tokenize` e
+`Inference Embeddings` por cima do painel sempre que um fragmento tem 8+
+janelas. O `disable=` é hardcoded lá dentro (`TQDM_DISABLE` não vence um
+`disable=` explícito), então `bge_m3._silence_flagembedding_bars()` troca os
+símbolos `tqdm`/`trange` do módulo `encoder_only.m3` no load do modelo. Se o
+FlagEmbedding mudar de módulo, essa função vira no-op silencioso e as barras
+voltam.
 
 ## Conventions
 

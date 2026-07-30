@@ -55,7 +55,7 @@ def main(argumentos: list[str] | None = None) -> int:
     with RichProgress() as progresso:
         progresso.begin_stage("carregando o modelo de embeddings")
         try:
-            search_acervo = _build_search_acervo()
+            search_acervo = _build_search_acervo(progresso)
         finally:
             progresso.end_stage()
         log_unanswered = LogUnanswered(FileUnansweredLog())
@@ -64,7 +64,10 @@ def main(argumentos: list[str] | None = None) -> int:
             print("modo interativo — Ctrl+C para sair\n")
             while True:
                 try:
-                    pergunta = input("pergunta> ").strip()
+                    # O painel continua redesenhando entre etapas: pausar é o
+                    # que impede o prompt de brigar pelo cursor.
+                    with progresso.paused():
+                        pergunta = input("pergunta> ").strip()
                 except (EOFError, KeyboardInterrupt):
                     print()
                     return 0

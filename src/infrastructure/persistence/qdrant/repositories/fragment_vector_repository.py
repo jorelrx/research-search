@@ -6,6 +6,7 @@ from qdrant_client import models
 from infrastructure.config.settings import settings
 from infrastructure.persistence.qdrant.client import client
 from infrastructure.embeddings.bge_m3 import point_id
+from shared.contracts.progress import NullProgress, ProgressReporter
 
 
 _UPSERT_BATCH = 32
@@ -13,6 +14,10 @@ _UPSERT_BATCH = 32
 
 class FragmentVectorRepository:
     """Fragment vector CRUD operations."""
+
+    def __init__(self, progress: ProgressReporter | None = None) -> None:
+        # Reports batch-level detail inside the stage its caller opened.
+        self.progress = progress or NullProgress()
 
     def upsert_fragments(self, fragments: list[dict]) -> int:
         """Upsert fragment vectors. Returns number of points upserted."""
@@ -65,7 +70,11 @@ class FragmentVectorRepository:
 
         # Sent in batches: one request with every point can exceed Qdrant's
         # request-size limit for a book with many/long windows.
-        for start in range(0, len(pontos), _UPSERT_BATCH):
+        batches = (len(pontos) + _UPSERT_BATCH - 1) // _UPSERT_BATCH
+        for number, start in enumerate(range(0, len(pontos), _UPSERT_BATCH), start=1):
+            self.progress.detail(
+                f"uploading batch {number}/{batches} to Qdrant "
+                f"({min(start + _UPSERT_BATCH, len(pontos))}/{len(pontos)} points)")
             qd.upsert(
                 collection_name=settings().fragments_collection,
                 points=pontos[start:start + _UPSERT_BATCH],

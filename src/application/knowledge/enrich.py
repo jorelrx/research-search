@@ -148,6 +148,10 @@ class Enrich:
         cache: dict[str, str] = {}
         names_by_key: dict[str, str] = {}
         for number, window in enumerate(windows, start=1):
+            self.progress.detail(
+                f"{self.provider}:{self.model} · window {number}/{total_windows} · "
+                f"{window[0][0]}…{window[-1][0]} · "
+                f"{len(names_by_key)} distinct entities so far")
             try:
                 # No per-window rollback: append-only ledger — whatever was
                 # already saved before the error in this window stays saved.

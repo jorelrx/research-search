@@ -82,7 +82,7 @@ def build(progress: ProgressReporter | None = None) -> Container:
 
     source = GutendexSource()
     parser = GutenbergParser()
-    embedding_model = BgeM3()
+    embedding_model = BgeM3(progress=progress)
 
     fragments = FragmentRepository()
     books = BookRepository()
@@ -111,16 +111,16 @@ def build(progress: ProgressReporter | None = None) -> Container:
     )
 
     ingest_book = IngestBook(
-        fetch_book=FetchBook(source=source, parser=parser),
+        fetch_book=FetchBook(source=source, parser=parser, progress=progress),
         chunk_book=ChunkBook(ChunkingPolicy(
             target=s.fragment_target, ceiling=s.fragment_ceiling, minimum=s.fragment_minimum)),
         books=books, structure_writer=books, fragments=fragments,
         store_vectors=StoreVectors(
-            FragmentVectorRepository(), embedding_model,
+            FragmentVectorRepository(progress=progress), embedding_model,
             SliceWindows(WindowPolicy(
                 target=s.window_target, overlap_sentences=s.window_overlap_sentences)),
             progress=progress),
-        store_graph=StoreGraph(StructureGraphRepository()),
+        store_graph=StoreGraph(StructureGraphRepository(progress=progress)),
         extract_entities=extract_entities,
         state=IngestionStateRepository(), min_coverage=s.min_coverage,
         progress=progress,

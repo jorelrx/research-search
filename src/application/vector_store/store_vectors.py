@@ -34,6 +34,7 @@ class StoreVectors:
         self.progress.set_total(len(indexable_fragments))
         prepared_fragments = []
 
+        windows_total = 0
         for fragment in indexable_fragments:
             windows = self.slicer(fragment.text)
             if not windows:
@@ -42,6 +43,10 @@ class StoreVectors:
 
             # Encode windows
             window_texts = [window.text for window in windows]
+            windows_total += len(window_texts)
+            self.progress.detail(
+                f"encoding {fragment.path} · {len(window_texts)} window(s) · "
+                f"{windows_total} encoded so far")
             dense_vectors, sparse_vectors = self.embedding_model.encode_documents(window_texts)
 
             prepared_fragments.append({
@@ -64,5 +69,7 @@ class StoreVectors:
             })
             self.progress.advance()
 
-        # Store vectors
+        # Store vectors. The repository reports its own batches from here on —
+        # the bar is at 100% by now, and the upload is not instant.
+        self.progress.detail(f"uploading {windows_total} points to Qdrant")
         return self.vector_writer.upsert_fragments(prepared_fragments)
