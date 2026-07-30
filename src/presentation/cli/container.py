@@ -22,6 +22,8 @@ from application.retrieval.prepare_query import PrepareQuery
 from application.retrieval.search_acervo import SearchAcervo
 from application.vector_store.store_vectors import StoreVectors
 from domain.chunking.chunking_policy import ChunkingPolicy, WindowPolicy
+from domain.ingestion.ports import ProgressReporter
+from domain.ingestion.progress import NullProgress
 from infrastructure.config.settings import settings
 from infrastructure.embeddings.bge_m3 import BgeM3
 from infrastructure.gutendex.client import GutendexSource
@@ -73,8 +75,11 @@ class Container:
     log_unanswered: LogUnanswered
 
 
-def build() -> Container:
+def build(progress: ProgressReporter | None = None) -> Container:
+    """`progress` is only consumed by the ingestion pipeline; every other use
+    case is unaffected by it."""
     s = settings()
+    progress = progress or NullProgress()
 
     source = GutendexSource()
     parser = GutenbergParser()
@@ -94,6 +99,7 @@ def build() -> Container:
         gliner_word_limit=s.gliner_word_limit, gliner_threshold=s.gliner_threshold,
         glirel_threshold=s.glirel_threshold, glirel_top_k=s.glirel_top_k,
         tier=extraction_tier, tier_label=extraction_label,
+        progress=progress,
     )
 
     llm_tier, llm_label = model_tier()
@@ -112,10 +118,12 @@ def build() -> Container:
         store_vectors=StoreVectors(
             FragmentVectorRepository(), embedding_model,
             SliceWindows(WindowPolicy(
-                target=s.window_target, overlap_sentences=s.window_overlap_sentences))),
+                target=s.window_target, overlap_sentences=s.window_overlap_sentences)),
+            progress=progress),
         store_graph=StoreGraph(StructureGraphRepository()),
         extract_entities=extract_entities,
         state=IngestionStateRepository(), min_coverage=s.min_coverage,
+        progress=progress,
     )
 
     remove_book = RemoveBook(

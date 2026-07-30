@@ -12,4 +12,5 @@ spacy>=3.7
 gliner>=0.2
 glirel>=0.1
 loguru
+rich>=13.0
 pytest>=8.0

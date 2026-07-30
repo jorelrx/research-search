@@ -19,9 +19,11 @@ independent corroboration.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from domain.ingestion.ports import ProgressReporter
+from domain.ingestion.progress import NullProgress
 from domain.knowledge.assertion import RELATION_VERBS, Assertion
 from domain.knowledge.entity import ENTITY_TYPES
 from domain.knowledge.ports import AssertionRepository
@@ -95,12 +97,16 @@ class ExtractEntities:
     glirel_top_k: int
     tier: float
     tier_label: str
-    report: Any = print
+    # Reports inside the stage its caller opened — never opens one itself.
+    progress: ProgressReporter = field(default_factory=NullProgress)
 
     def __call__(self, book_id: int) -> dict:
         ok, failed = 0, 0
 
         fragments = self.assertions.fragments_for_book(book_id)
+        # The caller opened this stage without knowing the count: only the
+        # repository knows how many fragments this book has.
+        self.progress.set_total(len(fragments))
         enrichment_id = self.assertions.start_pass(
             book_id, _PROVIDER, _MODEL, self.tier, self.tier_label)
 
@@ -116,11 +122,9 @@ class ExtractEntities:
             except Exception as error:                                 # noqa: BLE001
                 self.assertions.mark_batch(enrichment_id, number, "error", str(error))
                 failed += 1
+            self.progress.advance()
 
         self.assertions.finish_pass(enrichment_id, ok, failed)
-
-        self.report(f"    free knowledge {book_id} · {_PROVIDER}:{_MODEL} · "
-                     f"{len(fragments)} fragments · {ok} ok · {failed} error")
 
         # Total failure is not "completed with zero results": if there was a
         # fragment to process and none succeeded, the fault is the whole step

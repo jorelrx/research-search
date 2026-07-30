@@ -17,7 +17,12 @@ FORBIDDEN = {
 THIRD_PARTY_BANNED_IN_DOMAIN = {
     "bs4", "psycopg", "qdrant_client", "neo4j", "FlagEmbedding",
     "torch", "requests", "openai", "dotenv", "spacy", "gliner", "glirel",
+    "rich",
 }
+
+# Rendering belongs to `presentation`. The `ProgressReporter` port exists so
+# that the ingestion use cases report progress without knowing about rich.
+RENDERING_BANNED_OUTSIDE_PRESENTATION = {"rich"}
 
 
 def _imported_roots(path: Path) -> set[str]:
@@ -50,3 +55,13 @@ def test_domain_has_no_third_party_imports() -> None:
         for root in _imported_roots(path) & THIRD_PARTY_BANNED_IN_DOMAIN:
             offenders.append(f"{path.relative_to(SRC)} imports {root}")
     assert not offenders, "domain must depend on stdlib only:\n" + "\n".join(offenders)
+
+
+@pytest.mark.parametrize("layer", ["application", "infrastructure"])
+def test_rendering_stays_in_presentation(layer: str) -> None:
+    offenders = []
+    for path in _modules(layer):
+        for root in _imported_roots(path) & RENDERING_BANNED_OUTSIDE_PRESENTATION:
+            offenders.append(f"{path.relative_to(SRC)} imports {root}")
+    assert not offenders, (
+        "terminal rendering belongs to presentation:\n" + "\n".join(offenders))

@@ -161,6 +161,15 @@ a `BookStructure`: a single recursive `Division` tree (free depth), never fails.
    `acervo ingest` fails the whole book if every fragment fails this stage (a spaCy
    model that didn't load must not silently look like "ingested with 0 entities").
 
+**Progresso no terminal:** `IngestBook` é o dono do ciclo de vida das 6 etapas
+(`begin_stage`/`end_stage` da porta `domain/ingestion/ports.ProgressReporter`);
+`StoreVectors` e `ExtractEntities` recebem o mesmo reporter e só chamam
+`set_total`/`advance` por fragmento, sem nunca abrir etapa. O default é
+`NullProgress` (`domain/ingestion/progress.py`) — só a CLI injeta o renderer
+`rich`, em `presentation/progress/rich_reporter.py`, via `build(progress=…)`.
+`rich` fica confinado a `presentation`, verificado por
+`tests/test_dependency_rule.py::test_rendering_stays_in_presentation`.
+
 `acervo enrich` (`application/knowledge/enrich.py`) is the same `Assertion` shape,
 same `Consolidate`, but an LLM votes instead of GLiNER/GLiREL — an optional pass on
 top of an already-ingested book. Not resumable: reprocesses the whole book every call.
