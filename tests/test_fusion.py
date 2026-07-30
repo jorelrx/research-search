@@ -40,3 +40,12 @@ def test_fuse_keeps_the_return_shape():
     assert key == "1:a"
     assert score > 0
     assert detail == {"dense": 0.9}
+
+
+def test_weights_have_no_graph_key() -> None:
+    """The graph strategy is gone; a weight for it would be dead config."""
+    from infrastructure.config.settings import Settings
+
+    assert "graph" not in Settings().weights
+    assert Settings().weights["dense"] == 1.0
+    assert Settings().weights["sparse"] == 1.0

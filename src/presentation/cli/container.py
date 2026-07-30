@@ -28,7 +28,6 @@ from infrastructure.gutendex.client import GutendexSource
 from infrastructure.logging.unanswered_log import FileUnansweredLog
 import infrastructure.nlp.spacy_gliner_glirel as nlp
 from infrastructure.parsing.gutenberg_parser import GutenbergParser
-from infrastructure.persistence.neo4j.repositories.graph_strategy import GraphStrategy
 from infrastructure.persistence.neo4j.repositories.knowledge_graph_repository import (
     KnowledgeGraphRepository,
 )
@@ -119,7 +118,7 @@ def build(progress: ProgressReporter | None = None) -> Container:
     )
 
     search_acervo = SearchAcervo(
-        strategies=[DenseStrategy(), SparseStrategy(), GraphStrategy(embedding_model)],
+        strategies=[DenseStrategy(), SparseStrategy()],
         prepare_query=PrepareQuery(embedding_model),
         hydrator=PassageHydrationRepository(),
         neighborhood=Neighborhood(fragments, notes),

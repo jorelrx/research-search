@@ -95,7 +95,7 @@ class Settings:
     strategy_timeout: int = field(default_factory=lambda: _integer("STRATEGY_TIMEOUT", 5))
     rrf_k: int = 60
     weights: dict = field(default_factory=lambda: {
-        "dense": 1.0, "sparse": 1.0, "lexical": 0.8, "graph": 0.7, "structural": 0.5,
+        "dense": 1.0, "sparse": 1.0, "lexical": 0.8, "structural": 0.5,
     })
 
     # paths

@@ -9,7 +9,6 @@ import sys
 import time
 from typing import Any
 
-from application.knowledge.resolve_entity import ResolveEntity
 from application.retrieval.log_unanswered import LogUnanswered
 from application.retrieval.neighborhood import Neighborhood
 from application.retrieval.prepare_query import PrepareQuery
@@ -18,7 +17,6 @@ from domain.retrieval.filters import Filters
 from infrastructure.config.settings import settings
 from infrastructure.embeddings.bge_m3 import BgeM3
 from infrastructure.logging.unanswered_log import FileUnansweredLog
-from infrastructure.persistence.neo4j.repositories.graph_strategy import GraphStrategy
 from infrastructure.persistence.postgres.connection import connect
 from infrastructure.persistence.postgres.repositories.fragment_repository import (
     FragmentRepository,
@@ -58,7 +56,7 @@ def _build_search_acervo(progress: ProgressReporter | None = None) -> SearchAcer
     embedding_model = BgeM3(progress=progress)
     fragments = FragmentRepository()
     return SearchAcervo(
-        strategies=[DenseStrategy(), SparseStrategy(), GraphStrategy(embedding_model)],
+        strategies=[DenseStrategy(), SparseStrategy()],
         prepare_query=PrepareQuery(embedding_model),
         hydrator=PassageHydrationRepository(),
         neighborhood=Neighborhood(fragments, NoteRepository()),
@@ -95,10 +93,10 @@ def _ask(search_acervo: SearchAcervo, log_unanswered: LogUnanswered,
         print('run:  acervo discover "<term>"')
         return 1
 
-    # A spinner, not a bar: the three strategies fan out in parallel, so there
+    # A spinner, not a bar: the two strategies fan out in parallel, so there
     # is nothing to count.
     start = time.perf_counter()
-    progress.begin_stage("searching (dense + sparse + graph)")
+    progress.begin_stage("searching (dense + sparse)")
     try:
         passages, candidates, warnings = search_acervo(question, _filters(args), top=args.top)
     finally:
