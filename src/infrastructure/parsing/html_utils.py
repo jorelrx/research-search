@@ -1,8 +1,4 @@
 """HTML utilities: ZIP extraction, tag-text helpers, boilerplate removal.
-
-Port of `gutendex_pro/html_util.py`. Logic is unchanged; only identifiers,
-docstrings and comments are translated (see project CLAUDE.md and
-task-2-brief.md's rename table).
 """
 from __future__ import annotations
 

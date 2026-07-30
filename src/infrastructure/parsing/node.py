@@ -3,7 +3,7 @@
 Not part of the domain contract (`Division` is immutable-shaped and already
 positioned). `_Node` is purely an infrastructure builder object — it exists
 only between "which tag opens a division" (strategies.py) and "collapse into
-the recursive `Division` tree" (normalise.py). Port of `gutendex_pro/modelos.py::_No`.
+the recursive `Division` tree" (normalise.py).
 """
 from __future__ import annotations
 

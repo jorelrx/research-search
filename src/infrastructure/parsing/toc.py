@@ -1,6 +1,4 @@
 """Capture of the book's own published table of contents and inverted-TOC detection.
-
-Port of `gutendex_pro/indice.py`.
 """
 from __future__ import annotations
 

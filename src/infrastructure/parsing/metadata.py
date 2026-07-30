@@ -1,7 +1,5 @@
 """Bibliographic metadata extraction from the header (new #pg-machine-header or
 legacy <pre> header).
-
-Port of `gutendex_pro/metadados.py`.
 """
 from __future__ import annotations
 

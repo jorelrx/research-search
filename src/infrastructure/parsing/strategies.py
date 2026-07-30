@@ -1,6 +1,4 @@
 """Segmentation cascade: toc -> headings -> containers -> pseudo -> separators.
-
-Port of `gutendex_pro/estrategias.py`.
 """
 from __future__ import annotations
 

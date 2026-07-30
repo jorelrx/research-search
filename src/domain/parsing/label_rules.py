@@ -1,12 +1,10 @@
 """Heading/label analysis (numbering, ordinals, roman numerals) and role/type
-classification.
+classification. Stdlib only.
 
-Pure port of `gutendex_pro/texto.py` (stdlib-only). The recognition patterns
-(the regexes that match "PREFÁCIO", "CAPÍTULO", "PREFACE", "CHAPTER"...) are
-untouched — they still match the original Portuguese/English Gutenberg
-headings. Only the *classification output* — the `role`/`type` strings this
-module produces — is translated to the English vocabulary domain/parsing
-defines as canonical (see docs/superpowers/specs/2026-07-29-clean-architecture-design.md §6).
+The recognition patterns (the regexes that match "PREFÁCIO", "CAPÍTULO",
+"PREFACE", "CHAPTER"...) match the raw Portuguese/English Gutenberg headings.
+The *classification output* — the `role`/`type` strings this module produces —
+is the English vocabulary domain/parsing defines as canonical.
 """
 from __future__ import annotations
 
