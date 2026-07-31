@@ -7,8 +7,12 @@ melhorias possíveis em ordem de custo/benefício.
 
 **Estado (2026-07-31):** M1, M2, M4 e a maior parte da M6 estão implementadas — as
 duas falhas medidas na seção 3 foram corrigidas e verificadas. A M4 (rerank) ficou
-atrás da flag `--rerank` porque a medição **não** mostrou ganho uniforme. M3 e M5
-seguem pendentes. Cada melhoria abaixo diz o próprio estado.
+atrás da flag `--rerank` e **fora do padrão**: medida sobre 48 perguntas, ela piora
+o resultado. M3 e M5 seguem pendentes. Cada melhoria abaixo diz o próprio estado.
+
+A seção 5 virou ferramenta (`tools/evaluate.py`) e a **seção 6 é o resultado dela**
+— inclusive a decisão de tirar a estratégia `sparse` do padrão. Se você só vai ler
+uma parte deste documento, leia a 6.
 
 Convenção do projeto: prosa em português, identificadores, comandos e nomes de
 arquivo em inglês.
@@ -78,10 +82,11 @@ com `k = 60` (`rrf_k` em `settings.py`) e `weight` por estratégia
   posição 10 vale 1/70: a diferença é suave, e um documento que aparece **bem em
   duas listas** supera um que aparece **excelente em uma só**. `k=60` é o valor do
   artigo original (Cormack et al., 2009) e o default da indústria.
-- **`weight` expressa confiança na estratégia.** Hoje `dense` e `sparse` valem 1.0;
-  `lexical` (0.8) e `structural` (0.5) estão **reservados em `settings.py:92-94`
-  mas nunca foram implementados** — nenhuma estratégia registrada usa esses nomes,
-  então os pesos são letra morta até as melhorias M2/M3 (seção 4).
+- **`weight` expressa confiança na estratégia.** `dense` e `sparse` valem 1.0,
+  `lexical` 0.8 e `structural` 0.5. Os dois primeiros e o `lexical` estão em uso;
+  `structural` segue reservado até a M3 (seção 4). Note que o peso só pondera a
+  contribuição de uma lista — ele **não** consegue anular uma lista ruim, que é
+  por que os pisos da seção 6.2 existem.
 
 Uma propriedade do RRF que importa no diagnóstico: **ele não sabe quando uma lista
 é lixo**. Uma lista de scores ~0 contribui exatamente como uma lista de scores
@@ -460,8 +465,13 @@ Por isso ficou atrás de uma flag e **fora do default**. O caso em que compensa 
 busca por frase, onde ele adensa o topo.
 
 Uma bateria de 8 queries é pequena demais para decidir isso em definitivo — a
-recomendação honesta é medir de novo com o conjunto de 36 de `docs/medicoes/`
-antes de considerar ligá-lo por padrão.
+recomendação honesta é medir de novo com um conjunto maior antes de considerar
+ligá-lo por padrão.
+
+> **Medido depois, com 48 perguntas (seção 6.4): a conclusão acima era otimista
+> demais.** Com o gabarito grande o rerank perde três perguntas e não ganha
+> nenhuma — nem o ganho em frase exata se confirma. Segue atrás da flag, agora com
+> evidência bem mais forte.
 
 ### M5 — fusão server-side no Qdrant (documentada, não recomendada agora)
 
@@ -513,6 +523,44 @@ que viabiliza o resto do roadmap.
 
 ## 5. Como medir
 
+> **Isto agora é código, não protocolo manual.** `tools/evaluate.py` implementa o
+> que esta seção descrevia à mão. O texto abaixo explica o desenho; o comando
+> executa. Ver também a seção 6, que é o que a primeira execução revelou.
+
+```bash
+python tools/evaluate.py             # ablação sobre as combinações de estratégias
+python tools/evaluate.py --rerank    # inclui as configurações com cross-encoder
+python tools/evaluate.py --refresh   # re-consulta os bancos em vez do cache
+```
+
+**Conjunto-ouro:** `tests/gold/queries_11_1656.json` — 48 perguntas sobre os dois
+livros ingeridos, marcadas por tipo (`phrase`, `phrase_stopword`, `thematic_en`,
+`thematic_pt`, `rare_term`). Três formas de gabarito, escolhidas por robustez:
+
+- `contains` — uma string literal **verificada no corpus** antes de entrar no
+  arquivo. A comparação normaliza aspas tipográficas, então `We're` casa com o
+  `We’re` do corpus.
+- `division` — o capítulo esperado. Sobrevive a re-fragmentação, ao contrário de
+  um `path` fixo, e é o gabarito natural para *Alice* (12 capítulos).
+- `paths` — usado no *Apology*, cujas duas divisões são grossas demais para
+  discriminar.
+
+**Como não fica lento nem mente:** cada estratégia é consultada **uma vez** por
+pergunta e a ranking inteira vai para `.cache_evaluation/`. Cada configuração
+then reproduz essas rankings dentro do `SearchAcervo` **real** — mesma fusão,
+mesmos pisos, mesmo dedup, mesmo rerank. O que se mede é o caminho de produção,
+não uma reimplementação dele que poderia divergir em silêncio.
+
+**Métricas:** top-1, top-3, recall@8 e MRR, no total e por tipo de pergunta.
+
+**O relatório que importa é o último:** a tabela de **degradação** lista, para
+cada par de configurações onde uma é subconjunto da outra, as perguntas em que a
+maior *perdeu* um acerto que a menor tinha. É a resposta direta à pergunta "algum
+método está estragando o resultado de outro?". Qualquer mudança em recuperação
+deve deixar essa tabela não-pior.
+
+### Protocolo manual (histórico)
+
 Protocolo repetível, derivado das duas baterias já feitas. Rodar **antes e
 depois** de qualquer mudança de recuperação (M1–M5):
 
@@ -546,7 +594,83 @@ o alvo — foi assim que as duas falhas da seção 3 foram diagnosticadas.
 
 ---
 
-## 6. Fontes
+## 6. O que a ablação revelou (2026-07-31)
+
+Primeira execução de `tools/evaluate.py` sobre as 48 perguntas. Números completos
+em `docs/medicoes/2026-07-31-ablacao.txt`; o que muda o desenho está aqui.
+
+### 6.1 O esparso virou redundante quando o `lexical` nasceu
+
+| configuração | top-1 | top-3 | recall@8 | MRR |
+|---|---|---|---|---|
+| `dense` | 77% | 92% | 96% | 0.846 |
+| `sparse` | 79% | 85% | 88% | 0.826 |
+| `lexical` | 56% | 56% | 56% | 0.562 |
+| `dense+sparse` | 83% | 92% | 96% | 0.881 |
+| **`dense+lexical`** | **88%** | **94%** | **96%** | **0.909** |
+| `dense+sparse+lexical` | 88% | 92% | 96% | 0.901 |
+
+O confronto direto entre as duas últimas linhas é o resultado do dia. Acrescentar
+`sparse` a `dense+lexical` **ganha exatamente uma pergunta e perde exatamente
+outra** — ambas cross-lingual:
+
+- ganha `pt-unexamined` (#8 → #1): "a vida sem exame…" contra "the unexamined
+  life…" compartilha subtokens (`exame`/`examined`) que o esparso capta.
+- perde `pt-trial` (#1 → #7): "o julgamento do Valete de Copas…" faz o esparso
+  devolver, em primeiro lugar, um fragmento do *Apology* — livro errado — e o RRF
+  conta essa posição como se valesse algo.
+
+Cara-ou-coroa no top-1, e prejuízo em top-3 e MRR. **O esparso saiu do default**
+(`STRATEGIES=dense,lexical`); o adaptador continua lá, para um acervo cujos livros
+compartilhem o idioma das perguntas.
+
+Vale ser explícito sobre o limite desta conclusão: dois livros, ambos em inglês.
+O nicho de projeto do esparso — grafia de época, termo raro em corpus não-inglês —
+não é exercitado por este gabarito. Por isso a decisão virou **configuração e não
+deleção**, e o harness fica para refazê-la quando houver livro em português.
+
+### 6.2 O piso do esparso funciona, mas não é o instrumento certo
+
+Sem piso, o cross-lingual perde três perguntas (`pt-tea-party`, `pt-death`,
+`pt-trial`); com piso, só `pt-trial`. Ou seja, a M1 resgata duas de três.
+
+A que sobra explica por que um piso absoluto não basta: o topo esparso das
+perguntas em português vai de 0.011 a **0.177**, e o das perguntas em inglês
+começa em **0.107**. As faixas se sobrepõem — nenhum limiar único separa "ranking
+cross-lingual inútil" de "ranking magro mas honesto". Reduzir o peso do esparso
+(0.5 e 0.3) foi medido também: melhora `pt-trial` (#7 → #6 → #3) mas derruba o
+top-1 geral para 85%. Nenhuma calibração salva o esparso neste corpus, o que
+reforça 7.1.
+
+### 6.3 Consequência de desenho
+
+O conjunto de estratégias deixou de ser lista fixa em duas cópias
+(`container.py` e `commands/search.py`) e virou configuração resolvida em
+`presentation/cli/strategies.py`. De quebra, `search.py` passou a usar o
+`container`, que agora é de fato o único ponto de composição — como o `CLAUDE.md`
+já afirmava e o código ainda não cumpria.
+
+### 6.4 O rerank piora — e só a bateria grande mostrou isso
+
+| configuração | top-1 | top-3 | MRR |
+|---|---|---|---|
+| `all` | 88% | 92% | 0.901 |
+| `all+rerank` | 83% | 92% | 0.877 |
+| `all+rerank` sem piso | 77% | 94% | 0.851 |
+
+O cross-encoder perde três perguntas (`ph-queen-tarts` #1→#3, `th-trial-knave`
+#1→#2, `th-own-penalty` #1→#2) e **não ganha nenhuma**; `thematic_en` cai de 13/16
+para 11/16.
+
+Vale registrar o erro de método que isso expõe: com 8 perguntas o rerank parecia
+empate com leve ganho em frase exata, e essa leitura foi escrita no documento. Com
+48, ele perde até uma frase exata. **Oito perguntas não decidiam nada.** O piso do
+rerank, esse, se confirma — sem ele o cross-lingual perde mais três e o top-1 cai
+para 77%.
+
+---
+
+## 7. Fontes
 
 - **BGE-M3** — modelo: <https://huggingface.co/BAAI/bge-m3>; paper: Chen et al.,
   *BGE M3-Embedding: Multi-Lingual, Multi-Functionality, Multi-Granularity Text

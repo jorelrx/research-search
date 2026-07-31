@@ -27,6 +27,17 @@ class SparseStrategy:
 
     name = NAME
 
+    def __init__(self, min_top_score: float | None = None):
+        """`min_top_score` overrides the configured floor. Measurement passes
+        0.0 to see the ranking the floor would have hidden."""
+        self._min_top_score = min_top_score
+
+    @property
+    def min_top_score(self) -> float:
+        if self._min_top_score is not None:
+            return self._min_top_score
+        return settings().sparse_min_top_score
+
     def execute(self, query: Query, filters: Filters, limit: int = 60) -> list[Result]:
         if not query.sparse:
             return []
@@ -41,7 +52,7 @@ class SparseStrategy:
             limit=limit,
             with_payload=True,
         ).points
-        if not found or float(found[0].score) < settings().sparse_min_top_score:
+        if not found or float(found[0].score) < self.min_top_score:
             return []
         return [
             Result(book_id=p.payload["book_id"], path=p.payload["path"],

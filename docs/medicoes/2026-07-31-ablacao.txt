@@ -1,0 +1,141 @@
+ABLAÇÃO 2026-07-31 — qual método ajuda, qual atrapalha
+=======================================================
+
+Ferramenta: tools/evaluate.py
+Gabarito : tests/gold/queries_11_1656.json  (48 perguntas)
+Corpus   : 11 Alice's Adventures in Wonderland · 1656 Apology (Platão)
+           92 + 34 fragmentos indexáveis, 434 pontos no Qdrant
+
+Cada estratégia foi consultada UMA vez por pergunta; toda configuração
+reproduz essas rankings dentro do SearchAcervo real (mesma fusão, mesmos
+pisos, mesmo dedup, mesmo rerank). O que está medido é o caminho de
+produção, não uma cópia dele.
+
+
+1. PLACAR GERAL
+---------------
+
+  configuração          top-1   top-3  recall@8     MRR
+  -------------------  ------  ------  --------  ------
+  dense                   77%     92%       96%   0.846
+  sparse                  79%     85%       88%   0.826
+  lexical                 56%     56%       56%   0.562
+  dense+sparse            83%     92%       96%   0.881
+  dense+lexical           88%     94%       96%   0.909   <== melhor
+  sparse+lexical          81%     88%       88%   0.844
+  all (sem piso)          83%     90%       96%   0.870
+  all                     88%     92%       96%   0.901
+  all sparse w=0.5        85%     92%       96%   0.892
+  all sparse w=0.3        85%     94%       96%   0.898
+  all+rerank              83%     92%       96%   0.877
+  all+rerank (sem piso)   77%     94%       96%   0.851
+
+  "all" = dense+sparse+lexical, que era o padrão antes desta medição.
+
+
+2. TOP-1 POR TIPO DE PERGUNTA
+-----------------------------
+
+  configuração         phrase  stopword  rare_term  them_en  them_pt
+  -------------------  ------  --------  ---------  -------  -------
+  dense                  7/10       4/6        6/7    13/16      7/9
+  sparse                 9/10       5/6        7/7    12/16      5/9
+  lexical               10/10       6/6        7/7     4/16      0/9
+  dense+lexical          9/10       6/6        7/7    13/16      7/9
+  all                    9/10       6/6        7/7    13/16      7/9
+  all+rerank             9/10       6/6        7/7    11/16      7/9
+
+  Complementaridade perfeita entre dense e lexical: o lexical acerta TUDO
+  que é superfície (10/10, 6/6, 7/7) e quase nada que é sentido (4/16,
+  0/9); o dense é o inverso. Juntos cobrem os dois eixos.
+
+
+3. O ESPARSO NÃO PAGA O QUE CUSTA
+---------------------------------
+
+  Confronto direto, dense+lexical vs dense+sparse+lexical:
+
+    ganha  pt-unexamined   #8 -> #1   "a vida sem exame…" compartilha
+                                      subtokens com "unexamined"
+    perde  pt-trial        #1 -> #7   devolve fragmento do APOLOGY em
+                                      primeiro lugar para pergunta sobre
+                                      ALICE — livro errado
+
+  Uma para cada lado no top-1, e prejuízo em top-3 (94% -> 92%) e MRR
+  (0.909 -> 0.901). O esparso virou redundante quando o lexical nasceu:
+  os dois disputam o mesmo nicho (correspondência de superfície) e o
+  lexical faz melhor, sem trazer ruído cross-lingual.
+
+  DECISÃO: sparse fora do padrão. STRATEGIES=dense,lexical.
+  O adaptador permanece; reative com STRATEGIES=dense,sparse,lexical num
+  acervo cujos livros compartilhem o idioma das perguntas.
+
+  Limite desta conclusão: dois livros, ambos em inglês. O nicho de
+  projeto do esparso (grafia de época, termo raro em corpus não-inglês)
+  não é exercitado aqui. Por isso virou configuração, não deleção.
+
+
+4. POR QUE O PISO DO ESPARSO NÃO BASTA
+--------------------------------------
+
+  Sem piso, o cross-lingual perde três: pt-tea-party (#6), pt-trial (#7),
+  pt-death (#3). Com piso, só pt-trial. O piso resgata duas de três.
+
+  A que sobra mostra o limite do instrumento. Topo do score esparso:
+
+      perguntas PT   : 0.011 .. 0.177
+      perguntas não-PT: 0.107 .. (mediana 0.370)
+
+  As faixas se SOBREPÕEM entre 0.107 e 0.177 — nenhum limiar absoluto
+  separa "ranking cross-lingual inútil" de "ranking magro mas honesto".
+  Reduzir o peso também foi medido (w=0.5 e w=0.3): melhora pt-trial
+  (#7 -> #6 -> #3) mas derruba o top-1 geral para 85%. Nenhuma calibração
+  salva o esparso neste corpus.
+
+
+5. RERANK: A BATERIA GRANDE INVERTE A CONCLUSÃO DA PEQUENA
+----------------------------------------------------------
+
+  Na bateria de 8 perguntas (2026-07-31, arquivo anterior) o rerank
+  parecia empate com leve ganho em frase exata. Com 48:
+
+      all         88% top-1   MRR 0.901
+      all+rerank  83% top-1   MRR 0.877
+
+  Perde três e não ganha nenhuma:
+
+      ph-queen-tarts   #1 -> #3   [phrase]
+      th-trial-knave   #1 -> #2   [thematic_en]
+      th-own-penalty   #1 -> #2   [thematic_en]
+
+  thematic_en cai de 13/16 para 11/16. Nem o ganho em frase exata que a
+  bateria pequena sugeria se confirma — aqui ele PERDE uma frase exata.
+
+  DECISÃO: rerank continua atrás de --rerank e fora do padrão, agora com
+  evidência bem mais forte do que antes.
+
+  O piso do rerank, esse, se confirma: sem ele o cross-lingual perde mais
+  três (pt-tea-party #3, pt-trial #2, pt-cheshire #6) e o top-1 geral cai
+  de 83% para 77%.
+
+
+6. DEGRADAÇÕES QUE SOBRAM NO PADRÃO ATUAL (dense+lexical)
+---------------------------------------------------------
+
+  Uma só, e trivial:
+
+      lexical -> dense+lexical   ph-pool-of-tears   #1 -> #2
+
+  "the pool of tears" casa literalmente num fragmento; o dense prefere
+  outro por meio ponto de fusão. Continua em top-3. Nenhuma configuração
+  padrão perde um acerto para posição pior que #2.
+
+
+7. LIÇÃO DE MÉTODO
+------------------
+
+  8 perguntas não bastavam para decidir nada: apontaram o rerank como
+  empate e o esparso como inofensivo. 48 mostram que o rerank prejudica e
+  que o esparso é cara-ou-coroa. Antes de mexer em recuperação de novo,
+  rodar tools/evaluate.py e comparar a tabela de DEGRADAÇÃO — é ela, e não
+  o placar geral, que responde "algum método está estragando o outro?".

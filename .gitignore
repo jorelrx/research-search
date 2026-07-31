@@ -4,6 +4,10 @@ __pycache__/
 dados/
 .env
 
+# Captured strategy rankings + cross-encoder scores for tools/evaluate.py.
+# Derived from the ingested acervo; regenerate with --refresh.
+.cache_evaluation/
+
 *.egg-info/
 build/
 dist/

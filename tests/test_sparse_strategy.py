@@ -49,6 +49,16 @@ def test_informative_ranking_is_kept(fake_qdrant):
     assert [r.path for r in found] == ["8.f1", "4.f3"]
 
 
+def test_the_floor_can_be_lowered_for_measurement(fake_qdrant):
+    """Ablation needs the raw ranking the floor would have hidden."""
+    fake_qdrant([_point("8.f1", 0.004), _point("4.f3", 0.001)])
+
+    found = sparse_strategy.SparseStrategy(min_top_score=0.0).execute(
+        _query(), Filters(), 10)
+
+    assert [r.path for r in found] == ["8.f1", "4.f3"]
+
+
 def test_query_without_sparse_vector_asks_nothing(fake_qdrant):
     fake_qdrant([_point("8.f1", 0.9)])
 

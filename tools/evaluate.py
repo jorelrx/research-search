@@ -1,0 +1,350 @@
+"""Retrieval evaluation over the ingested acervo — ablation, not a single score.
+
+The question this answers is not "how good is search?" but "does any method
+make another one worse?". So it runs every combination of strategies over the
+same gold set and prints, per query, where adding a method LOST a hit that a
+smaller combination had.
+
+How it stays honest and still finishes: each strategy is queried once per
+question and its full ranking is cached. Every configuration then replays those
+cached rankings through the real `SearchAcervo` — the same fusion, the same
+floors, the same dedup, the same rerank — so what is measured is the production
+path, not a reimplementation of it.
+
+    python tools/evaluate.py                # ablation over the strategies
+    python tools/evaluate.py --rerank       # also the cross-encoder configs
+    python tools/evaluate.py --refresh      # re-query the stores
+
+Needs the acervo up (`acervo infra start`) with books 11 and 1656 ingested.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from application.retrieval.search_acervo import SearchAcervo          # noqa: E402
+from domain.retrieval.filters import Filters                          # noqa: E402
+from domain.retrieval.query import Query                              # noqa: E402
+from domain.retrieval.result import Result                            # noqa: E402
+from infrastructure.config.settings import settings                   # noqa: E402
+from infrastructure.persistence.postgres.repositories.passage_hydration_repository import (  # noqa: E402,E501
+    PassageHydrationRepository,
+)
+
+GOLD = ROOT / "tests" / "gold" / "queries_11_1656.json"
+CACHE = ROOT / ".cache_evaluation"
+CAPTURE_LIMIT = 150          # matches settings().strategy_limit
+
+# Every configuration worth comparing. `strategies` is what fans out; the
+# flags below are the guards whose contribution we want to see isolated.
+CONFIGS = [
+    {"name": "dense",            "strategies": ["dense"]},
+    {"name": "sparse",           "strategies": ["sparse"]},
+    {"name": "lexical",          "strategies": ["lexical"]},
+    {"name": "dense+sparse",     "strategies": ["dense", "sparse"]},
+    {"name": "dense+lexical",    "strategies": ["dense", "lexical"]},
+    {"name": "sparse+lexical",   "strategies": ["sparse", "lexical"]},
+    {"name": "all (no floor)",   "strategies": ["dense", "sparse", "lexical"],
+     "sparse_floor": False, "weaker_than": "all"},
+    {"name": "all",              "strategies": ["dense", "sparse", "lexical"],
+     "production": True},
+    # The floor cannot separate a bad cross-lingual sparse ranking from a thin
+    # but honest one (they overlap between 0.107 and 0.177), so the question
+    # becomes how much that ranking should be trusted at all.
+    {"name": "all sparse w=.5",  "strategies": ["dense", "sparse", "lexical"],
+     "weights": {"sparse": 0.5}},
+    {"name": "all sparse w=.3",  "strategies": ["dense", "sparse", "lexical"],
+     "weights": {"sparse": 0.3}},
+]
+RERANK_CONFIGS = [
+    {"name": "all+rerank",       "strategies": ["dense", "sparse", "lexical"],
+     "rerank": True, "adds_to": "all"},
+    {"name": "all+rerank(nofl)", "strategies": ["dense", "sparse", "lexical"],
+     "rerank": True, "rerank_floor": False, "weaker_than": "all+rerank"},
+]
+
+
+# --------------------------------------------------------------------------
+# matching a returned passage against what the gold set expects
+# --------------------------------------------------------------------------
+
+def _normalise(text: str) -> str:
+    """Typographic quotes are an accident of the edition, not of the answer."""
+    return text.translate(str.maketrans("’‘“”", "''\"\"")).casefold()
+
+
+def satisfies(expect: dict, fragment) -> bool:
+    if "contains" in expect:
+        return _normalise(expect["contains"]) in _normalise(fragment.text)
+    if "division" in expect:
+        book_id, title = expect["division"]
+        return (fragment.book_id == book_id
+                and _normalise(fragment.division_title) == _normalise(title))
+    if "paths" in expect:
+        return f"{fragment.book_id}:{fragment.path}" in set(expect["paths"])
+    raise ValueError(f"unknown expectation: {expect}")
+
+
+def rank_of_hit(expect: dict, passages) -> int | None:
+    for position, passage in enumerate(passages, start=1):
+        if satisfies(expect, passage.fragment):
+            return position
+    return None
+
+
+# --------------------------------------------------------------------------
+# phase 1 — query the stores once per question
+# --------------------------------------------------------------------------
+
+def capture(queries: list[dict]) -> dict:
+    from infrastructure.embeddings.bge_m3 import BgeM3
+    from infrastructure.persistence.postgres.repositories.lexical_strategy import (
+        LexicalStrategy,
+    )
+    from infrastructure.persistence.qdrant.repositories.dense_strategy import DenseStrategy
+    from infrastructure.persistence.qdrant.repositories.sparse_strategy import SparseStrategy
+
+    model = BgeM3()
+    # floor 0.0: the ablation needs the ranking the floor would have hidden,
+    # and re-applies it per configuration below.
+    strategies = [DenseStrategy(), SparseStrategy(min_top_score=0.0), LexicalStrategy()]
+
+    captured: dict = {}
+    for index, entry in enumerate(queries, start=1):
+        print(f"  [{index:>2}/{len(queries)}] {entry['id']}", flush=True)
+        dense, sparse = model.encode_query(entry["question"])
+        query = Query(text=entry["question"], dense=dense, sparse=sparse)
+        captured[entry["id"]] = {
+            strategy.name: [
+                [r.book_id, r.path, r.score]
+                for r in strategy.execute(query, Filters(), CAPTURE_LIMIT)
+            ]
+            for strategy in strategies
+        }
+    return captured
+
+
+# --------------------------------------------------------------------------
+# phase 2 — replay each configuration through the real use case
+# --------------------------------------------------------------------------
+
+class _Replay:
+    """A strategy that returns what the capture phase already saw."""
+
+    def __init__(self, name: str, rows: list):
+        self.name = name
+        self._rows = rows
+
+    def execute(self, query, filters, limit):
+        return [Result(book_id=b, path=p, score=s, strategy=self.name)
+                for b, p, s in self._rows[:limit]]
+
+
+class _NoNeighbours:
+    """Neighbour expansion costs queries and cannot change the ranking."""
+
+    def expand(self, passages):
+        return None
+
+
+class CachingReranker:
+    """Real cross-encoder, but every (question, passage) pair is paid once."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.cache: dict[str, float] = (
+            json.loads(path.read_text(encoding="utf-8")) if path.exists() else {})
+        self._model = None
+        self.computed = 0
+
+    @staticmethod
+    def _key(question: str, text: str) -> str:
+        digest = hashlib.sha1(f"{question}\x00{text}".encode("utf-8")).hexdigest()
+        return digest
+
+    def score(self, question: str, texts: list[str]) -> list[float]:
+        missing = [t for t in texts if self._key(question, t) not in self.cache]
+        if missing:
+            if self._model is None:
+                from infrastructure.embeddings.bge_reranker import BgeReranker
+                self._model = BgeReranker()
+            fresh = self._model.score(question, missing)
+            for text, score in zip(missing, fresh):
+                self.cache[self._key(question, text)] = score
+            self.computed += len(missing)
+            self.path.write_text(json.dumps(self.cache), encoding="utf-8")
+        return [self.cache[self._key(question, t)] for t in texts]
+
+
+def build(config: dict, rankings: dict, hydrator, reranker) -> SearchAcervo:
+    s = settings()
+    rows = {}
+    for name in config["strategies"]:
+        ranking = rankings.get(name, [])
+        if name == "sparse" and config.get("sparse_floor", True):
+            if not ranking or ranking[0][2] < s.sparse_min_top_score:
+                ranking = []
+        rows[name] = ranking
+    return SearchAcervo(
+        strategies=[_Replay(name, rows[name]) for name in config["strategies"]],
+        prepare_query=lambda question: Query(text=question),
+        hydrator=hydrator,
+        neighborhood=_NoNeighbours(),
+        weights={**s.weights, **config.get("weights", {})},
+        rrf_k=s.rrf_k, strategy_limit=s.strategy_limit,
+        strategy_timeout=s.strategy_timeout, default_top=s.default_top,
+        reranker=reranker if config.get("rerank") else None,
+        rerank_candidates=s.rerank_candidates,
+        rerank_min_top_score=(
+            s.rerank_min_top_score if config.get("rerank_floor", True) else 0.0),
+    )
+
+
+def evaluate(configs, queries, captured, reranker) -> dict:
+    hydrator = PassageHydrationRepository()
+    results: dict = {}
+    for config in configs:
+        per_query = {}
+        for entry in queries:
+            search = build(config, captured[entry["id"]], hydrator, reranker)
+            passages, _, _ = search(entry["question"], Filters())
+            per_query[entry["id"]] = rank_of_hit(entry["expect"], passages)
+        results[config["name"]] = per_query
+        print(f"  {config['name']:<18} done", flush=True)
+    return results
+
+
+# --------------------------------------------------------------------------
+# reporting
+# --------------------------------------------------------------------------
+
+def metrics(ranks: dict) -> dict:
+    total = len(ranks)
+    found = [r for r in ranks.values() if r]
+    return {
+        "top1": sum(1 for r in found if r == 1) / total,
+        "top3": sum(1 for r in found if r <= 3) / total,
+        "recall": len(found) / total,
+        "mrr": sum(1 / r for r in found) / total,
+    }
+
+
+def _lost(results: dict, smaller: str, bigger: str) -> list[tuple[str, int | None]]:
+    return [(q, results[bigger][q]) for q in results[bigger]
+            if results[smaller][q] == 1 and results[bigger][q] != 1]
+
+
+def report(results: dict, queries: list[dict], configs: list[dict]) -> None:
+    by_id = {q["id"]: q for q in queries}
+    kinds = sorted({q["kind"] for q in queries})
+
+    print("\n" + "=" * 78)
+    print("OVERALL")
+    print("=" * 78)
+    print(f"{'config':<18} {'top-1':>7} {'top-3':>7} {'recall@8':>9} {'MRR':>7}")
+    for name, ranks in results.items():
+        m = metrics(ranks)
+        print(f"{name:<18} {m['top1']:>6.0%} {m['top3']:>6.0%} "
+              f"{m['recall']:>8.0%} {m['mrr']:>7.3f}")
+
+    print("\n" + "=" * 78)
+    print("TOP-1 BY QUERY KIND")
+    print("=" * 78)
+    header = "".join(f"{k[:13]:>15}" for k in kinds)
+    print(f"{'config':<18}{header}")
+    for name, ranks in results.items():
+        cells = ""
+        for kind in kinds:
+            ids = [q["id"] for q in queries if q["kind"] == kind]
+            hits = sum(1 for i in ids if ranks[i] == 1)
+            cells += f"{f'{hits}/{len(ids)}':>15}"
+        print(f"{name:<18}{cells}")
+
+    # The point of the whole exercise: adding a method must not cost a hit.
+    print("\n" + "=" * 78)
+    print("DEGRADATION — a hit that a SMALLER configuration had and this one lost")
+    print("=" * 78)
+    # Two ways one configuration can contain another: it fans out a superset of
+    # the strategies, or it adds a stage/guard on top of the same ones. The
+    # second is declared, because no naming convention can infer it.
+    by_name = {c["name"]: c for c in configs}
+    pairs: list[tuple[str, str]] = []
+    for name, config in by_name.items():
+        others = {n: set(c["strategies"]) for n, c in by_name.items()}
+        for other in others:
+            if other != name and others[other] < others[name]:
+                pairs.append((other, name))
+        if config.get("adds_to"):
+            pairs.append((config["adds_to"], name))
+        if config.get("weaker_than"):
+            pairs.append((name, config["weaker_than"]))
+
+    found_any = False
+    for smaller, bigger in pairs:
+        for query_id, now in _lost(results, smaller, bigger):
+            found_any = True
+            print(f"  {smaller:>16} -> {bigger:<16} {query_id:<20} "
+                  f"#1 -> {'not found' if now is None else f'#{now}'} "
+                  f"[{by_id[query_id]['kind']}]")
+    if not found_any:
+        print("  none — every configuration keeps every hit its subsets had.")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--refresh", action="store_true",
+                        help="re-query the stores instead of using the cache")
+    parser.add_argument("--rerank", action="store_true",
+                        help="also evaluate the cross-encoder configurations")
+    parser.add_argument("--json", type=Path, default=None,
+                        help="write the raw per-query ranks here")
+    args = parser.parse_args()
+
+    gold = json.loads(GOLD.read_text(encoding="utf-8"))
+    queries = gold["queries"]
+    CACHE.mkdir(exist_ok=True)
+    captured_path = CACHE / "rankings.json"
+
+    if args.refresh or not captured_path.exists():
+        print(f"capturing {len(queries)} questions from the stores "
+              "(loads BGE-M3, a few minutes)")
+        captured = capture(queries)
+        captured_path.write_text(json.dumps(captured), encoding="utf-8")
+    else:
+        captured = json.loads(captured_path.read_text(encoding="utf-8"))
+        print(f"replaying cached rankings for {len(captured)} questions "
+              f"({captured_path.relative_to(ROOT)}; --refresh to re-query)")
+
+    missing = [q["id"] for q in queries if q["id"] not in captured]
+    if missing:
+        print(f"[error] not in the cache: {', '.join(missing)} — run --refresh",
+              file=sys.stderr)
+        return 2
+
+    configs = list(CONFIGS)
+    reranker = None
+    if args.rerank:
+        reranker = CachingReranker(CACHE / "rerank.json")
+        configs += RERANK_CONFIGS
+
+    print(f"\nevaluating {len(configs)} configurations over {len(queries)} questions")
+    results = evaluate(configs, queries, captured, reranker)
+    if reranker and reranker.computed:
+        print(f"  ({reranker.computed} new cross-encoder pairs scored and cached)")
+
+    report(results, queries, configs)
+
+    if args.json:
+        args.json.write_text(json.dumps(results, indent=1), encoding="utf-8")
+        print(f"\nraw ranks -> {args.json}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

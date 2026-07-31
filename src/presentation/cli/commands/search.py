@@ -10,25 +10,11 @@ import time
 from typing import Any
 
 from application.retrieval.log_unanswered import LogUnanswered
-from application.retrieval.neighborhood import Neighborhood
-from application.retrieval.prepare_query import PrepareQuery
 from application.retrieval.search_acervo import SearchAcervo
 from domain.retrieval.filters import Filters
 from infrastructure.config.settings import settings
-from infrastructure.embeddings.bge_m3 import BgeM3
-from infrastructure.embeddings.bge_reranker import BgeReranker
-from infrastructure.logging.unanswered_log import FileUnansweredLog
 from infrastructure.persistence.postgres.connection import connect
-from infrastructure.persistence.postgres.repositories.fragment_repository import (
-    FragmentRepository,
-)
-from infrastructure.persistence.postgres.repositories.lexical_strategy import LexicalStrategy
-from infrastructure.persistence.postgres.repositories.note_repository import NoteRepository
-from infrastructure.persistence.postgres.repositories.passage_hydration_repository import (
-    PassageHydrationRepository,
-)
-from infrastructure.persistence.qdrant.repositories.dense_strategy import DenseStrategy
-from infrastructure.persistence.qdrant.repositories.sparse_strategy import SparseStrategy
+from presentation.cli import container
 from presentation.formatters.console import print_passages
 from presentation.formatters.json_output import as_json
 from presentation.progress.rich_reporter import RichProgress
@@ -54,27 +40,6 @@ def add_parser(subparsers: "argparse._SubParsersAction[Any]") -> None:
     parser.add_argument("--explain", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.set_defaults(func=run)
-
-
-def _build_search_acervo(progress: ProgressReporter | None = None,
-                          rerank: bool = False) -> SearchAcervo:
-    s = settings()
-    embedding_model = BgeM3(progress=progress)
-    fragments = FragmentRepository()
-    return SearchAcervo(
-        strategies=[DenseStrategy(), SparseStrategy(), LexicalStrategy()],
-        prepare_query=PrepareQuery(embedding_model),
-        hydrator=PassageHydrationRepository(),
-        neighborhood=Neighborhood(fragments, NoteRepository()),
-        weights=s.weights,
-        rrf_k=s.rrf_k,
-        strategy_limit=s.strategy_limit,
-        strategy_timeout=s.strategy_timeout,
-        default_top=s.default_top,
-        reranker=BgeReranker(progress=progress) if rerank else None,
-        rerank_candidates=s.rerank_candidates,
-        rerank_min_top_score=s.rerank_min_top_score,
-    )
 
 
 def _acervo_empty() -> bool:
@@ -105,10 +70,12 @@ def _ask(search_acervo: SearchAcervo, log_unanswered: LogUnanswered,
     # A spinner, not a bar: the strategies fan out in parallel, so there is
     # nothing to count.
     start = time.perf_counter()
-    label = "searching (dense + sparse + lexical)"
-    if args.rerank:
+    # Named from the strategies actually wired, so the panel cannot drift from
+    # the configuration the way a hardcoded label does.
+    label = " + ".join(s.name for s in search_acervo.strategies)
+    if search_acervo.reranker is not None:
         label += " + rerank"
-    progress.begin_stage(label)
+    progress.begin_stage(f"searching ({label})")
     try:
         passages, candidates, warnings = search_acervo(question, _filters(args), top=args.top)
     finally:
@@ -138,10 +105,11 @@ def run(args: argparse.Namespace) -> int:
         # BGE-M3 loads before the first question and dominates a cold search.
         progress.begin_stage("loading the embedding model")
         try:
-            search_acervo = _build_search_acervo(progress, rerank=args.rerank)
+            parts = container.build(progress, rerank=args.rerank)
+            search_acervo = parts.search_acervo
         finally:
             progress.end_stage()
-        log_unanswered = LogUnanswered(FileUnansweredLog())
+        log_unanswered = parts.log_unanswered
 
         if args.interactive:
             print("interactive mode — Ctrl+C to exit\n")

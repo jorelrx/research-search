@@ -103,6 +103,11 @@ class Settings:
     rerank_min_top_score: float = field(
         default_factory=lambda: _real("RERANK_MIN_TOP_SCORE", 0.05))
     rrf_k: int = 60
+    # Which strategies fan out. `sparse` is out of the default: measured over
+    # books 11 and 1656, it wins one cross-lingual question and loses another
+    # once `lexical` exists. See docs/medicoes/2026-07-31-ablacao.txt.
+    strategies: str = field(
+        default_factory=lambda: _text("STRATEGIES", "dense,lexical"))
     weights: dict = field(default_factory=lambda: {
         "dense": 1.0, "sparse": 1.0, "lexical": 0.8, "structural": 0.5,
     })

@@ -76,6 +76,24 @@ acervo parse <id> --tree                              # parse only, print/save t
 Full flag reference: `docs/COMANDOS.md`. Walkthrough with example output:
 `docs/COMO_USAR.md`.
 
+**Retrieval evaluation harness** (needs the acervo up with books 11 and 1656):
+
+```bash
+python tools/evaluate.py             # ablation over strategy combinations
+python tools/evaluate.py --rerank    # also the cross-encoder configurations
+python tools/evaluate.py --refresh   # re-query the stores instead of the cache
+```
+
+Gold set: `tests/gold/queries_11_1656.json`, 48 questions over the two ingested
+books, tagged `phrase`, `phrase_stopword`, `thematic_en`, `thematic_pt`,
+`rare_term`. Expectations are `contains` (a verified literal string), `division`
+(a chapter, so re-chunking does not invalidate it) or `paths`. Each strategy is
+queried **once** per question and cached in `.cache_evaluation/`; every
+configuration then replays those rankings through the real `SearchAcervo`, so the
+ablation measures the production path rather than a copy of it. The report ends
+with a **degradation** table: hits that a smaller configuration had and a larger
+one lost. Any change to retrieval should leave that table no worse.
+
 **Snapshot regression harness** (offline; no API/network — parses cached HTMLs):
 
 ```bash
@@ -157,17 +175,27 @@ geral.
 
 ## `acervo search` (read-only)
 
-`SearchAcervo` (`application/retrieval/search_acervo.py`) fans out three strategies
-in parallel — `DenseStrategy` and `SparseStrategy` over Qdrant, `LexicalStrategy`
-over Postgres (literal `ILIKE` + `websearch_to_tsquery`) — with graceful degradation
+`SearchAcervo` (`application/retrieval/search_acervo.py`) fans out the configured
+strategies in parallel — `DenseStrategy` and `SparseStrategy` over Qdrant,
+`LexicalStrategy` over Postgres (literal `ILIKE` + `websearch_to_tsquery`) — with
+graceful degradation
 (a strategy that times out or errors returns empty, not a crash), fuses with RRF
 (`domain/retrieval/rrf.py`, pure function, weights/k passed in, no config coupling),
 hydrates from Postgres (`PassageHydrationRepository`), optionally reranks
 (below), and expands the top-3 with neighbours + cited notes (`Neighborhood`). The
-progress label is `searching (dense + sparse + lexical)`, plus `+ rerank` under the
-flag. The only write permission anywhere in `search` is logging an unanswered
+progress label is built from the wired strategy names, so it cannot drift from the
+configuration. The only write permission anywhere in `search` is logging an unanswered
 question to `dados/unanswered_questions.txt`
 (`infrastructure/logging/unanswered_log.py`) — never to the acervo itself.
+
+**The strategy set is configuration, not a constant.** `STRATEGIES`
+(`settings.strategies`, default `dense,lexical`) is resolved by
+`presentation/cli/strategies.py`, the one place that maps a name to an adapter.
+`sparse` is **out of the default**: measured over the 48-question gold set, once
+`lexical` exists sparse wins one cross-lingual question and loses another, while
+costing top-3 and MRR. Turn it back on for an acervo whose books share the language
+of its questions. `presentation/cli/container.py` is now the only composition root —
+`search.py` calls `container.build()` instead of assembling its own.
 
 **Two noise floors, same principle.** RRF reads positions, never scores, so a
 ranking of near-zero scores votes as loudly as a good one. `SparseStrategy` drops
@@ -181,9 +209,9 @@ English acervo is what triggers each. See `docs/busca_semantica.md`.
 hydrated passages **before** the cut to `top`, so it can promote what fusion
 buried. It drives `transformers` directly rather than FlagEmbedding's
 `FlagReranker`, which calls `tokenizer.prepare_for_model` — removed in
-transformers 5.x. It is off by default because the measured battery does not show
-a uniform win: it costs ~3x the latency and traded one top-1 for a better top-3 on
-the exact-phrase question.
+transformers 5.x. It is off by default because it **makes results worse here**:
+over the 48-question gold set it loses three top-1 hits and gains none (88% → 83%,
+MRR 0.901 → 0.877), at ~3x the latency.
 
 ## Persisted data
 
