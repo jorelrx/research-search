@@ -286,7 +286,3 @@ execuções seguintes não baixam de novo, só carregam do disco (15–25 s em C
 perder o acervo, remova apenas o cache do modelo (é baixado de novo sob demanda);
 **não** rode `acervo infra reset` — ele apaga os dois bancos sem volta (pede
 confirmação explícita `"APAGAR"` justamente por isso).
-
-> Se você usou o acervo antes da remoção do grafo, `dados/neo4j/` ainda pode existir
-> ocupando disco. Nada mais lê esse diretório; `acervo infra reset` o apaga junto com
-> o resto, e remover à mão também é seguro.

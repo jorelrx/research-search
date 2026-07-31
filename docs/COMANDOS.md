@@ -54,10 +54,6 @@ Exemplo de saída — `acervo infra status` com os containers derrubados:
   2 service(s) down. run:  acervo infra start
 ```
 
-> `acervo infra reset` também apaga `dados/neo4j/`, se existir: o acervo já teve um
-> terceiro banco, e um diretório provisionado antes da remoção continuaria ocupando
-> disco sem nunca mais ser lido.
-
 ## Comandos que escrevem no acervo (`discover`, `ingest`, `remove`)
 
 | Comando | Args | Flags | O que faz |

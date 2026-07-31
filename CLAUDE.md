@@ -11,15 +11,6 @@ standardized structure, fragments them, and stores them across two databases
 behind a single CLI, `acervo`. **No LLM is involved anywhere**: neither ingestion
 nor search calls a model other than the BGE-M3 embedder.
 
-There was a third store, Neo4j, holding a structural graph plus a knowledge graph
-extracted with spaCy+GLiNER+GLiREL, and an optional LLM enrichment pass on top of
-it. The whole subsystem was removed (branch `refactor/remove-graph-neo4j`, see
-`docs/superpowers/plans/2026-07-30-remover-grafo-neo4j.md` and
-`docs/superpowers/specs/2026-07-30-remover-grafo-neo4j-design.md`): it cost an extra
-container, three extra NLP models and two whole layers of code, and none of that
-survived the decision to make retrieval purely vectorial. Removal was total on
-purpose — half a graph would only leave dead data behind.
-
 The project also went through a **Clean Architecture refactor** (see
 `docs/superpowers/plans/2026-07-29-clean-architecture.md`
 and `docs/superpowers/specs/2026-07-29-clean-architecture-design.md`). Everything now
@@ -243,11 +234,9 @@ voltam.
   writing infrastructure code, and never import outward (`domain`/`application` never
   import `infrastructure`/`presentation`; `application` never imports
   `infrastructure`/`presentation` either). `tests/test_dependency_rule.py` enforces
-  this and also bans third-party imports (`bs4`, `psycopg`, `qdrant_client`, `neo4j`,
+  this and also bans third-party imports (`bs4`, `psycopg`, `qdrant_client`,
   `FlagEmbedding`, `torch`, `requests`, `openai`, `dotenv`, `spacy`, `gliner`,
-  `glirel`, `rich`) inside `domain/`. `neo4j`/`spacy`/`gliner`/`glirel`/`openai` are
-  no longer dependencies at all and stay on that list on purpose, as a tripwire
-  against reintroducing the graph; `tests/test_stores.py` guards the same line for
+  `glirel`, `rich`) inside `domain/`. `tests/test_stores.py` guards the same line for
   the whole of `src/`.
 - `presentation/cli/container.py` is the single composition root — new use cases get
   wired there, not scattered `if __name__ == "__main__"` instantiation.
@@ -257,6 +246,4 @@ voltam.
   `docker-compose.yml`). Note: both services are bind-mounted to
   `dados/{postgres,qdrant}/`, not named Docker volumes — `docker compose down
   -v` does **not** clear that data; `infrastructure/provisioning/lifecycle.wipe()`
-  removes the directories explicitly for this reason. `wipe()` also removes
-  `dados/neo4j/` on purpose, to clean up acervos provisioned before the graph was
-  removed.
+  removes the directories explicitly for this reason.
