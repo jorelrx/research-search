@@ -19,6 +19,7 @@ from domain.chunking.chunking_policy import ChunkingPolicy, WindowPolicy
 from shared.contracts.progress import NullProgress, ProgressReporter
 from infrastructure.config.settings import settings
 from infrastructure.embeddings.bge_m3 import BgeM3
+from infrastructure.embeddings.bge_reranker import BgeReranker
 from infrastructure.gutendex.client import GutendexSource
 from infrastructure.logging.unanswered_log import FileUnansweredLog
 from infrastructure.parsing.gutenberg_parser import GutenbergParser
@@ -52,9 +53,12 @@ class Container:
     log_unanswered: LogUnanswered
 
 
-def build(progress: ProgressReporter | None = None) -> Container:
+def build(progress: ProgressReporter | None = None,
+          rerank: bool = False) -> Container:
     """`progress` reaches the use cases that loop over something worth
-    watching: ingestion. The rest ignore it."""
+    watching: ingestion. The rest ignore it.
+
+    `rerank` loads a second model, so it stays opt-in."""
     s = settings()
     progress = progress or NullProgress()
 
@@ -91,6 +95,9 @@ def build(progress: ProgressReporter | None = None) -> Container:
         neighborhood=Neighborhood(fragments, notes),
         weights=s.weights, rrf_k=s.rrf_k, strategy_limit=s.strategy_limit,
         strategy_timeout=s.strategy_timeout, default_top=s.default_top,
+        reranker=BgeReranker(progress=progress) if rerank else None,
+        rerank_candidates=s.rerank_candidates,
+        rerank_min_top_score=s.rerank_min_top_score,
     )
 
     return Container(

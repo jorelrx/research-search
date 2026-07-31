@@ -205,7 +205,8 @@ Cada bloco `┌ … └` é uma passagem:
 - **`┌ N ─ score … ─ estratégias`** — posição no ranking, score final (fusão RRF —
   Reciprocal Rank Fusion — das estratégias que a encontraram) e quais estratégias a
   encontraram: `dense` (vetor semântico) e `sparse` (vetor lexical), as duas do
-  acervo. Enquanto a busca roda, o painel mostra `searching (dense + sparse)`.
+  acervo. Enquanto a busca roda, o painel mostra
+  `searching (dense + sparse + lexical)` — e `+ rerank` quando `--rerank` é usado.
 - **`Obra › Divisão`** — a trilha até o fragmento (título do livro, título da divisão).
 - **`Título · Autor(es)`** — bibliografia.
 - **`path …`** — o endereço `{book_id}:{path}` do fragmento (ex. `3.f18` = divisão 3,

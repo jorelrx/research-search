@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from domain.retrieval.filters import Filters
 from domain.retrieval.passage import Passage
-from domain.retrieval.ports import PassageHydrator
+from domain.retrieval.ports import PassageHydrator, Reranker
 from domain.retrieval.query import Query
 from domain.retrieval.result import Result
 from domain.retrieval.rrf import fuse
@@ -32,6 +32,15 @@ class SearchAcervo:
     strategy_limit: int
     strategy_timeout: float
     default_top: int
+    # Optional last stage: a cross-encoder reorders a shortlist. It has to see
+    # more candidates than the reader gets, so the promotion of a passage the
+    # fusion buried is possible at all.
+    reranker: Reranker | None = None
+    rerank_candidates: int = 16
+    # A cross-encoder that finds nothing relevant still returns an order, and
+    # that order is noise. Below this top score its ranking is not trusted —
+    # the same guard the sparse strategy applies to its own.
+    rerank_min_top_score: float = 0.05
 
     def __call__(self, question: str, filters: Filters, top: int | None = None
                   ) -> tuple[list[Passage], int, list[str]]:
@@ -44,6 +53,10 @@ class SearchAcervo:
         candidates = len({r.key for results in lists.values() for r in results})
 
         hydrated = self.hydrator.hydrate([key for key, _, _ in fused])
+
+        # Hydrate deeper than the reader asked for when a reranker will run:
+        # it can only promote what it was given.
+        wanted = max(top, self.rerank_candidates) if self.reranker else top
 
         passages: list[Passage] = []
         works_seen: set[str] = set()
@@ -63,10 +76,40 @@ class SearchAcervo:
                 book_title=match.book_title, author_names=match.author_names,
                 url=f"{match.url}#{fragment.anchor}" if fragment.anchor else match.url,
             ))
-            if len(passages) >= top:
+            if len(passages) >= wanted:
                 break
+
+        if self.reranker is not None:
+            passages = self._rerank(query.text, passages, warnings)
+        passages = passages[:top]
+
         self.neighborhood.expand(passages)
         return passages, candidates, warnings
+
+    def _rerank(self, question: str, passages: list[Passage],
+                 warnings: list[str]) -> list[Passage]:
+        """Reorders by cross-encoder score. A failure keeps the fused order."""
+        if not passages:
+            return passages
+        try:
+            scores = self.reranker.score(question, [p.fragment.text for p in passages])
+        except Exception as error:                                 # noqa: BLE001
+            warnings.append(f"rerank: {error}")
+            return passages
+        if len(scores) != len(passages):
+            warnings.append(
+                f"rerank: got {len(scores)} scores for {len(passages)} passages")
+            return passages
+        for passage, score in zip(passages, scores):
+            passage.rerank_score = float(score)
+        # The scores stay on the passages either way: suppressing the reorder
+        # is a judgement, and --explain should still show what drove it.
+        if max(scores) < self.rerank_min_top_score:
+            warnings.append(
+                f"rerank: every score below {self.rerank_min_top_score} — "
+                "keeping the fused order")
+            return passages
+        return sorted(passages, key=lambda p: p.rerank_score, reverse=True)
 
     def _run_strategies(self, query: Query, filters: Filters
                          ) -> tuple[dict[str, list[Result]], list[str]]:

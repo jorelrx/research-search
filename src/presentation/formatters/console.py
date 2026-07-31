@@ -42,6 +42,8 @@ def print_passages(question: str, passages: list[Passage], candidates: int,
             print("│")
             for strategy, score in sorted(passage.scores_by_strategy.items()):
                 print(f"│   {strategy:11s} raw score {score:.4f}")
+            if passage.rerank_score is not None:
+                print(f"│   {'rerank':11s} raw score {passage.rerank_score:.4f}")
         if passage.notes:
             for note in passage.notes:
                 print(f"│ note [{note['label']}]: {_trim(note['text'], 30)}")

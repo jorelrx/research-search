@@ -93,6 +93,15 @@ class Settings:
     # positions only, so such a list would vote with full weight.
     sparse_min_top_score: float = field(
         default_factory=lambda: _real("SPARSE_MIN_TOP_SCORE", 0.05))
+    # Shortlist handed to the cross-encoder under `--rerank`. Bigger means more
+    # chances to rescue a buried passage, and one forward pass more per item.
+    rerank_candidates: int = field(
+        default_factory=lambda: _integer("RERANK_CANDIDATES", 16))
+    # Measured 2026-07-31: a question in a language the corpus does not share
+    # scored ~0.0004 across every candidate, while every answerable question
+    # peaked above 0.71. The gap is wide enough for a blunt floor.
+    rerank_min_top_score: float = field(
+        default_factory=lambda: _real("RERANK_MIN_TOP_SCORE", 0.05))
     rrf_k: int = 60
     weights: dict = field(default_factory=lambda: {
         "dense": 1.0, "sparse": 1.0, "lexical": 0.8, "structural": 0.5,

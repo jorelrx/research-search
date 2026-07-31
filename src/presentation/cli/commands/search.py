@@ -16,6 +16,7 @@ from application.retrieval.search_acervo import SearchAcervo
 from domain.retrieval.filters import Filters
 from infrastructure.config.settings import settings
 from infrastructure.embeddings.bge_m3 import BgeM3
+from infrastructure.embeddings.bge_reranker import BgeReranker
 from infrastructure.logging.unanswered_log import FileUnansweredLog
 from infrastructure.persistence.postgres.connection import connect
 from infrastructure.persistence.postgres.repositories.fragment_repository import (
@@ -47,12 +48,16 @@ def add_parser(subparsers: "argparse._SubParsersAction[Any]") -> None:
     parser.add_argument("--top", type=int, default=None)
     parser.add_argument("--excerpt", type=int, default=120,
                         help="words shown per passage (0 = whole text)")
+    parser.add_argument("--rerank", action="store_true",
+                        help="reorder the top candidates with a cross-encoder. "
+                             "More precise, and slower: it loads a second model")
     parser.add_argument("--explain", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.set_defaults(func=run)
 
 
-def _build_search_acervo(progress: ProgressReporter | None = None) -> SearchAcervo:
+def _build_search_acervo(progress: ProgressReporter | None = None,
+                          rerank: bool = False) -> SearchAcervo:
     s = settings()
     embedding_model = BgeM3(progress=progress)
     fragments = FragmentRepository()
@@ -66,6 +71,9 @@ def _build_search_acervo(progress: ProgressReporter | None = None) -> SearchAcer
         strategy_limit=s.strategy_limit,
         strategy_timeout=s.strategy_timeout,
         default_top=s.default_top,
+        reranker=BgeReranker(progress=progress) if rerank else None,
+        rerank_candidates=s.rerank_candidates,
+        rerank_min_top_score=s.rerank_min_top_score,
     )
 
 
@@ -94,10 +102,13 @@ def _ask(search_acervo: SearchAcervo, log_unanswered: LogUnanswered,
         print('run:  acervo discover "<term>"')
         return 1
 
-    # A spinner, not a bar: the two strategies fan out in parallel, so there
-    # is nothing to count.
+    # A spinner, not a bar: the strategies fan out in parallel, so there is
+    # nothing to count.
     start = time.perf_counter()
-    progress.begin_stage("searching (dense + sparse)")
+    label = "searching (dense + sparse + lexical)"
+    if args.rerank:
+        label += " + rerank"
+    progress.begin_stage(label)
     try:
         passages, candidates, warnings = search_acervo(question, _filters(args), top=args.top)
     finally:
@@ -127,7 +138,7 @@ def run(args: argparse.Namespace) -> int:
         # BGE-M3 loads before the first question and dominates a cold search.
         progress.begin_stage("loading the embedding model")
         try:
-            search_acervo = _build_search_acervo(progress)
+            search_acervo = _build_search_acervo(progress, rerank=args.rerank)
         finally:
             progress.end_stage()
         log_unanswered = LogUnanswered(FileUnansweredLog())

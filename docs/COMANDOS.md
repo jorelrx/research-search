@@ -143,7 +143,8 @@ por fragmento). Quando a etapa está `completed` mas `qd < idx`, a coluna vira
 | | `--voice VOZ` | Filtra por quem "fala" no fragmento (`author`, `translator`, `editor`…). |
 | | `--top N` | Quantas passagens retornar (padrão: `DEFAULT_TOP` do `.env`, `8`). |
 | | `--excerpt N` | Palavras exibidas por passagem (padrão `120`; `0` = texto do fragmento inteiro). |
-| | `--explain` | Mostra, por passagem, o score bruto de cada estratégia que a encontrou. |
+| | `--rerank` | Reordena os candidatos do topo com o cross-encoder `bge-reranker-v2-m3`, que lê pergunta e passagem juntas. Mais preciso em alguns casos e **~3x mais lento** (carrega um segundo modelo). Opcional de propósito: na bateria de 2026-07-31 não foi ganho uniforme — ver `docs/busca_semantica.md`. |
+| | `--explain` | Mostra, por passagem, o score bruto de cada estratégia que a encontrou (e o score do rerank, quando `--rerank` rodou). |
 | | `--json` | Imprime o resultado no contrato JSON estável em vez do texto formatado (nada em `stdout` além do JSON — seguro para `| python -m json.tool` ou pipes). |
 
 Exemplo de saída — `acervo search "what is justice?"` (acervo com só

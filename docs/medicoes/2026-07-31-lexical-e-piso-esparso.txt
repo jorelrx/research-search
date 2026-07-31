@@ -61,3 +61,48 @@ medida contra esse índice quebrado; a tabela acima é da rodada seguinte.
 
 Lição para o protocolo da seção 5: conferir a norma de um vetor denso
 amostral antes de confiar numa bateria.
+
+
+ADENDO — M4 (rerank cross-encoder, --rerank)
+--------------------------------------------
+Mesma bateria, mesmo corpus, com bge-reranker-v2-m3 reordenando os 16
+primeiros candidatos hidratados antes do corte em top=8.
+
+  #  query                            sem rerank      com rerank
+  -  -------------------------------  --------------  --------------
+  1  the unexamined life …            top-1  11.1s    top-1  40.4s
+  2  Curiouser and curiouser          top-1  11.0s    top-1  35.0s
+  3  Off with her head                top-1  11.4s    top-1  30.7s  (top-3 melhor)
+  4  oráculo de Delfos                top-1  11.5s    top-1  42.2s
+  5  corrupting the youth             top-1  10.9s    top-1  41.8s
+  6  festa do chá (PT)                top-1  10.8s    top-1  34.7s  (via piso)
+  7  Alice grows and shrinks          top-1  10.8s    top-1  31.1s
+  8  the trial about the stolen tarts top-1  10.7s    #2     35.6s
+
+  PLACAR   top-1: 8/8 sem rerank  ->  7/8 com rerank
+  LATÊNCIA ~11s -> 31-42s (CPU, sem CUDA)
+
+q3 é o caso em que o rerank compensa: os QUATRO fragmentos que contêm a frase
+passam a ocupar o top-4 inteiro (antes um não-alvo ocupava #3).
+
+q8 é o caso em que atrapalha: o cross-encoder prefere 13.f5 ("that's the most
+important piece of evidence…", 0.8082) à cena de abertura do julgamento
+12.f1 (0.3314). Julgamento confiante, não ruído — discutível, mas para a
+pergunta feita 12.f1 é a resposta melhor.
+
+PISO DO RERANK (rerank_min_top_score = 0.05)
+Antes do piso, a q6 caía para #2 com uma passagem de "Who Stole the Tarts?"
+no topo. Motivo: TODOS os candidatos pontuaram entre 0.00013 e 0.00046 — o
+cross-encoder não avalia PT contra corpus EN, e ordenar valores nulos é
+ruído. Faixa observada dos máximos por query:
+
+    q1 0.718  q2 0.936  q3 0.987  q4 0.975
+    q5 0.908  q6 0.0005 q7 0.934  q8 0.808
+
+Separação de três ordens de grandeza — piso de 0.05 corta com folga. Com ele,
+a q6 mantém a ordem fundida (8.f1 no topo) e emite o warning
+"rerank: every score below 0.05 — keeping the fused order".
+
+CONCLUSÃO
+Rerank fica atrás da flag e FORA do default. 8 queries é amostra pequena
+demais para decidir; medir com o conjunto de 36 antes de reconsiderar.

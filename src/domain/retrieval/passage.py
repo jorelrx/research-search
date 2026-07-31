@@ -26,3 +26,5 @@ class Passage:
     url: str = ""
     notes: list[dict[str, str]] = field(default_factory=list)
     neighbours: list[Fragment] = field(default_factory=list)
+    # Cross-encoder score, when `--rerank` ran. None means it did not.
+    rerank_score: float | None = None

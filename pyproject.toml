@@ -13,6 +13,7 @@ dependencies = [
     "psycopg[binary]",
     "qdrant-client",
     "FlagEmbedding",
+    "transformers",
     "torch",
     "python-dotenv",
     "rich",

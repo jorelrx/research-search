@@ -5,9 +5,10 @@ conceitos de recuperação de informação que ela aplica, o caminho exato de um
 pelo código —, registra o diagnóstico medido sobre o acervo real e cataloga as
 melhorias possíveis em ordem de custo/benefício.
 
-**Estado (2026-07-31):** M1, M2 e a maior parte da M6 estão implementadas — as duas
-falhas medidas na seção 3 foram corrigidas e verificadas. M3, M4 e M5 seguem
-pendentes. Cada melhoria abaixo diz o próprio estado.
+**Estado (2026-07-31):** M1, M2, M4 e a maior parte da M6 estão implementadas — as
+duas falhas medidas na seção 3 foram corrigidas e verificadas. A M4 (rerank) ficou
+atrás da flag `--rerank` porque a medição **não** mostrou ganho uniforme. M3 e M5
+seguem pendentes. Cada melhoria abaixo diz o próprio estado.
 
 Convenção do projeto: prosa em português, identificadores, comandos e nomes de
 arquivo em inglês.
@@ -400,7 +401,7 @@ O peso baixo (0.5) reflete o papel: desempate/ reforço, não protagonista.
 interno (todos os fragmentos da divisão empatados? só o primeiro?); começar
 simples (primeiro fragmento da divisão) e medir.
 
-### M4 — rerank cross-encoder (`bge-reranker-v2-m3`)
+### M4 — rerank cross-encoder (`bge-reranker-v2-m3`) — **implementada, opt-in**
 
 **Problema:** o RRF ordena por consenso de posições, sem nunca ler query e texto
 juntos. As duas falhas medidas são, no fundo, erros de ordenação com o alvo já
@@ -428,6 +429,39 @@ sobre `(query.text, fragment.text)`.
 **Risco:** médio. Download do modelo (~2 GB) na primeira execução; latência; e o
 reranker precisa entrar no painel de progresso (`begin_stage` próprio, como o
 carregamento do BGE-M3 em `search.py:run`).
+
+**Como ficou:** porta `Reranker` em `domain/retrieval/ports.py`, adaptador
+`infrastructure/embeddings/bge_reranker.py`, estágio em `SearchAcervo._rerank`,
+flag `--rerank`, testes em `tests/test_rerank.py`. Três coisas merecem registro:
+
+- **FlagEmbedding não serve aqui.** `FlagReranker.compute_score` chama
+  `tokenizer.prepare_for_model`, que o transformers 5.x removeu — a primeira
+  execução falhou com `XLMRobertaTokenizer has no attribute prepare_for_model`. Em
+  vez de rebaixar o transformers (o BGE-M3 vai bem nele), o adaptador usa
+  `AutoModelForSequenceClassification` direto, que é o uso documentado no cartão do
+  modelo. `transformers` virou dependência explícita.
+- **A degradação graciosa provou-se em campo.** Foi exatamente esse erro que
+  apareceu como `warnings` no JSON, com a ordem da fusão preservada e sem crash.
+- **O reranker também precisou de piso** (`rerank_min_top_score`, default 0.05).
+  Na query cross-lingual **todos** os candidatos pontuaram ~0.0004 enquanto toda
+  query respondível passou de 0.71: o cross-encoder não sabia avaliar PT contra
+  corpus EN, e a ordem entre valores nulos é ruído — a mesma armadilha da M1, em
+  outra camada. Abaixo do piso a ordem fundida é mantida e um `warning` explica.
+  Os scores continuam anexados às passagens: suprimir a reordenação é um juízo,
+  esconder a evidência seria outra coisa.
+
+**Resultado medido — não é ganho uniforme.** Na bateria de 8 queries, com o piso
+ativo: q3 (frase exata) melhorou, passando a trazer os **quatro** fragmentos com a
+frase no top-4, sem intruso; q6 voltou ao acerto via piso; q8 perdeu o top-1 (o
+cross-encoder prefere, com confiança de 0.81 contra 0.33, um momento posterior do
+julgamento à cena de abertura — discutível, não ruído); as demais não mudaram.
+Placar: **8/8 sem rerank, 7/8 com**, a ~3x da latência (11 s para 31-42 s em CPU).
+Por isso ficou atrás de uma flag e **fora do default**. O caso em que compensa é a
+busca por frase, onde ele adensa o topo.
+
+Uma bateria de 8 queries é pequena demais para decidir isso em definitivo — a
+recomendação honesta é medir de novo com o conjunto de 36 de `docs/medicoes/`
+antes de considerar ligá-lo por padrão.
 
 ### M5 — fusão server-side no Qdrant (documentada, não recomendada agora)
 

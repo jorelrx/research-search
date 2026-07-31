@@ -9,7 +9,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 standardized structure, fragments them, and stores them across two databases
 (Postgres for text — the source of truth — and Qdrant for dense+sparse vectors)
 behind a single CLI, `acervo`. **No LLM is involved anywhere**: neither ingestion
-nor search calls a model other than the BGE-M3 embedder.
+nor search calls a generative model. The only models are the BGE-M3 embedder and,
+behind the opt-in `acervo search --rerank`, the `bge-reranker-v2-m3` cross-encoder
+— both local scorers, neither of them generates text.
 
 The project also went through a **Clean Architecture refactor** (see
 `docs/superpowers/plans/2026-07-29-clean-architecture.md`
@@ -67,7 +69,7 @@ acervo discover "<term>"                              # search Gutendex
 acervo ingest <id> [<id> ...] [--force]               # parse -> fragment -> write everywhere
 acervo list                                           # per-book status across the 2 stores
 acervo remove <id> [<id> ...]                         # delete a book everywhere
-acervo search "<question>" [--json] [--explain]       # read-only; the one thing users want
+acervo search "<question>" [--json] [--explain] [--rerank]   # read-only
 acervo parse <id> --tree                              # parse only, print/save the structure
 ```
 
@@ -155,16 +157,33 @@ geral.
 
 ## `acervo search` (read-only)
 
-`SearchAcervo` (`application/retrieval/search_acervo.py`) fans out two strategies
-in parallel — `DenseStrategy` and `SparseStrategy`, both over Qdrant — with
-graceful degradation (a strategy that times out or errors returns empty, not a
-crash), fuses with RRF (`domain/retrieval/rrf.py`, pure function, weights/k passed
-in, no config coupling), hydrates from Postgres
-(`PassageHydrationRepository`), and expands the top-3 with neighbours + cited notes
-(`Neighborhood`). The progress label is `searching (dense + sparse)`. The only write
-permission anywhere in `search` is logging an unanswered question to
-`dados/unanswered_questions.txt`
+`SearchAcervo` (`application/retrieval/search_acervo.py`) fans out three strategies
+in parallel — `DenseStrategy` and `SparseStrategy` over Qdrant, `LexicalStrategy`
+over Postgres (literal `ILIKE` + `websearch_to_tsquery`) — with graceful degradation
+(a strategy that times out or errors returns empty, not a crash), fuses with RRF
+(`domain/retrieval/rrf.py`, pure function, weights/k passed in, no config coupling),
+hydrates from Postgres (`PassageHydrationRepository`), optionally reranks
+(below), and expands the top-3 with neighbours + cited notes (`Neighborhood`). The
+progress label is `searching (dense + sparse + lexical)`, plus `+ rerank` under the
+flag. The only write permission anywhere in `search` is logging an unanswered
+question to `dados/unanswered_questions.txt`
 (`infrastructure/logging/unanswered_log.py`) — never to the acervo itself.
+
+**Two noise floors, same principle.** RRF reads positions, never scores, so a
+ranking of near-zero scores votes as loudly as a good one. `SparseStrategy` drops
+its whole list below `sparse_min_top_score`, and `SearchAcervo` keeps the fused
+order when every rerank score falls below `rerank_min_top_score` (both 0.05,
+env-tunable). Both were measured, not guessed — a Portuguese question against the
+English acervo is what triggers each. See `docs/busca_semantica.md`.
+
+**Rerank (`--rerank`, opt-in).** `BgeReranker`
+(`infrastructure/embeddings/bge_reranker.py`) scores `rerank_candidates` (16)
+hydrated passages **before** the cut to `top`, so it can promote what fusion
+buried. It drives `transformers` directly rather than FlagEmbedding's
+`FlagReranker`, which calls `tokenizer.prepare_for_model` — removed in
+transformers 5.x. It is off by default because the measured battery does not show
+a uniform win: it costs ~3x the latency and traded one top-1 for a better top-3 on
+the exact-phrase question.
 
 ## Persisted data
 
