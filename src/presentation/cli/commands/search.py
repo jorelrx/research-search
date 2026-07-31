@@ -21,6 +21,7 @@ from infrastructure.persistence.postgres.connection import connect
 from infrastructure.persistence.postgres.repositories.fragment_repository import (
     FragmentRepository,
 )
+from infrastructure.persistence.postgres.repositories.lexical_strategy import LexicalStrategy
 from infrastructure.persistence.postgres.repositories.note_repository import NoteRepository
 from infrastructure.persistence.postgres.repositories.passage_hydration_repository import (
     PassageHydrationRepository,
@@ -56,7 +57,7 @@ def _build_search_acervo(progress: ProgressReporter | None = None) -> SearchAcer
     embedding_model = BgeM3(progress=progress)
     fragments = FragmentRepository()
     return SearchAcervo(
-        strategies=[DenseStrategy(), SparseStrategy()],
+        strategies=[DenseStrategy(), SparseStrategy(), LexicalStrategy()],
         prepare_query=PrepareQuery(embedding_model),
         hydrator=PassageHydrationRepository(),
         neighborhood=Neighborhood(fragments, NoteRepository()),

@@ -2,6 +2,11 @@
 
 Resolves rare terms, proper names, and period spelling ('elle', 'sciencia'),
 where the dense vector — trained on modern language — misses.
+
+A ranking whose best score falls below `sparse_min_top_score` is dropped
+whole: it means the question shares almost no token with the corpus (a
+Portuguese question against an English acervo), and RRF — which reads
+positions, never scores — would let that noise vote at full weight.
 """
 from __future__ import annotations
 
@@ -36,6 +41,8 @@ class SparseStrategy:
             limit=limit,
             with_payload=True,
         ).points
+        if not found or float(found[0].score) < settings().sparse_min_top_score:
+            return []
         return [
             Result(book_id=p.payload["book_id"], path=p.payload["path"],
                    score=float(p.score), strategy=NAME)

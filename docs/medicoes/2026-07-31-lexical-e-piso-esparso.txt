@@ -1,0 +1,63 @@
+MEDIÇÃO 2026-07-31 — M1 (piso esparso) + M2 (estratégia lexical)
+================================================================
+
+Corpus (acervo list no momento da medição):
+    11    Alice's Adventures in Wonderland   cov  99.6%   92 frag / 269 vetores
+    1656  Apology (Platão)                   cov 100.0%   34 frag / 165 vetores
+
+Protocolo: seção 5 de docs/busca_semantica.md.
+    acervo search "<query>" --json
+Gabarito julgado manualmente contra o fragmento/capítulo que um leitor
+consideraria a resposta.
+
+ANTES  = dense + sparse, pesos 1.0/1.0 (estado de main)
+DEPOIS = + piso sparse_min_top_score=0.05, + estratégia lexical (peso 0.8)
+
+  #  query                                    tipo             ANTES    DEPOIS
+  -  ---------------------------------------  ---------------  -------  ------
+  1  the unexamined life is not worth living  frase exata      top-1    top-1
+  2  Curiouser and curiouser                  frase exata      top-1    top-1
+  3  Off with her head                        frase-stopword   #4-6     top-1
+  4  oráculo de Delfos / wiser than Socrates  temática EN      top-1    top-1
+  5  accusations of corrupting the youth      temática EN      top-1    top-1*
+  6  a louca festa do chá … Lebre de Março    cross-lingual PT #4-8     top-1
+  7  Alice grows and shrinks                  temática EN      top-1    top-1
+  8  the trial about the stolen tarts         temática EN      top-1    top-1
+
+  PLACAR   top-1: 6/8 -> 8/8     recall@8: 100% -> 100%
+
+  * q5 trocou de primeiro colocado: antes 2.f5 (resumo do Jowett sobre a segunda
+    acusação), agora 3.f7 (Sócrates na própria voz explicando por que os jovens o
+    imitam e por isso o acusam). Julgado melhor — texto no lugar de paráfrase
+    editorial. O antigo primeiro caiu para #4.
+
+DETALHE DAS DUAS FALHAS CORRIGIDAS
+----------------------------------
+q3 "Off with her head"
+    Quatro fragmentos contêm a frase (9.f2, 9.f4, 10.f3, 13.f6).
+    Depois: #1 = 9.f4, com --explain mostrando
+        dense    raw score 0.5818
+        lexical  raw score 1.0000      <- acerto literal
+        sparse   raw score 0.1038
+    O peso 0.8 do lexical basta para levar o acerto literal ao topo sem
+    atropelar as temáticas (q4/q5/q7/q8 seguem top-1).
+
+q6 "a louca festa do chá com o Chapeleiro e a Lebre de Março"
+    Depois: #1 = 8.f1 (abertura de "A Mad Tea-Party"), estratégias = ["dense"]
+    apenas — a lista esparsa foi descartada pelo piso, exatamente o efeito
+    pretendido. Antes o esparso cross-lingual devolvia scores ~0 (alguns
+    negativos) e votava com peso cheio no RRF.
+
+INCIDENTE DURANTE A MEDIÇÃO (não relacionado ao código)
+-------------------------------------------------------
+O Docker Desktop caiu no meio da sessão. Ao voltar, os 434 pontos do Qdrant
+estavam presentes com payload e vetor esparso íntegros, mas TODOS os vetores
+densos zerados (norma 0.0) — desligamento sujo. Sintoma na busca: dense=0.000
+em todo resultado e ranking arbitrário. Diagnóstico: o embedder devolvia vetor
+unitário normal, logo a perda era do lado armazenado. Correção:
+    acervo ingest 11 1656 --force
+Restaurou norma 1.0. A primeira rodada pós-mudança foi descartada por ter sido
+medida contra esse índice quebrado; a tabela acima é da rodada seguinte.
+
+Lição para o protocolo da seção 5: conferir a norma de um vetor denso
+amostral antes de confiar numa bateria.

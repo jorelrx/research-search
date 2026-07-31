@@ -29,6 +29,7 @@ from infrastructure.persistence.postgres.repositories.fragment_repository import
 from infrastructure.persistence.postgres.repositories.ingestion_repository import (
     IngestionStateRepository,
 )
+from infrastructure.persistence.postgres.repositories.lexical_strategy import LexicalStrategy
 from infrastructure.persistence.postgres.repositories.note_repository import NoteRepository
 from infrastructure.persistence.postgres.repositories.passage_hydration_repository import (
     PassageHydrationRepository,
@@ -84,7 +85,7 @@ def build(progress: ProgressReporter | None = None) -> Container:
     )
 
     search_acervo = SearchAcervo(
-        strategies=[DenseStrategy(), SparseStrategy()],
+        strategies=[DenseStrategy(), SparseStrategy(), LexicalStrategy()],
         prepare_query=PrepareQuery(embedding_model),
         hydrator=PassageHydrationRepository(),
         neighborhood=Neighborhood(fragments, notes),

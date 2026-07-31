@@ -3,9 +3,11 @@
 Este documento explica como a busca do `acervo search` funciona por dentro — os
 conceitos de recuperação de informação que ela aplica, o caminho exato de uma query
 pelo código —, registra o diagnóstico medido sobre o acervo real e cataloga as
-melhorias possíveis em ordem de custo/benefício. Nenhuma das melhorias está
-implementada: este é o documento de referência para decidir o que atacar e em que
-ordem.
+melhorias possíveis em ordem de custo/benefício.
+
+**Estado (2026-07-31):** M1, M2 e a maior parte da M6 estão implementadas — as duas
+falhas medidas na seção 3 foram corrigidas e verificadas. M3, M4 e M5 seguem
+pendentes. Cada melhoria abaixo diz o próprio estado.
 
 Convenção do projeto: prosa em português, identificadores, comandos e nomes de
 arquivo em inglês.
@@ -274,6 +276,10 @@ dados.
 
 ### Histórico
 
+O resultado desta bateria depois da M1 e da M2 está registrado em
+`docs/medicoes/2026-07-31-lexical-e-piso-esparso.txt`: **top-1 de 6/8 para 8/8**,
+recall@8 mantido em 100%.
+
 A bateria formal anterior (36 consultas, 2026-07-28) está em `docs/medicoes/`:
 39% rank-1 na linha de base (`2026-07-28-linha-base-busca.txt`), 69% após
 small-to-big (`2026-07-28-resultado-busca.txt`), com a calibração de janelas em
@@ -287,7 +293,7 @@ os dois formatos.
 
 Ordenadas por custo/benefício. Cada uma: problema que resolve → esboço → risco.
 
-### M1 — piso de score na `SparseStrategy` (~5 linhas)
+### M1 — piso de score na `SparseStrategy` — **implementada**
 
 **Problema:** a falha 2. Uma lista esparsa cujo melhor score é ~0 não carrega
 informação, mas vota na fusão com peso cheio.
@@ -308,7 +314,14 @@ ser dense-only nessas queries — que, pela medição, acertaria.
 de score naturalmente baixo; calibrar rodando a bateria da seção 5 antes/depois
 (na bateria atual, as queries EN legítimas têm scores esparsos bem acima de 0.05).
 
-### M2 — estratégia `lexical` (Postgres)
+**Como ficou:** o piso é `sparse_min_top_score` (`settings.py`, env
+`SPARSE_MIN_TOP_SCORE`, default `0.05`) em vez de constante de módulo — assim a
+calibração da seção 5 se faz por variável de ambiente, sem editar código. Testes em
+`tests/test_sparse_strategy.py`. Na bateria de 2026-07-31 a query cross-lingual
+passou das posições 4-8 para **top-1**, e o `--explain` mostra só `dense` nela,
+confirmando que a lista esparsa foi descartada.
+
+### M2 — estratégia `lexical` (Postgres) — **implementada**
 
 **Problema:** a falha 1. Nenhuma estratégia expressa correspondência literal, e o
 peso `lexical: 0.8` está reservado em `settings.py:93` desde o design original.
@@ -323,10 +336,7 @@ peso `lexical: 0.8` está reservado em `settings.py:93` desde o design original.
   4 fragmentos certos na medição. Normalizar aspas curvas ↔ retas antes de
   comparar (o corpus usa `“”`/`’`); para acentos, o `schema.sql` já instala a
   extensão `unaccent`. Um índice trigram (GIN em `gin_trgm_ops`) mantém o `ILIKE`
-  rápido quando o acervo crescer, mas **`pg_trgm` ainda não está instalada** — o
-  `schema.sql` hoje cria só `unaccent`, então a M2 precisa acrescentar
-  `CREATE EXTENSION IF NOT EXISTS pg_trgm` (e, sem migração no projeto, isso só
-  chega ao banco existente via `acervo infra reset`).
+  rápido quando o acervo crescer.
 - **Termos**: `websearch_to_tsquery` sobre a coluna `fragment.tsv` já existente
   (GIN `fragment_tsv`, `schema.sql` — populada na ingestão com o `fts_config` do
   idioma do livro), com `ts_rank` como score.
@@ -340,6 +350,30 @@ peso `lexical: 0.8` está reservado em `settings.py:93` desde o design original.
 irrelevante: ~2 livros); FTS multilíngue exige respeitar o `fts_config` por
 livro. A estratégia roda dentro do mesmo fan-out com timeout de 5s — se falhar,
 degrada graciosamente como as outras.
+
+**Como ficou:** `infrastructure/persistence/postgres/repositories/lexical_strategy.py`,
+com testes em `tests/test_lexical_strategy.py`. Decisões que valem registrar:
+
+- **Frase sem precisar de aspas.** Exigir aspas resolveria o caso do usuário
+  avançado, mas a falha medida (`Off with her head`) foi digitada sem elas. A
+  heurística é: até 8 palavras a pergunta é tratada como sequência literal
+  candidata; acima disso, só com aspas explícitas — prosa longa descreve o que se
+  quer, não o que está impresso.
+- **Aspas tipográficas.** `phrase_patterns()` gera as duas grafias (`I'm` e `I’m`),
+  em vez de normalizar a coluna com `translate()`, que inviabilizaria o índice
+  trigram.
+- **`ts_rank` sob o `fts_config` de cada linha**, então cada livro é consultado no
+  próprio idioma; o acerto literal entra antes de qualquer acerto por termo.
+- **`pg_trgm` chega sem `reset`.** `apply_postgres_schema()` reaplica o
+  `schema.sql` inteiro a cada `acervo infra start`, e `CREATE EXTENSION/INDEX IF NOT
+  EXISTS` são idempotentes — verificado no banco existente. O aviso sobre
+  `acervo infra reset` vale para mudança de tabela, não para adição idempotente.
+- **`unaccent` ficou de fora** do `ILIKE`: nenhuma das falhas medidas precisa dele e
+  ele derrubaria o uso do índice trigram. Reavaliar quando houver acervo em
+  português com acentuação divergente.
+
+Na bateria de 2026-07-31 a query de frase-stopword passou das posições 4-6 para
+**top-1**.
 
 ### M3 — estratégia `structural` (títulos de divisão)
 
@@ -414,7 +448,7 @@ Fica registrada como opção para um futuro em que latência de round-trip impor
 hoje a fusão client-side (`rrf.py`, pura e testada em `tests/test_fusion.py`) é o
 que viabiliza o resto do roadmap.
 
-### M6 — higiene
+### M6 — higiene — **parcialmente implementada**
 
 - **Código morto**: `search_dense`/`search_sparse` em
   `fragment_vector_repository.py` (linhas 102 e 147) não têm nenhum chamador — as
@@ -423,20 +457,23 @@ que viabiliza o resto do roadmap.
   também não é importado em lugar nenhum (só `VectorWriter`, em `remove_book.py` e
   `store_vectors.py`, tem consumidores). Apagar só o adaptador deixaria a interface
   declarada sem implementação nem consumidor.
-- **`Query.ngrams` órfão**: calculado em `prepare_query.py:16`, consumidor zero; o
-  docstring de `ngrams` (`domain/retrieval/query.py:25`) ainda referencia a
-  `GraphStrategy`, removida junto com o grafo. Ou remover, ou reaproveitar na M2
-  (candidatos a frase) — decidir junto com ela.
-- **`score_threshold` no Qdrant**: `query_points` aceita um piso server-side;
-  complementa (não substitui) a M1 — a M1 decide sobre a **lista**, o threshold
-  filtra ponto a ponto.
-- **Documentar cross-lingual**: até a M1 entrar, `docs/COMO_USAR.md` deveria
-  avisar que buscar no idioma do livro dá resultados melhores (a falha 2 é
-  reproduzível por qualquer usuário de língua portuguesa).
-- **Lacuna de testes**: `tests/test_fusion.py` e `tests/test_windows.py` cobrem
-  fusão e janelas; **nada** testa `SearchAcervo` (fan-out, timeout, degradação,
-  dedup) nem as estratégias. As melhorias M1–M4 devem chegar com testes desses
-  caminhos.
+- **`Query.ngrams` órfão** — *removido*: a decisão prometida à M2 foi tomada contra o
+  reaproveitamento. A M2 precisa da pergunta **inteira e na ordem** para casar uma
+  sequência literal; n-gramas sem stopword ("Off her head") são exatamente o que
+  destrói a frase. Saíram o campo, a função e o docstring que ainda citava a
+  `GraphStrategy`.
+- **`score_threshold` no Qdrant** — *pendente, adiado de propósito*:
+  `query_points` aceita um piso server-side; complementa (não substitui) a M1 — a
+  M1 decide sobre a **lista**, o threshold filtra ponto a ponto. Fica para depois
+  porque um piso por ponto mal calibrado descarta recall silenciosamente, e a M1 já
+  resolveu a falha medida; entra junto com uma bateria maior que consiga calibrá-lo.
+- **Documentar cross-lingual** — *desnecessário*: a M1 corrigiu a falha 2, a query
+  em português agora acerta em top-1, e não há mais o que avisar em
+  `docs/COMO_USAR.md`.
+- **Lacuna de testes** — *parcialmente fechada*: `tests/test_sparse_strategy.py` e
+  `tests/test_lexical_strategy.py` cobrem as duas estratégias que a M1/M2 tocaram,
+  com dublês para Qdrant e Postgres. Continua sem teste o `SearchAcervo` em si
+  (fan-out, timeout, degradação, dedup) e a `DenseStrategy`.
 
 ---
 

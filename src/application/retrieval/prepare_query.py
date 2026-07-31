@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from domain.embeddings.ports import EmbeddingModel
-from domain.retrieval.query import Query, ngrams
+from domain.retrieval.query import Query
 
 
 @dataclass
@@ -13,4 +13,4 @@ class PrepareQuery:
 
     def __call__(self, question: str) -> Query:
         dense, sparse = self.embedding_model.encode_query(question)
-        return Query(text=question, dense=dense, sparse=sparse, ngrams=ngrams(question))
+        return Query(text=question, dense=dense, sparse=sparse)

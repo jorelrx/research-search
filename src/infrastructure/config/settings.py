@@ -88,6 +88,11 @@ class Settings:
     # higher limit covers that loss of depth.
     strategy_limit: int = field(default_factory=lambda: _integer("STRATEGY_LIMIT", 150))
     strategy_timeout: int = field(default_factory=lambda: _integer("STRATEGY_TIMEOUT", 5))
+    # Below this top score a sparse ranking carries no lexical information —
+    # typically a question in a language the corpus does not share. RRF reads
+    # positions only, so such a list would vote with full weight.
+    sparse_min_top_score: float = field(
+        default_factory=lambda: _real("SPARSE_MIN_TOP_SCORE", 0.05))
     rrf_k: int = 60
     weights: dict = field(default_factory=lambda: {
         "dense": 1.0, "sparse": 1.0, "lexical": 0.8, "structural": 0.5,

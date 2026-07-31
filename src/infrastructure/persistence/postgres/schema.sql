@@ -1,4 +1,7 @@
 CREATE EXTENSION IF NOT EXISTS unaccent;
+-- Trigram index support, so the literal ILIKE behind the `lexical` strategy
+-- stays usable as the acervo grows.
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 CREATE TABLE IF NOT EXISTS book (
   id                INTEGER PRIMARY KEY,
@@ -90,6 +93,7 @@ CREATE TABLE IF NOT EXISTS fragment (
   PRIMARY KEY (book_id, path)
 );
 CREATE INDEX IF NOT EXISTS fragment_tsv      ON fragment USING GIN (tsv);
+CREATE INDEX IF NOT EXISTS fragment_text_trgm ON fragment USING GIN (text gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS fragment_order    ON fragment (book_id, global_order);
 CREATE INDEX IF NOT EXISTS fragment_role     ON fragment (role);
 CREATE INDEX IF NOT EXISTS fragment_language ON fragment (language);
