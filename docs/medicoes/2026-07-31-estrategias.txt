@@ -1,0 +1,182 @@
+ESTRATÉGIAS NOVAS — MEDIDAS ANTES DE CONSTRUÍDAS — 2026-07-31 (d)
+=================================================================
+
+Gabarito: tests/gold/queries.json (85 perguntas)
+Corpus  : 11, 1656, 22622, 55752 — 475 fragmentos, 2 idiomas
+
+Pergunta que este arquivo responde: "quais estratégias podemos criar para
+melhorar a busca?" — respondida com protótipo e número, não com raciocínio.
+
+
+1. O ENQUADRAMENTO MUDOU: NÃO FALTA CANDIDATO, FALTA ORDEM
+------------------------------------------------------------
+
+  Recall da fusão (dense+lexical) em profundidades crescentes:
+
+      recall@8   93%      recall@24   99%
+      recall@12  96%      recall@50  100%
+
+  A fusão encontra TODAS as 85 respostas. Das 16 perguntas que o padrão erra em
+  top-1, 10 já estão entre as 8 devolvidas — o sistema acha a passagem certa e
+  não a põe em primeiro.
+
+  Consequência direta: uma estratégia nova gera mais candidatos. Neste acervo
+  isso resolve um problema que não existe. Qualquer proposta de estratégia
+  precisa mostrar que corrige ORDEM, não que amplia cobertura.
+
+
+2. M3 `structural` (títulos de divisão) — MEDIDA, NÃO COMPENSA
+---------------------------------------------------------------
+
+  Era "a última melhoria de recuperação não implementada", com peso 0.5 já
+  reservado em settings.weights. Prototipada em SQL puro contra
+  division.title_tsv (que já existe, com índice GIN).
+
+  Material disponível: 176 divisões nos 4 livros, 174 com título real. Dom
+  Casmurro sozinho traz 149 capítulos com títulos semânticos ("Olhos de
+  ressaca", "A promessa", "O aggregado").
+
+  TETO TEÓRICO: das 33 perguntas com gabarito de capítulo, 12 têm título que
+  compartilha palavra de conteúdo com a pergunta.
+
+  MEDIDO, sozinha: top-1 8/85 (9%), top-3 11, recall@8 12 — bate o teto.
+
+  O NÚMERO QUE DECIDE: das 8 que ela acerta em #1, o padrão JÁ ACERTA 7.
+  Das 12 que ela alcança, o padrão já acerta 10 em #1.
+
+      única pergunta em que ela poderia promover algo:  th-caterpillar (#2 -> #1)
+
+  Ganho máximo 1-2 perguntas, com o mesmo risco que tirou o esparso do padrão:
+  uma lista que vota em RRF por posição, sem saber se seu sinal é bom.
+
+  DECISÃO: não construir. Liberar o peso 0.5 reservado.
+
+  Nota de implementação, caso a decisão se reverta num acervo com outro perfil:
+  o protótipo ingênuo dá 0%, porque websearch_to_tsquery junta os termos com
+  AND — uma pergunta de 12 palavras nunca casa com um título de 2. Precisa de
+  semântica OR (termos unidos por `|`). Custaria tempo se fosse implementada
+  às cegas.
+
+
+3. "M7" recuperação sensível a idioma — MEDIDA, NÃO COMPENSA
+--------------------------------------------------------------
+
+  Sugerida na medição anterior (2026-07-31-ablacao-4-livros §7.1) a partir da
+  observação de que o esparso devolvia o livro errado por afinidade de idioma.
+
+  Verificado o que o PADRÃO (sem esparso) erra em cross-lingual — 6 perguntas,
+  e o que o dense traz em #1 para cada:
+
+      pt-tea-party      alvo livro 11     -> 22622   livro errado, por idioma
+      pt-caterpillar    alvo livro 11     -> 11      livro certo, fragmento errado
+      pt-unexamined     alvo livro 1656   -> 1656    livro certo, fragmento errado
+      xn-olhos-ressaca  alvo livro 55752  -> 22622   livro errado, mesmo idioma
+      xn-promise-priest alvo livro 55752  -> 55752   livro certo, capítulo errado
+      xn-servant-love   alvo livro 22622  -> 22622   livro certo, fragmento errado
+
+  UMA de seis é o erro de livro-por-idioma. Aquela doença era do esparso, que
+  já saiu do padrão. Quatro de seis são precisão DENTRO do livro certo.
+
+  Além disso, um filtro por idioma da pergunta quebraria as 14 perguntas
+  thematic_cross por construção — perguntar em português sobre um livro em
+  inglês é caso legítimo, não erro a bloquear.
+
+  DECISÃO: não construir. Retirada a sugestão feita na medição anterior.
+
+
+4. O QUE O PADRÃO ERRA, CATEGORIZADO
+-------------------------------------
+
+  16 de 85 em top-1. Distribuição:
+
+    já entre os 8 devolvidos (problema de ORDEM)   10
+    fora dos 8 (problema de recall no corte)        6
+
+  Por tipo, com o que o rerank faz em cada:
+
+    [spelling_drift]  4   sd-agregado  não achou -> #1 com rerank
+                          sd-filosofos        #3 -> #1 com rerank
+                          sd-opera            #2 -> #2
+                          sd-seminario  não achou -> não achou
+    [thematic_cross]  6   quatro em #2-#3, uma em #6, uma fora
+    [thematic_native] 5   th-no-begging não achou -> #1 com rerank
+                          nt-promessa         #4 -> #1 com rerank
+    [phrase]          1   ph-pool-of-tears    #2 -> #1 com rerank
+
+  O rerank resolve 5 dos 16. Duas das que ele resgata estavam FORA das 8 — ele
+  as vê porque hidrata rerank_candidates=16, além do corte default_top=8.
+
+  Isso é a pista: o corte em 8 esconde resposta que a fusão já tinha.
+
+
+5. A ALAVANCA QUE PARECIA SOBRAR — TAMBÉM NÃO É
+------------------------------------------------
+
+  Hipótese: se a resposta está comprovadamente dentro da profundidade 50, e o
+  cross-encoder só vê 16 candidatos, ampliar `rerank_candidates` deveria pagar.
+
+  MEDIDO (dense+lexical+rerank, variando só rerank_candidates):
+
+      candidatos   top-1   top-3  recall@8     MRR
+      ----------  ------  ------  --------  ------
+      16 (atual)     81%     92%       95%   0.864
+      24             81%     92%       95%   0.864
+      32             81%     92%       95%   0.863
+      50             82%     93%       95%   0.874
+
+      24 vs 16:  +0 / -0    (idêntico, pergunta a pergunta)
+      32 vs 16:  +0 / -0    (idêntico)
+      50 vs 16:  +1 (nt-sineiro) / -0
+
+  Hipótese refutada. 16, 24 e 32 dão exatamente o mesmo resultado; 50 ganha uma
+  pergunta a 3x o custo de cross-encoder — e uma pergunta em 85 está dentro do
+  ruído amostral (±4.3pp).
+
+  A explicação: as respostas que estão fundas na lista estão fundas porque o
+  cross-encoder TAMBÉM não as promove. Ampliar o que ele vê não muda o que ele
+  pensa. O rerank a 16 já captura o que ele é capaz de corrigir.
+
+  DECISÃO: manter rerank_candidates=16.
+
+
+6. O QUADRO GERAL: PLATÔ
+-------------------------
+
+  Somando esta medição às duas irmãs (janelas, ablação), TODO botão testado
+  mede dentro do ruído de um conjunto de 85 perguntas:
+
+      tamanho de janela (80..250)      ±1 pergunta
+      sobreposição (0,1,2)             ±1 pergunta
+      rerank_candidates (16..50)       +1 pergunta a 3x o custo
+      estratégia structural            +1 pergunta, com risco de ruído
+      estratégia por idioma            +1 pergunta
+      dimensão do embedding            sem botão (BGE-M3 fixo em 1024)
+      HNSW / quantização               inerte abaixo de ~20k pontos
+
+  O único ajuste com efeito acima do ruído continua sendo o rerank ligado sobre
+  o padrão: +3pp top-3, +2pp recall@8, empate em top-1.
+
+  Isto é um platô, não uma lista de tarefas. Os 16 erros restantes precisam de
+  melhor casamento SEMÂNTICO — o que significa modelo, não parâmetro:
+
+    - 4 são grafia de época; um encoder treinado em português histórico, ou
+      normalização ortográfica no índice, atacaria isso de frente.
+    - 11 são temáticas em que o modelo simplesmente prefere outra passagem.
+
+  Reescrita/expansão de consulta resolveria parte, mas o projeto não usa LLM em
+  nenhum ponto (ver CLAUDE.md) — seria uma mudança de premissa, não de ajuste.
+
+
+7. CONSEQUÊNCIA DE MÉTODO: O GABARITO VIROU O GARGALO
+-------------------------------------------------------
+
+  Com 85 perguntas não se detecta melhoria menor que ~4pp (3-4 perguntas). Todo
+  botão testado mede abaixo disso. Ou seja: mais ajuste fino é indistinguível de
+  sorte com o instrumento atual.
+
+  Antes de perseguir qualquer ganho pequeno, ampliar o conjunto-ouro — 200-300
+  perguntas dariam resolução de ~2pp. Sem isso, otimizar é ruído.
+
+  Prazo de validade do resto: recall@50=100% é propriedade de 475 fragmentos.
+  Conforme cresce, cai, e geração de candidatos volta ao mapa. Rodar
+  tools/evaluate.py é o que avisa.

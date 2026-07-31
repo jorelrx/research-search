@@ -1,0 +1,159 @@
+TAMANHO DE JANELA E DEMAIS VARIÁVEIS — 2026-07-31 (c)
+======================================================
+
+Ferramenta: tools/experiment_windows.py
+Gabarito : tests/gold/queries.json  (85 perguntas)
+Corpus   : 11, 1656, 22622, 55752 — 475 fragmentos indexáveis
+
+Cada configuração foi indexada numa coleção Qdrant descartável própria e medida
+com o SearchAcervo real (dense+lexical, sem rerank), o mesmo caminho de
+produção. Os vetores das 85 perguntas foram codificados UMA vez e reusados: eles
+não dependem de como os documentos foram fatiados.
+
+
+1. O QUE É UMA "JANELA" AQUI
+----------------------------
+
+  O acervo indexa um fragmento como várias janelas sobrepostas e ENTREGA o
+  fragmento inteiro (small-to-big). A janela é o que o embedding vê; o fragmento
+  é o que o leitor recebe. WINDOW_TARGET (150 palavras) e
+  WINDOW_OVERLAP_SENTENCES (1) foram escolhidos por raciocínio e nunca medidos.
+
+  Distribuição dos fragmentos: mediana 362 palavras, p10=113, p90=475, máx 909.
+
+
+2. PLACAR
+---------
+
+  config     pontos   idx s   top-1   top-3  recall@8     MRR
+  --------  -------  ------  ------  ------  --------  ------
+  w80/o1       3198     767     81%     89%       92%   0.857
+  w150/o1      1536     645     81%     89%       93%   0.854   <- produção
+  w150/o0      1374     615     80%     91%       93%   0.850
+  w150/o2      1786     784     81%     88%       92%   0.849
+  w250/o1       911     636     82%     88%       93%   0.858
+  w400/o1       618     711     79%     87%       91%   0.831
+  whole         475     771     79%     86%       93%   0.835
+
+  "whole" = sem janelamento, um ponto por fragmento (small-to-big desligado).
+
+
+3. LEITURA HONESTA: O TAMANHO DA JANELA NÃO É UMA ALAVANCA
+-----------------------------------------------------------
+
+  De 80 a 250 palavras tudo cai entre 80-82% top-1 e MRR 0.849-0.858. A
+  diferença entre a melhor e a pior dessas é de UMA a DUAS perguntas em 85.
+
+  Com n=85 e proporção ~0.81, o erro padrão é sqrt(0.81*0.19/85) ≈ 4.3 pontos
+  percentuais. Ou seja: qualquer diferença abaixo de ~4pp (3-4 perguntas) está
+  dentro do ruído amostral. w250 aparecer com 82% contra 81% da produção NÃO
+  é evidência de que w250 seja melhor.
+
+  O que ESTÁ fora do ruído é a queda nos extremos:
+
+      w400/o1   79% top-1, MRR 0.831
+      whole     79% top-1, MRR 0.835   (-0.019 de MRR contra a produção)
+
+  Conclusão: o desenho é robusto na faixa 80-250 e degrada a partir de ~400
+  palavras por janela. O small-to-big paga — mas o valor exato de
+  WINDOW_TARGET dentro da faixa não é onde há ganho a buscar.
+
+
+4. O QUE MUDA COM O TAMANHO, POR TIPO DE PERGUNTA
+--------------------------------------------------
+
+  config     phrase  stopword  rare  spell_drift  cross  native
+  --------  -------  --------  ----  -----------  -----  ------
+  w80/o1      17/18     10/11  13/13         3/5   7/14   19/24
+  w150/o1     17/18     11/11  13/13         1/5   8/14   19/24
+  w150/o0     17/18     10/11  13/13         1/5   8/14   19/24
+  w150/o2     17/18     11/11  12/13         1/5   9/14   19/24
+  w250/o1     18/18     11/11  12/13         1/5   8/14   20/24
+  w400/o1     17/18     10/11  12/13         2/5   8/14   18/24
+
+  Uma tendência real e explicável, mesmo pequena: janela CURTA ajuda grafia de
+  época (w80 faz 3/5, o melhor de todos) e atrapalha cross-lingual (7/14, o
+  pior). Faz sentido — numa janela de 80 palavras a palavra em grafia antiga
+  pesa muito mais no vetor, enquanto uma pergunta cross-lingual precisa de
+  contexto amplo para casar por sentido em vez de por forma.
+
+  Isso é a única troca sistemática que a varredura revelou, e ela é pequena.
+
+
+5. SOBREPOSIÇÃO: IRRELEVANTE NESTA FAIXA
+-----------------------------------------
+
+      o0  80% top-1, 91% top-3, MRR 0.850   (1374 pontos)
+      o1  81% top-1, 89% top-3, MRR 0.854   (1536 pontos)
+      o2  81% top-1, 88% top-3, MRR 0.849   (1786 pontos)
+
+  Nada distingue os três além do ruído. o2 custa 16% mais pontos que o1 e não
+  entrega nada por isso.
+
+
+6. A RECOMENDAÇÃO É DE CUSTO, NÃO DE QUALIDADE
+-----------------------------------------------
+
+  w250/o1 mede igual à produção (dentro do ruído) usando 911 pontos em vez de
+  1536 — 40% menos. Índice menor, ingestão mais barata, menos memória conforme o
+  acervo cresce.
+
+  Se o objetivo for escalar, w250 é defensável POR CUSTO. Não há evidência de
+  que melhore a qualidade, e afirmar que melhora seria ler ruído como sinal.
+
+  Mantida a produção em w150/o1 por ora: trocar um parâmetro para colher uma
+  diferença estatisticamente indistinguível não se justifica sem um motivo de
+  custo concreto.
+
+
+7. AS OUTRAS VARIÁVEIS — VERIFICADAS, E QUASE TODAS SEM BOTÃO
+--------------------------------------------------------------
+
+  DIMENSÃO DO EMBEDDING — não é ajustável. BGE-M3 é fixo em 1024 e não suporta
+  Matryoshka (MRL); truncar o vetor degrada de forma imprevisível. A alavanca
+  seria trocar de modelo, não de dimensão.
+
+  ÍNDICE VETORIAL (HNSW) — inerte hoje. Medido na coleção de produção:
+
+      points               1536
+      indexing_threshold  20000
+      full_scan_threshold 10000
+      hnsw                m=16 ef_construct=100
+      quantization        None
+
+  Com 1536 pontos o Qdrant faz busca EXATA por força bruta; o HNSW nem é
+  construído. Ajustar m/ef_construct ou ligar quantização não pode melhorar
+  recall porque não há aproximação a corrigir. Esses parâmetros passam a
+  importar a partir de ~20 mil pontos — na densidade atual (~3,2 pontos por
+  fragmento, ~120 fragmentos por livro) isso é da ordem de 50-60 livros.
+
+  MÉTRICA DE DISTÂNCIA — cosine, correta para vetores normalizados do BGE-M3.
+  Dot daria idêntico para vetores unitários. Não é alavanca.
+
+  TAMANHO DO FRAGMENTO (FRAGMENT_TARGET=350) — não varrido aqui. Ele muda o que
+  é ENTREGUE ao leitor, não o que é indexado, e alterá-lo invalida os gabaritos
+  `contains` do conjunto-ouro. Fica registrado como não medido.
+
+
+8. ONDE ESTÁ O GANHO, ENTÃO
+----------------------------
+
+  Medido o recall da fusão em profundidades crescentes (dense+lexical):
+
+      recall@8   93%
+      recall@12  96%
+      recall@16  96%
+      recall@24  99%
+      recall@50  100%
+
+  A fusão ENCONTRA todas as 85 respostas. Das 16 perguntas que o padrão erra em
+  top-1, 10 já estão entre as 8 devolvidas. O problema deste acervo não é
+  recuperação, é ORDENAÇÃO.
+
+  Isso reordena as prioridades: acrescentar estratégia é gerar mais candidatos
+  para um problema que não é de candidatos. Ver a medição de estratégias no
+  mesmo diretório.
+
+  Prazo de validade: recall@50 = 100% é propriedade de um acervo de 475
+  fragmentos. Conforme cresce, cai — e aí geração de candidatos volta a
+  importar. Rodar tools/evaluate.py de novo é o que avisa quando isso acontecer.

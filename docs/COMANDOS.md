@@ -217,20 +217,36 @@ acervo empty — no book ingested.
 run:  acervo discover "<term>"
 ```
 
-## Avaliação da busca (`tools/avaliar_busca.py`)
+## Avaliação da busca
 
-Mede auto-recuperação densa: uma frase tirada do meio de um fragmento deve
-trazer o próprio fragmento. É a régua para saber se uma mudança no índice
-melhorou ou piorou o recall.
+Duas ferramentas, ambas contra o conjunto-ouro de 85 perguntas
+(`tests/gold/queries.json`) e ambas pelo `SearchAcervo` real — o que medem é o
+caminho de produção, não uma cópia dele. Nenhuma escreve no acervo.
 
 ```bash
-python tools/avaliar_busca.py --linha-base       # mede a coleção de produção
-python tools/avaliar_busca.py --varrer           # compara recortes candidatos
-python tools/avaliar_busca.py --varrer --amostra 0   # varredura no acervo inteiro (lento)
+python tools/evaluate.py             # ablação: qual estratégia ajuda, qual atrapalha
+python tools/evaluate.py --rerank    # inclui as configurações com cross-encoder
+python tools/evaluate.py --refresh   # re-consulta os bancos em vez do cache
+
+python tools/experiment_windows.py   # tamanho/sobreposição da janela indexada
+python tools/experiment_windows.py --only "w150/o1,w250/o1"   # só algumas
 ```
 
-Nenhum dos modos escreve no acervo. A varredura usa uma coleção Qdrant
-temporária (`avaliacao_temporaria`), apagada ao fim.
+`evaluate.py` responde "algum método está estragando o resultado de outro?" — a
+tabela final de **degradação** é o relatório que importa. O cache carrega a
+impressão digital do corpus e se invalida sozinho quando um livro é ingerido,
+removido ou re-fragmentado; ele **não** enxerga mudança no código de
+recuperação, então use `--refresh` depois de mexer numa estratégia.
 
-Os números da varredura só se comparam entre si — ela indexa uma amostra menor
-que o acervo, então não batem com `--linha-base`.
+`experiment_windows.py` indexa o acervo numa coleção Qdrant descartável por
+configuração, mede, e apaga (`--keep` preserva). A coleção de produção nunca é
+tocada.
+
+Resultados registrados em `docs/medicoes/`.
+
+> **`tools/avaliar_busca.py` está quebrado e superado.** Ele consulta `FROM
+> fragmento WHERE indexavel` — o esquema em português de antes do refactor
+> Clean Architecture. Não levanta erro: imprime uma tabela de zeros como se
+> fosse resultado. Media auto-recuperação densa (uma frase do meio do fragmento
+> traz o próprio fragmento), pergunta mais fraca que a do conjunto-ouro. Use as
+> duas ferramentas acima.

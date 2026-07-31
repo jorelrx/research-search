@@ -105,6 +105,25 @@ The report ends with a **degradation** table: hits that a smaller configuration
 had and a larger one lost. Any change to retrieval should leave that table no
 worse.
 
+**Window-size harness** — what the embedding actually sees:
+
+```bash
+python tools/experiment_windows.py                            # the default sweep
+python tools/experiment_windows.py --only "w150/o1,w250/o1"   # a subset
+```
+
+Indexes the corpus once per candidate slicing policy into its **own throwaway
+Qdrant collection** (so production's is never touched) and runs the gold set
+against each through the real `SearchAcervo`. `DenseStrategy`/`SparseStrategy`
+take an optional `collection` for exactly this. Measured 2026-07-31: window size
+is **not a lever** — everything from 80 to 250 words sits inside the sampling
+noise of an 85-question set (±4.3pp), while 400 words and no-windowing lose ~2pp
+top-1 and 0.02 MRR. See `docs/medicoes/2026-07-31-janelas-e-variaveis.txt`.
+
+> `tools/avaliar_busca.py` is **broken and superseded** — it queries the
+> pre-refactor Portuguese schema (`FROM fragmento WHERE indexavel`) and prints a
+> table of zeros rather than failing. Use the two harnesses above.
+
 **Snapshot regression harness** (offline; no API/network — parses cached HTMLs):
 
 ```bash
