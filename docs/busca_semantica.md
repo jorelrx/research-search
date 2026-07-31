@@ -1,0 +1,494 @@
+# Busca semântica no acervo — teoria, diagnóstico e melhorias
+
+Este documento explica como a busca do `acervo search` funciona por dentro — os
+conceitos de recuperação de informação que ela aplica, o caminho exato de uma query
+pelo código —, registra o diagnóstico medido sobre o acervo real e cataloga as
+melhorias possíveis em ordem de custo/benefício. Nenhuma das melhorias está
+implementada: este é o documento de referência para decidir o que atacar e em que
+ordem.
+
+Convenção do projeto: prosa em português, identificadores, comandos e nomes de
+arquivo em inglês.
+
+---
+
+## 1. Conceitos
+
+### 1.1 Recuperação densa (bi-encoder)
+
+A estratégia `dense` representa query e documento como vetores de 1024 dimensões
+(`dense_dim` em `src/infrastructure/config/settings.py`) produzidos pelo BGE-M3
+(`src/infrastructure/embeddings/bge_m3.py`) e mede a proximidade por **similaridade
+de cosseno** no Qdrant. O modelo é um *bi-encoder*: query e documento são
+codificados **separadamente** — o vetor do documento é calculado uma vez na
+ingestão e congelado; na busca só a query é codificada. É isso que torna a busca
+barata (uma passada de modelo + um k-NN aproximado), e é também a limitação: o
+modelo precisa comprimir todo o significado do texto num único vetor **antes** de
+saber qual pergunta será feita.
+
+O ponto forte é paráfrase e semântica: "agir sem se abalar" encontra *apatheia*
+sem compartilhar uma palavra sequer (docstring de
+`src/infrastructure/persistence/qdrant/repositories/dense_strategy.py`). O ponto
+fraco é o oposto: correspondência exata de superfície ("Off with her head") não
+recebe nenhum bônus por ser literal — é só mais um vizinho no espaço vetorial.
+
+### 1.2 Recuperação esparsa (lexical weights)
+
+A estratégia `sparse` usa a segunda saída do BGE-M3: **lexical weights**, um vetor
+esparso onde cada dimensão é um token do vocabulário e o valor é a importância
+aprendida daquele token no texto — na prática, um BM25 aprendido pelo modelo, em
+vez de calculado por frequência. O Qdrant indexa esses vetores com `modifier=IDF`
+(configuração da coleção em `src/infrastructure/persistence/qdrant/collections.py`),
+que rebaixa tokens comuns no corpus.
+
+O ponto forte é o inverso do denso: termos raros, nomes próprios, grafia de época
+("elle", "sciencia") — casos onde o vetor denso, treinado em língua moderna, erra
+(docstring de `sparse_strategy.py`). Os pontos fracos, ambos **medidos** neste
+acervo (seção 3):
+
+- **Stopwords valem ~0.** Numa frase feita quase só de palavras funcionais
+  ("off with her head"), o peso aprendido de `off`/`with`/`her` é ~0 e sobra só
+  `head` — a frase exata perde a vantagem lexical que deveria ter.
+- **Cross-lingual degenera.** Query em português contra corpus em inglês quase não
+  compartilha tokens: os scores esparsos caem para ~0 (alguns negativos), mas a
+  lista ainda é devolvida e entra na fusão como se fosse informativa.
+
+### 1.3 Por que híbrido, e por que RRF
+
+Denso e esparso erram em lugares diferentes, então a busca roda os dois e funde. O
+problema: os scores não são comparáveis (cosseno ∈ [-1, 1] de um lado, soma de
+pesos lexicais sem limite do outro), então somar scores brutos não funciona —
+comentário de abertura de `src/domain/retrieval/rrf.py`.
+
+**Reciprocal Rank Fusion** resolve ignorando os scores e usando só as **posições**.
+Cada lista contribui, para o documento na posição `p`:
+
+```
+contribution = weight / (k + p)          # rrf.py:44
+```
+
+com `k = 60` (`rrf_k` em `settings.py`) e `weight` por estratégia
+(`settings.py:92-94`). Papel de cada parâmetro:
+
+- **`k` amortece o topo.** Sem ele, a posição 1 valeria 1.0 e a posição 2 valeria
+  0.5 — o topo de uma lista dominaria tudo. Com `k=60`, posição 1 vale 1/61 e
+  posição 10 vale 1/70: a diferença é suave, e um documento que aparece **bem em
+  duas listas** supera um que aparece **excelente em uma só**. `k=60` é o valor do
+  artigo original (Cormack et al., 2009) e o default da indústria.
+- **`weight` expressa confiança na estratégia.** Hoje `dense` e `sparse` valem 1.0;
+  `lexical` (0.8) e `structural` (0.5) estão **reservados em `settings.py:92-94`
+  mas nunca foram implementados** — nenhuma estratégia registrada usa esses nomes,
+  então os pesos são letra morta até as melhorias M2/M3 (seção 4).
+
+Uma propriedade do RRF que importa no diagnóstico: **ele não sabe quando uma lista
+é lixo**. Uma lista de scores ~0 contribui exatamente como uma lista de scores
+altos — só as posições contam. É a raiz da falha cross-lingual medida.
+
+### 1.4 Small-to-big (janela recupera, fragmento entrega)
+
+Fragmentos de ~350 palavras (`fragment_target`) são bons para **ler**, mas ruins
+para **vetorizar**: quanto mais texto num único vetor, mais diluído o significado.
+A solução, implementada na spec
+`docs/superpowers/specs/2026-07-28-recuperacao-small-to-big-design.md`:
+
+- **Indexar pequeno**: cada fragmento é fatiado em janelas de ~150 palavras com
+  overlap de 1 sentença (`src/application/chunking/slice_windows.py`; valores em
+  `settings.py:79-80`, `window_target` / `window_overlap_sentences`). Cada janela
+  vira um ponto no Qdrant com vetores denso + esparso próprios.
+- **Entregar grande**: o payload do ponto carrega a chave do **fragmento pai**
+  (`book_id` + `path` — ver `upsert_fragments` em
+  `src/infrastructure/persistence/qdrant/repositories/fragment_vector_repository.py`).
+  O texto da janela **não é armazenado no Qdrant** — quem recupera é a janela,
+  quem chega ao usuário é o fragmento inteiro, hidratado do Postgres.
+
+Consequência estrutural: uma lista de resultados pode trazer o mesmo pai várias
+vezes (uma por janela). `_best_per_key` (`rrf.py:12`) colapsa mantendo só a
+primeira ocorrência — o pai vale o rank da sua **melhor** janela. Somar as
+contribuições favoreceria fragmentos longos (mais janelas = mais bilhetes de
+loteria), como explica o docstring da função. Essa mudança foi medida: rank-1
+saltou de 39% para 69% na bateria de 36 consultas
+(`docs/medicoes/2026-07-28-linha-base-busca.txt` →
+`2026-07-28-resultado-busca.txt`).
+
+### 1.5 Cross-encoder vs bi-encoder (rerank)
+
+Um **cross-encoder** recebe query e documento **juntos**, no mesmo forward pass, e
+devolve um score de relevância. Como o modelo vê os dois textos ao mesmo tempo,
+cada palavra da query pode atender a cada palavra do documento (atenção cruzada) —
+é ordens de grandeza mais preciso que comparar dois vetores pré-computados. O custo
+é o espelho disso: **um forward pass por par** (query, candidato); não existe
+índice possível. Por isso o padrão da indústria é o funil: recuperação barata
+(bi-encoder + esparso + RRF) traz ~dezenas de candidatos, e o cross-encoder
+reordena só esse topo.
+
+O projeto já tem o modelo escolhido e configurado —
+`reranker_model = "BAAI/bge-reranker-v2-m3"` em `settings.py:64-65` — **sem nenhum
+uso no código**. É a melhoria M4.
+
+**Nota — ColBERT/MaxSim:** o BGE-M3 tem uma terceira saída, hoje desligada
+(`return_colbert_vecs=False` em `bge_m3.py:86`): um vetor **por token**. O scoring
+MaxSim (para cada token da query, o melhor token do documento; soma-se os máximos)
+fica entre os dois mundos — interação tardia token a token sem o custo do
+cross-encoder — mas exige armazenar todos os vetores de token (storage muito
+maior) e reindexar o acervo. Fica documentado como alternativa dentro da M4.
+
+---
+
+## 2. Anatomia da busca atual
+
+O caminho de uma query, do terminal ao resultado:
+
+```
+acervo search "<question>" [--top N] [--json] [--explain]
+        │
+        ▼
+prepare_query (application/retrieval/prepare_query.py)
+  1 forward do BGE-M3 → Query{text, dense[1024], sparse{token: weight}, ngrams}
+        │                                                        └── órfão (§4 M6)
+        ▼
+SearchAcervo.__call__ (application/retrieval/search_acervo.py)
+        │
+        ├─ fan-out paralelo (ThreadPoolExecutor, timeout 5s por estratégia,
+        │  falha/timeout → lista vazia + warning, nunca crash)
+        │     ├─ DenseStrategy  ──► Qdrant query_points using="dense"  ─┐
+        │     └─ SparseStrategy ──► Qdrant query_points using="sparse" ─┤ 150 janelas cada
+        │                                                               │ (strategy_limit)
+        ▼                                                               │
+fuse (domain/retrieval/rrf.py) ◄────────────────────────────────────────┘
+  _best_per_key: colapsa janelas → fragmento pai (melhor posição vence)
+  score = Σ weight/(60 + position);  cutoff = max(top*4, 40)
+        │
+        ▼
+PassageHydrationRepository (Postgres) — texto integral, título, autores, URL
+        │
+        ▼
+dedup por obra (work_key + text[:120]) → corta em top (default 8)
+        │
+        ▼
+Neighborhood.expand — só top-3: vizinhos (global_order ± 1) + notas citadas
+        │
+        ▼
+print_passages / as_json (presentation/formatters/)
+```
+
+Ponto a ponto, com as referências:
+
+1. **Codificação da query** — `PrepareQuery`
+   (`src/application/retrieval/prepare_query.py`) faz **um único** forward do
+   BGE-M3 que produz denso e esparso de uma vez. Query e documento são codificados
+   de forma idêntica (mesmo `encode`, `max_length=8192` — `bge_m3.py:85-86`).
+   Também calcula `Query.ngrams`, que **ninguém consome** (seção 4, M6).
+
+2. **Fan-out** — `SearchAcervo._run_strategies` (`search_acervo.py:71-90`) roda as
+   estratégias em paralelo. Cada uma implementa o protocolo `RetrievalStrategy`
+   (`src/domain/retrieval/strategy.py`): `execute(query, filters, limit) →
+   list[Result]`, sem saber nada das outras nem da fusão. As duas registradas
+   (wiring em `presentation/cli/commands/search.py:59` e
+   `presentation/cli/container.py:87`) consultam o Qdrant via `query_points` sobre
+   os *named vectors* `dense` (1024, cosseno) e `sparse` (modifier IDF), sem
+   `score_threshold` e sem prefetch server-side — dois round-trips independentes.
+   Cada `Result` traz `book_id`, `path` (do fragmento **pai**, não da janela),
+   `score` bruto e o nome da estratégia; a chave de fusão é `book_id:path`
+   (`src/domain/retrieval/result.py`).
+
+3. **Fusão** — `fuse` (`rrf.py:34`) recebe as listas, colapsa janelas repetidas do
+   mesmo pai (`_best_per_key`), acumula `weight/(k + position)` e corta em
+   `max(top*4, 40)` candidatos (`search_acervo.py:43`). Além do score fundido,
+   preserva os scores brutos por estratégia (`detail`) — é isso que o `--explain`
+   mostra.
+
+4. **Hidratação e dedup** — os candidatos viram `Passage`s com texto integral do
+   Postgres; duplicatas da mesma obra com o mesmo início de texto são descartadas
+   (`search_acervo.py:56`, assinatura `work_key|text[:120]`); corta em `top`
+   (default 8).
+
+5. **Vizinhança** — `Neighborhood.expand`
+   (`src/application/retrieval/neighborhood.py`) preenche, **só para os 3
+   primeiros** (`passages[:3]`, linha 25), os fragmentos vizinhos por
+   `global_order` (`_RADIUS = 1`, linha 15) e as notas de rodapé citadas em
+   `fragment.marks`.
+
+6. **Saída** — `--explain` imprime, por passagem, o score bruto de cada estratégia
+   que a encontrou (`src/presentation/formatters/console.py:41-44`); `--json`
+   inclui `scores_by_strategy` no payload
+   (`src/presentation/formatters/json_output.py:21`). É a ferramenta de
+   diagnóstico usada na seção 3.
+
+O único efeito colateral de escrita em todo o `search` é registrar pergunta sem
+resposta em `dados/unanswered_questions.txt` — nunca no acervo.
+
+---
+
+## 3. Diagnóstico medido
+
+Bateria de 8 queries (2026-07-31) sobre o acervo com dois livros ingeridos —
+**11** (*Alice's Adventures in Wonderland*, Carroll) e **1656** (*Apology*,
+Platão) — via `acervo search "<q>" --json`, avaliada manualmente contra o
+fragmento/capítulo que um leitor consideraria a resposta certa:
+
+| # | Query | Tipo | Alvo | Resultado |
+|---|-------|------|------|-----------|
+| 1 | "the unexamined life is not worth living" | frase exata EN | Apology, a frase | ✅ top-1 |
+| 2 | "Curiouser and curiouser" | frase exata EN | Alice, cap. II | ✅ top-1 |
+| 3 | "Off with her head" | frase exata EN | Alice, caps. VIII–IX | ❌ posições 4–6 |
+| 4 | oráculo de Delfos / "wisest of men" | temática EN | Apology | ✅ top-1 |
+| 5 | corrupção da juventude | temática EN | Apology | ✅ top-1 |
+| 6 | crescer e encolher | temática EN | Alice | ✅ top-1 |
+| 7 | tortas roubadas / julgamento | temática EN | Alice, caps. XI–XII | ✅ top-1 |
+| 8 | "festa do chá maluca" | temática **PT** | Alice, cap. VII | ❌ posições 4–8 |
+
+**Placar: 6/8 top-1; recall@8 = 100%** (o alvo sempre aparece na primeira página
+de 8 — as falhas são de precisão, não de cobertura).
+
+### Falha 1 — frase-stopword ("Off with her head")
+
+Quatro fragmentos contêm a frase exata (`9.f2`, `9.f4`, `10.f3`, `13.f6`), mas
+ficaram nas posições 4–6. Causa raiz: o vetor esparso do BGE-M3 dá peso ~0 às
+stopwords `off`, `with`, `her` — a query esparsa degenera para ≈ `head`, e a
+vantagem lexical da correspondência literal evapora. O denso, por natureza, não
+premia literalidade (§1.1). Nenhuma das duas estratégias registradas consegue
+expressar "contém exatamente esta sequência".
+
+Evidência de que o dado está lá e é alcançável: no Postgres,
+`SELECT … WHERE text ILIKE '%off with her head%'` devolve **exatamente os 4
+fragmentos certos**. Já o full-text nativo não serve para este caso:
+`phraseto_tsquery('english', 'off with her head')` degenera para `head` (a
+configuração `english` descarta stopwords antes do operador de frase) — 32
+matches, mesmo problema do esparso. A melhoria M2 nasce desta medição.
+
+### Falha 2 — ruído esparso cross-lingual ("festa do chá maluca")
+
+Query em português, corpus em inglês. O denso **sozinho acertaria**: o fragmento
+certo (`8.f1`, o *mad tea-party*) tem dense = 0.477, acima do primeiro colocado
+errado (a recapitulação em `13.f7`, dense = 0.437). Mas o esparso cross-lingual
+quase não compartilha tokens com o corpus e devolve uma lista de scores ~0 (alguns
+negativos) — que entra na fusão RRF com peso 1.0. Como o RRF só vê posições
+(§1.3), essa lista sem informação vota com a mesma força de uma lista boa, e o
+ruído rebaixa o capítulo certo para as posições 4–8. A melhoria M1 nasce desta
+medição.
+
+**Nota de integridade**: durante o diagnóstico, caracteres `�` no terminal
+levantaram suspeita de corrupção; verificado no Postgres, os bytes estão íntegros
+(`æ` = `0xe6`, `“` = `0x201c`) — era encoding do console do Windows, não dos
+dados.
+
+### Histórico
+
+A bateria formal anterior (36 consultas, 2026-07-28) está em `docs/medicoes/`:
+39% rank-1 na linha de base (`2026-07-28-linha-base-busca.txt`), 69% após
+small-to-big (`2026-07-28-resultado-busca.txt`), com a calibração de janelas em
+`2026-07-28-calibracao-trechos.txt`. Os números não são comparáveis aos desta
+bateria (perguntas e critérios diferentes), mas o protocolo da seção 5 serve para
+os dois formatos.
+
+---
+
+## 4. Melhorias priorizadas
+
+Ordenadas por custo/benefício. Cada uma: problema que resolve → esboço → risco.
+
+### M1 — piso de score na `SparseStrategy` (~5 linhas)
+
+**Problema:** a falha 2. Uma lista esparsa cujo melhor score é ~0 não carrega
+informação, mas vota na fusão com peso cheio.
+
+**Esboço:** em `sparse_strategy.py`, após o `query_points`, descartar a lista
+inteira quando o score máximo ficar abaixo de um piso ε (~0.05):
+
+```python
+if not found or found[0].score < _MIN_TOP_SCORE:
+    return []
+```
+
+Devolver lista vazia já é o contrato de degradação graciosa do `SearchAcervo`
+(estratégia sem resultados simplesmente não vota); nada mais muda. A fusão passa a
+ser dense-only nessas queries — que, pela medição, acertaria.
+
+**Risco:** baixo. ε mal calibrado poderia silenciar o esparso em queries válidas
+de score naturalmente baixo; calibrar rodando a bateria da seção 5 antes/depois
+(na bateria atual, as queries EN legítimas têm scores esparsos bem acima de 0.05).
+
+### M2 — estratégia `lexical` (Postgres)
+
+**Problema:** a falha 1. Nenhuma estratégia expressa correspondência literal, e o
+peso `lexical: 0.8` está reservado em `settings.py:93` desde o design original.
+
+**Esboço:** novo adaptador implementando `RetrievalStrategy`
+(`domain/retrieval/strategy.py`) em
+`src/infrastructure/persistence/postgres/repositories/` — por exemplo
+`lexical_strategy.py` com `name = "lexical"`:
+
+- **Frase exata**: quando a query vem entre aspas (ou como heurística sempre, para
+  queries curtas), `ILIKE '%<frase>%'` sobre `fragment.text` — foi o que achou os
+  4 fragmentos certos na medição. Normalizar aspas curvas ↔ retas antes de
+  comparar (o corpus usa `“”`/`’`); para acentos, o `schema.sql` já instala a
+  extensão `unaccent`. Um índice trigram (GIN em `gin_trgm_ops`) mantém o `ILIKE`
+  rápido quando o acervo crescer, mas **`pg_trgm` ainda não está instalada** — o
+  `schema.sql` hoje cria só `unaccent`, então a M2 precisa acrescentar
+  `CREATE EXTENSION IF NOT EXISTS pg_trgm` (e, sem migração no projeto, isso só
+  chega ao banco existente via `acervo infra reset`).
+- **Termos**: `websearch_to_tsquery` sobre a coluna `fragment.tsv` já existente
+  (GIN `fragment_tsv`, `schema.sql` — populada na ingestão com o `fts_config` do
+  idioma do livro), com `ts_rank` como score.
+- `Query.ngrams`, hoje órfão (M6), é matéria-prima natural para os candidatos a
+  frase.
+- Wiring: acrescentar à lista de estratégias em
+  `presentation/cli/commands/search.py:59` e `presentation/cli/container.py:87`. O
+  peso 0.8 já é aplicado automaticamente pelo `fuse` (`weights.get(strategy)`).
+
+**Risco:** médio-baixo. `ILIKE` sem trigram fica lento em acervo grande (hoje é
+irrelevante: ~2 livros); FTS multilíngue exige respeitar o `fts_config` por
+livro. A estratégia roda dentro do mesmo fan-out com timeout de 5s — se falhar,
+degrada graciosamente como as outras.
+
+### M3 — estratégia `structural` (títulos de divisão)
+
+**Problema:** query que **nomeia** um capítulo/cena ("the mad tea-party", "a
+sentença da Rainha") depende de o título aparecer no corpo do fragmento. O peso
+`structural: 0.5` está reservado em `settings.py:93`.
+
+**Esboço:** duas rotas possíveis, a primeira mais simples:
+
+1. Postgres: `division.title_tsv` + GIN `division_tsv` já existem no
+   `schema.sql` (linhas 58-61) — casar a query contra títulos e devolver os
+   fragmentos da divisão (via `path`/`global_order`).
+2. Qdrant: a coleção `divisions` (dense-only) é criada em
+   `infrastructure/persistence/qdrant/collections.py:39-45` e está **totalmente
+   morta** — `divisions_collection` não aparece em nenhum outro lugar do `src/`,
+   ou seja, ninguém escreve nela nem a consulta: ela é criada vazia a cada
+   provisionamento. Esta rota casaria títulos por semântica (não só por lexo), mas
+   custa escrever também o lado da ingestão. A rota 1 entrega o mesmo valor sem
+   isso.
+
+O peso baixo (0.5) reflete o papel: desempate/ reforço, não protagonista.
+
+**Risco:** baixo. Mapear divisão → fragmentos precisa de uma decisão de rank
+interno (todos os fragmentos da divisão empatados? só o primeiro?); começar
+simples (primeiro fragmento da divisão) e medir.
+
+### M4 — rerank cross-encoder (`bge-reranker-v2-m3`)
+
+**Problema:** o RRF ordena por consenso de posições, sem nunca ler query e texto
+juntos. As duas falhas medidas são, no fundo, erros de ordenação com o alvo já
+presente no top-8 (recall@8 = 100%) — exatamente o cenário onde rerank brilha.
+
+**Esboço:** o modelo já está escolhido em `settings.py:64-65`. Novo adaptador em
+`infrastructure/` (espelhando `bge_m3.py`: mesmo `models_dir`, mesmo tratamento de
+`device`, FlagEmbedding `FlagReranker`), aplicado em `SearchAcervo.__call__`
+**depois** da hidratação e **antes** do corte em `top` (`search_acervo.py:48-67`):
+reordenar os N≈16 primeiros candidatos hidratados pelo score do cross-encoder
+sobre `(query.text, fragment.text)`.
+
+- **Opt-in por flag** (`acervo search --rerank`): o custo é um forward por
+  candidato — em CPU, segundos a mais por busca; não deve ser o default até ser
+  medido.
+- O `--explain` ganharia uma linha `rerank raw score …` ao lado dos scores por
+  estratégia.
+- **Alternativa documentada — ColBERT nativo do BGE-M3**: ligar
+  `return_colbert_vecs=True` (`bge_m3.py:86,122`) e rescorar por MaxSim usando os
+  multivetores do próprio modelo de embedding, sem segundo modelo. Trade-offs:
+  exige **reindexar** o acervo, multiplica o storage no Qdrant (um vetor por
+  token) e o suporte a multivetores no Qdrant fixo do projeto (`v1.12.4`)
+  precisaria ser verificado. O cross-encoder é o caminho de menor atrito.
+
+**Risco:** médio. Download do modelo (~2 GB) na primeira execução; latência; e o
+reranker precisa entrar no painel de progresso (`begin_stage` próprio, como o
+carregamento do BGE-M3 em `search.py:run`).
+
+### M5 — fusão server-side no Qdrant (documentada, não recomendada agora)
+
+A Query API do Qdrant aceita `prefetch` com `Fusion.RRF`: os dois ramos (denso e
+esparso) rodam **num único request**, fundidos no servidor. Ganho: 1 round-trip em
+vez de 2, e menos código nosso. Perdas concretas para este projeto:
+
+- some o **peso por estratégia**, do qual M1/M2/M3 dependem. O Qdrant ganhou *Weighted
+  RRF* (peso por prefetch) na **v1.17.0**, mas o projeto fixa `qdrant/qdrant:v1.12.4`
+  (`docker-compose.yml:18`) — usar pesos server-side seria, antes de tudo, uma decisão
+  de subir a versão fixada;
+- somem os **scores brutos por estratégia** que alimentam o `--explain` e todo o
+  diagnóstico da seção 3;
+- estratégias fora do Qdrant (a `lexical` da M2 vive no Postgres) não entram na
+  fusão server-side de jeito nenhum.
+
+Fica registrada como opção para um futuro em que latência de round-trip importe;
+hoje a fusão client-side (`rrf.py`, pura e testada em `tests/test_fusion.py`) é o
+que viabiliza o resto do roadmap.
+
+### M6 — higiene
+
+- **Código morto**: `search_dense`/`search_sparse` em
+  `fragment_vector_repository.py` (linhas 102 e 147) não têm nenhum chamador — as
+  estratégias consultam o Qdrant diretamente. Remover **dos dois lados**: esses métodos
+  implementam o Protocol `VectorReader` (`domain/vector_store/ports.py:17-35`), que
+  também não é importado em lugar nenhum (só `VectorWriter`, em `remove_book.py` e
+  `store_vectors.py`, tem consumidores). Apagar só o adaptador deixaria a interface
+  declarada sem implementação nem consumidor.
+- **`Query.ngrams` órfão**: calculado em `prepare_query.py:16`, consumidor zero; o
+  docstring de `ngrams` (`domain/retrieval/query.py:25`) ainda referencia a
+  `GraphStrategy`, removida junto com o grafo. Ou remover, ou reaproveitar na M2
+  (candidatos a frase) — decidir junto com ela.
+- **`score_threshold` no Qdrant**: `query_points` aceita um piso server-side;
+  complementa (não substitui) a M1 — a M1 decide sobre a **lista**, o threshold
+  filtra ponto a ponto.
+- **Documentar cross-lingual**: até a M1 entrar, `docs/COMO_USAR.md` deveria
+  avisar que buscar no idioma do livro dá resultados melhores (a falha 2 é
+  reproduzível por qualquer usuário de língua portuguesa).
+- **Lacuna de testes**: `tests/test_fusion.py` e `tests/test_windows.py` cobrem
+  fusão e janelas; **nada** testa `SearchAcervo` (fan-out, timeout, degradação,
+  dedup) nem as estratégias. As melhorias M1–M4 devem chegar com testes desses
+  caminhos.
+
+---
+
+## 5. Como medir
+
+Protocolo repetível, derivado das duas baterias já feitas. Rodar **antes e
+depois** de qualquer mudança de recuperação (M1–M5):
+
+1. **Corpus fixo**: os livros ingeridos no momento da medição, registrados no
+   cabeçalho do resultado (`acervo list`). As baterias históricas usaram 11 +
+   1656.
+2. **Queries fixas**: as 8 da seção 3 (ou o conjunto de 36 de
+   `docs/medicoes/2026-07-28-*`), cobrindo os tipos: frase exata, frase-stopword,
+   temática no idioma do corpus, temática cross-lingual.
+3. **Execução**:
+
+   ```bash
+   acervo search "<query>" --json > resultado_NN.json
+   # ou, para inspeção manual dos scores por estratégia:
+   acervo search "<query>" --explain
+   ```
+
+4. **Critérios**, por query, contra um gabarito fixo (fragmento(s) ou capítulo
+   esperado):
+   - **top-1**: o alvo é a primeira passagem;
+   - **top-3**: o alvo está entre as 3 primeiras;
+   - **recall@8**: o alvo aparece nas 8 devolvidas (default_top).
+5. **Registro**: gravar o placar e as observações em
+   `docs/medicoes/AAAA-MM-DD-<nome>.txt`, como as medições de 2026-07-28 — é o
+   histórico que permite dizer "a M1 subiu top-1 de 6/8 para X/8" em vez de "parece
+   melhor".
+
+O `--explain` é a ferramenta de causa raiz: quando uma query erra, os scores
+brutos por estratégia dizem **qual** estratégia trouxe o ruído ou deixou de trazer
+o alvo — foi assim que as duas falhas da seção 3 foram diagnosticadas.
+
+---
+
+## 6. Fontes
+
+- **BGE-M3** — modelo: <https://huggingface.co/BAAI/bge-m3>; paper: Chen et al.,
+  *BGE M3-Embedding: Multi-Lingual, Multi-Functionality, Multi-Granularity Text
+  Embeddings Through Self-Knowledge Distillation* (2024),
+  <https://arxiv.org/abs/2402.03216>. Cobre as três saídas (dense, lexical
+  weights, ColBERT) usadas ou mencionadas neste documento.
+- **Reranker** — <https://huggingface.co/BAAI/bge-reranker-v2-m3>.
+- **Qdrant, busca híbrida e Query API** —
+  <https://qdrant.tech/articles/hybrid-search/> e
+  <https://qdrant.tech/documentation/concepts/hybrid-queries/> (prefetch,
+  `Fusion.RRF`, sparse vectors com modifier IDF).
+- **RRF** — Cormack, Clarke & Buettcher, *Reciprocal Rank Fusion outperforms
+  Condorcet and individual Rank Learning Methods* (SIGIR 2009),
+  <https://dl.acm.org/doi/10.1145/1571941.1572114>. Origem do `k=60`.
+- **Histórico interno** — `docs/medicoes/2026-07-28-*.txt` e
+  `docs/superpowers/specs/2026-07-28-recuperacao-small-to-big-design.md`.
