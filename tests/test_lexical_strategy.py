@@ -82,6 +82,23 @@ def test_every_result_is_labelled_lexical(fake_postgres):
     assert {r.strategy for r in _run("Off with her head")} == {"lexical"}
 
 
+def test_the_term_query_is_normalised_the_way_the_index_was(fake_postgres):
+    """`fragment.tsv` is built as `to_tsvector(config, unaccent(text))`.
+
+    Asking `websearch_to_tsquery(config, question)` without the same
+    `unaccent` puts the two sides in different alphabets: `coração` becomes
+    the lexeme `coraçã` while the corpus stored `coraca`, so a word present in
+    62 fragments matches none. Every accented Portuguese term was silently
+    unmatchable until the query was normalised too.
+    """
+    seen_sql = fake_postgres([], [])
+
+    _run("o coração da história")
+
+    term_sql = " ".join(seen_sql[-1].split())
+    assert "websearch_to_tsquery(fts_config::regconfig, unaccent(" in term_sql
+
+
 # --- phrase patterns (pure) -------------------------------------------------
 
 def test_typed_apostrophe_also_looks_for_the_typographic_one():

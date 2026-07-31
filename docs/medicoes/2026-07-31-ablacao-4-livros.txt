@@ -1,0 +1,227 @@
+ABLAÇÃO 2026-07-31 (b) — o acervo virou bilíngue
+================================================
+
+Ferramenta: tools/evaluate.py
+Gabarito : tests/gold/queries.json  (85 perguntas)
+Corpus   : 11   Alice's Adventures in Wonderland  (en)
+           1656 Apology, Platão/Jowett             (en)
+           22622 Aves Migradoras, Fialho d'Almeida (pt, grafia de 1890)
+           55752 Dom Casmurro, Machado de Assis    (pt, grafia de 1899)
+           475 fragmentos indexáveis, 1536 pontos no Qdrant
+
+Contexto: a medição anterior (2026-07-31-ablacao.txt) usou 48 perguntas sobre
+dois livros, ambos em inglês. Aqui o corpus triplicou e passou a ter dois
+idiomas. As 48 perguntas antigas mantêm id e redação, então os ranks são
+comparáveis; 37 perguntas novas cobrem os dois livros em português.
+
+
+1. PLACAR GERAL
+---------------
+
+  configuração          top-1   top-3  recall@8     MRR
+  -------------------  ------  ------  --------  ------
+  dense                   68%     84%       88%   0.758
+  sparse                  69%     79%       84%   0.747
+  lexical                 54%     54%       54%   0.541
+  dense+sparse            74%     84%       89%   0.792
+  dense+lexical           81%     89%       93%   0.854   <== melhor sem rerank
+  sparse+lexical          73%     81%       84%   0.773
+  all (sem piso)          79%     86%       89%   0.826
+  all                     79%     86%       89%   0.826
+  all sparse w=0.5        79%     86%       89%   0.828
+  all sparse w=0.3        78%     84%       92%   0.821
+  default+rerank          81%     92%       95%   0.864   <== melhor no total
+  all+rerank              80%     89%       91%   0.845
+  all+rerank (sem piso)   80%     89%       89%   0.845
+
+  Tudo caiu em relação à medição de 2 livros (dense+lexical era 88/94/96/0.909).
+  Duas causas somadas: 3,5x mais distratores, e as 37 perguntas novas são mais
+  difíceis — `spelling_drift` sozinha derruba a média.
+
+
+2. TOP-1 POR TIPO DE PERGUNTA
+-----------------------------
+
+  configuração        phrase  stopword  rare  spell_drift  cross  native
+  ------------------  ------  --------  ----  -----------  -----  ------
+  dense                13/18      7/11  10/13         1/5   8/14   19/24
+  sparse               17/18      8/11  13/13         1/5   2/14   18/24
+  lexical              18/18     11/11  13/13         0/5   0/14    4/24
+  dense+sparse         15/18     10/11  12/13         2/5   5/14   19/24
+  dense+lexical        17/18     11/11  13/13         1/5   8/14   19/24
+  all                  17/18     11/11  13/13         2/5   5/14   19/24
+  default+rerank       16/18     11/11  13/13         3/5   8/14   18/24
+  all+rerank           16/18     11/11  13/13         3/5   5/14   20/24
+
+  A complementaridade dense/lexical sobrevive à mudança de corpus: o lexical
+  continua acertando toda a superfície (18/18, 11/11, 13/13) e quase nada de
+  sentido (4/24, 0/14).
+
+
+3. O PISO DO ESPARSO MORREU — E POR UM MOTIVO ESTRUTURAL
+--------------------------------------------------------
+
+  `all (sem piso)` e `all` deram IDÊNTICO em todas as quatro métricas. O piso
+  nunca dispara mais. Topo do score esparso nas 14 perguntas cross-lingual:
+
+      antes (corpus só em inglês) : 0.011 .. 0.177   — piso 0.05 pegava metade
+      agora (corpus bilíngue)     : 0.097 .. 0.868   — piso 0.05 não pega nenhuma
+
+  A causa não é calibração, é mudança de modo de falha. Com um acervo só em
+  inglês, uma pergunta em português não casava com nada e o esparso devolvia
+  ruído de score ~0 — fraco, e portanto detectável por um piso. Com livros em
+  português no acervo, a mesma pergunta casa com alta confiança... no LIVRO
+  ERRADO, porque o que ela compartilha com Dom Casmurro é o idioma, não o
+  assunto:
+
+      pt-cheshire  (pergunta sobre ALICE)   -> 55752 Dom Casmurro   score 0.443
+      pt-trial     (pergunta sobre ALICE)   -> 22622 Aves Migradoras score 0.240
+      pt-death     (pergunta sobre APOLOGY) -> 55752 Dom Casmurro   score 0.302
+      xn-bell-ringer (pergunta sobre 22622) -> 1656  Apology         score 0.097
+
+  Um piso de score mede FORÇA do sinal. Aqui o sinal está forte e errado.
+  Nenhum limiar separa os dois casos porque a diferença não está na escala.
+
+  Isto INVALIDA a seção 4 da medição anterior, que concluía que o piso
+  "resgata duas de três". Resgatava — enquanto o corpus fosse monolíngue.
+  A M1 continua correta como defesa contra ranking vazio/ruidoso; ela apenas
+  não é mais a defesa contra esta falha.
+
+
+4. O ESPARSO PIOROU, NÃO MELHOROU
+---------------------------------
+
+  A previsão registrada na medição anterior era que livros em português
+  exercitariam o nicho do esparso e talvez o justificassem. O medido foi o
+  contrário. Adicionar sparse ao padrão custa quatro acertos cross-lingual:
+
+      dense+lexical -> all   pt-trial        #1 -> não achou
+      dense+lexical -> all   pt-cheshire     #1 -> #6
+      dense+lexical -> all   pt-death        #1 -> não achou
+      dense+lexical -> all   xn-bell-ringer  #1 -> #3
+
+  Duas delas saem inteiramente das 8 devolvidas — pior que na medição anterior,
+  onde a queda máxima era #1 -> #7. E cross-lingual desaba de 8/14 para 5/14.
+  Pesos 0.5 e 0.3 amenizam sem resolver (5/14 e 4/14).
+
+  DECISÃO mantida e reforçada: sparse fora do padrão. STRATEGIES=dense,lexical.
+
+
+5. BUG ENCONTRADO: unaccent aplicado de um lado só
+--------------------------------------------------
+
+  O índice era construído com  to_tsvector(config, unaccent(text))
+  e consultado com             websearch_to_tsquery(config, question)
+
+  Sem unaccent na pergunta, os dois lados falam alfabetos diferentes. Medido
+  direto no Postgres:
+
+      'coração'   -> lexema 'coraçã'  0 acertos  |  unaccent -> 'coraca'  62
+      'história'  -> lexema 'histór'  0 acertos  |  unaccent -> 'histor'  46
+      'seminário' -> lexema 'seminári' 0 acertos |  unaccent -> 'seminari' 57
+      'ópera'     -> lexema 'óper'    0 acertos  |  unaccent -> 'oper'      9
+
+  Ou seja: TODA palavra acentuada em português falhava na metade FTS do
+  `lexical`. Invisível num acervo só em inglês. Corrigido em
+  lexical_strategy.py com teste de regressão.
+
+  Efeito medido, honestamente pequeno neste gabarito: `lexical` sozinho subiu
+  53%->54% top-1 e stopword 10/11->11/11; `dense+lexical` não mudou. O gabarito
+  não tem perguntas em que o termo acentuado seja o único caminho até a resposta
+  — o que é uma lacuna do gabarito tanto quanto um efeito pequeno. A correção
+  vale pela simetria índice/consulta, não pelo número.
+
+
+6. RERANK: A CONCLUSÃO ANTERIOR MEDIA A CONFIGURAÇÃO ERRADA
+------------------------------------------------------------
+
+  A medição anterior só testou `all+rerank` — rerank em cima de dense+sparse+
+  lexical. Mas o padrão passou a ser dense+lexical, então a configuração que o
+  usuário realmente obtém com `acervo search --rerank` nunca tinha sido medida.
+  Corrigido: `default+rerank` entrou na ablação.
+
+      dense+lexical    81% top-1   89% top-3   93% recall   MRR 0.854
+      default+rerank   81% top-1   92% top-3   95% recall   MRR 0.864
+
+  Ganha 5, perde 6, e o saldo não é o que a contagem sugere:
+
+      GANHA  ph-pool-of-tears  #2 -> #1
+             sd-agregado       não achou -> #1     <- resgate real
+             sd-filosofos      #3 -> #1
+             th-no-begging     não achou -> #1     <- resgate real
+             nt-promessa       #4 -> #1
+
+      PERDE  ph-queen-tarts    #1 -> #3
+             ph-cigana         #1 -> #2
+             th-trial-knave    #1 -> #2
+             th-own-penalty    #1 -> #2
+             nt-sineiro        #1 -> #5
+             xn-promise-priest #6 -> #8
+
+  Quatro das seis perdas continuam em top-3; dois dos cinco ganhos vinham de
+  NÃO APARECER nas 8. É por isso que top-3 e recall sobem enquanto top-1 empata.
+
+  DECISÃO: rerank continua opcional. Empata em top-1 e custa ~3x de latência —
+  quem lê só o primeiro resultado não ganha nada. Mas o texto que dizia que ele
+  "piora os resultados aqui" está superado: aquilo foi medido em cima de `all`,
+  que carrega o ruído do esparso. Em cima do padrão, ele melhora top-3, recall
+  e MRR, e é a única configuração que resgata grafia de época.
+
+
+7. A FRAQUEZA NOVA: GRAFIA DE ÉPOCA
+------------------------------------
+
+  Categoria nova `spelling_drift`: pergunta na ortografia de hoje contra livros
+  impressos em 1890-1899. Verificado que a forma moderna tem ZERO ocorrências:
+
+      agregado   0  /  aggregado   24
+      teoria     0  /  theoria      3
+      seminário  0  /  seminario   57
+      ópera      0  /  opera       11
+      filósofos  0  /  philosophos  1
+
+  Melhor resultado: 3/5, e só com rerank. O padrão faz 1/5. O `lexical` faz 0/5
+  — por construção, já que não existe correspondência literal.
+
+  Duas classes distintas, e só uma foi resolvida:
+    - diferença SÓ de acento (ópera/opera, seminário/seminario, filósofos/
+      philosophos): agora alcançável via FTS, depois da correção da seção 5.
+    - diferença de CONSOANTE (agregado/aggregado, teoria/theoria): fora do
+      alcance de unaccent. Só o dense (subtokens do BGE-M3) e o rerank pegam,
+      e parcialmente.
+
+  Opção NÃO tomada: tornar o caminho literal (ILIKE) insensível a acento.
+  Custaria o índice trigrama `fragment_text_trgm` — `unaccent(text)` não é
+  IMMUTABLE, então exigiria função-invólucro e um segundo índice de expressão.
+  É decisão de projeto, não conserto; fica registrada, não feita.
+
+
+8. DEGRADAÇÕES QUE SOBRAM NO PADRÃO (dense+lexical)
+----------------------------------------------------
+
+  Uma só, a mesma da medição anterior:
+
+      lexical -> dense+lexical   ph-pool-of-tears   #1 -> #2   [phrase]
+
+  Continua em top-3, e o rerank a corrige (#2 -> #1).
+
+
+9. LIÇÃO DE MÉTODO
+------------------
+
+  Duas conclusões da medição anterior caíram, e por motivos diferentes:
+
+  - "o piso resgata o cross-lingual" caiu porque o CORPUS mudou. A conclusão
+    estava certa para o corpus em que foi medida e era silenciosamente
+    dependente dele.
+  - "o rerank piora" caiu porque a CONFIGURAÇÃO DE REFERÊNCIA mudou e a
+    ablação não acompanhou: continuei medindo rerank sobre `all` depois que o
+    padrão virou dense+lexical.
+
+  O segundo erro é o mais instrutivo: toda configuração com um estágio opcional
+  precisa ser medida em cima do padrão vigente, não do padrão de quando o
+  estágio foi escrito.
+
+  Também por isso o cache do harness passou a carregar a impressão digital do
+  corpus: sem ela, esta medição teria reproduzido em silêncio as rankings de
+  434 pontos contra um índice de 1536.

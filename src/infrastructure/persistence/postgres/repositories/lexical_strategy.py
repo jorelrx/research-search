@@ -115,14 +115,19 @@ class LexicalStrategy:
 
     def _terms(self, connection, question: str, where: str, params: dict,
                limit: int) -> list[tuple[int, str, float]]:
+        # `unaccent` on both sides or neither: `fragment.tsv` was built as
+        # `to_tsvector(config, unaccent(text))`, so a query left accented asks
+        # for lexemes the index does not contain — `coração` looks for `coraçã`
+        # where 62 fragments hold `coraca`, and matches none of them.
         rows = connection.execute(
             f"""
             SELECT book_id, path,
                    ts_rank(tsv, websearch_to_tsquery(fts_config::regconfig,
-                                                     %(question)s)) AS rank
+                                                     unaccent(%(question)s))) AS rank
               FROM fragment
              WHERE indexable
-               AND tsv @@ websearch_to_tsquery(fts_config::regconfig, %(question)s)
+               AND tsv @@ websearch_to_tsquery(fts_config::regconfig,
+                                               unaccent(%(question)s))
                {where}
              ORDER BY rank DESC
              LIMIT %(limit)s

@@ -15,7 +15,10 @@ path, not a reimplementation of it.
     python tools/evaluate.py --rerank       # also the cross-encoder configs
     python tools/evaluate.py --refresh      # re-query the stores
 
-Needs the acervo up (`acervo infra start`) with books 11 and 1656 ingested.
+Needs the acervo up (`acervo infra start`) with the books the gold set names.
+The cache carries the fingerprint of the corpus it was captured from, so
+ingesting or re-chunking a book invalidates it on its own — `--refresh` is for
+forcing a re-capture the fingerprint would not have asked for.
 """
 from __future__ import annotations
 
@@ -37,7 +40,7 @@ from infrastructure.persistence.postgres.repositories.passage_hydration_reposito
     PassageHydrationRepository,
 )
 
-GOLD = ROOT / "tests" / "gold" / "queries_11_1656.json"
+GOLD = ROOT / "tests" / "gold" / "queries.json"
 CACHE = ROOT / ".cache_evaluation"
 CAPTURE_LIMIT = 150          # matches settings().strategy_limit
 
@@ -63,6 +66,11 @@ CONFIGS = [
      "weights": {"sparse": 0.3}},
 ]
 RERANK_CONFIGS = [
+    # The rerank has to be measured on top of the DEFAULT, not only on top of
+    # everything: `dense+lexical` is what ships, so `dense+lexical+rerank` is
+    # the configuration a user actually gets from `acervo search --rerank`.
+    {"name": "default+rerank",   "strategies": ["dense", "lexical"],
+     "rerank": True, "adds_to": "dense+lexical"},
     {"name": "all+rerank",       "strategies": ["dense", "sparse", "lexical"],
      "rerank": True, "adds_to": "all"},
     {"name": "all+rerank(nofl)", "strategies": ["dense", "sparse", "lexical"],
@@ -96,6 +104,43 @@ def rank_of_hit(expect: dict, passages) -> int | None:
         if satisfies(expect, passage.fragment):
             return position
     return None
+
+
+# --------------------------------------------------------------------------
+# phase 0 — is the cache still about the corpus we have?
+# --------------------------------------------------------------------------
+
+def corpus_fingerprint() -> dict[str, int]:
+    """Indexable fragments per book — what a captured ranking was drawn from.
+
+    Ingesting, removing or re-chunking a book all move these numbers, and all
+    three invalidate every cached ranking.
+    """
+    from infrastructure.persistence.postgres.connection import connect
+
+    with connect() as conn, conn.cursor() as cursor:
+        cursor.execute(
+            "select book_id, count(*) from fragment where indexable group by book_id"
+        )
+        return {str(book_id): count for book_id, count in cursor.fetchall()}
+
+
+def reusable(cache: dict, corpus: dict, queries: list[dict]) -> dict:
+    """The cached rankings still worth replaying, by question id.
+
+    A capture is reusable only if it saw this corpus and this exact wording;
+    anything else gets queried again. Per entry rather than all-or-nothing, so
+    adding a question to the gold set costs one capture, not forty-eight.
+    """
+    if cache.get("corpus") != corpus:
+        return {}
+    entries = cache.get("questions", {})
+    return {
+        entry["id"]: entries[entry["id"]]["rankings"]
+        for entry in queries
+        if entry["id"] in entries
+        and entries[entry["id"]]["question"] == entry["question"]
+    }
 
 
 # --------------------------------------------------------------------------
@@ -311,21 +356,33 @@ def main() -> int:
     CACHE.mkdir(exist_ok=True)
     captured_path = CACHE / "rankings.json"
 
-    if args.refresh or not captured_path.exists():
-        print(f"capturing {len(queries)} questions from the stores "
-              "(loads BGE-M3, a few minutes)")
-        captured = capture(queries)
-        captured_path.write_text(json.dumps(captured), encoding="utf-8")
-    else:
-        captured = json.loads(captured_path.read_text(encoding="utf-8"))
-        print(f"replaying cached rankings for {len(captured)} questions "
-              f"({captured_path.relative_to(ROOT)}; --refresh to re-query)")
+    corpus = corpus_fingerprint()
+    print(f"corpus: {len(corpus)} books · "
+          f"{sum(corpus.values())} indexable fragments")
+    cache = (json.loads(captured_path.read_text(encoding="utf-8"))
+             if captured_path.exists() else {})
+    kept = {} if args.refresh else reusable(cache, corpus, queries)
+    pending = [entry for entry in queries if entry["id"] not in kept]
 
-    missing = [q["id"] for q in queries if q["id"] not in captured]
-    if missing:
-        print(f"[error] not in the cache: {', '.join(missing)} — run --refresh",
-              file=sys.stderr)
-        return 2
+    if kept:
+        print(f"reusing {len(kept)} cached ranking(s) "
+              f"({captured_path.relative_to(ROOT)})")
+    if cache and not kept and not args.refresh:
+        print("  cache discarded — it was captured against a different corpus")
+    if pending:
+        print(f"capturing {len(pending)} question(s) from the stores "
+              "(loads BGE-M3, a few minutes)")
+        captured = {**kept, **capture(pending)}
+        captured_path.write_text(json.dumps({
+            "corpus": corpus,
+            "questions": {
+                entry["id"]: {"question": entry["question"],
+                              "rankings": captured[entry["id"]]}
+                for entry in queries
+            },
+        }), encoding="utf-8")
+    else:
+        captured = kept
 
     configs = list(CONFIGS)
     reranker = None

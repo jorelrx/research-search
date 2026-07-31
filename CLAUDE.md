@@ -76,7 +76,8 @@ acervo parse <id> --tree                              # parse only, print/save t
 Full flag reference: `docs/COMANDOS.md`. Walkthrough with example output:
 `docs/COMO_USAR.md`.
 
-**Retrieval evaluation harness** (needs the acervo up with books 11 and 1656):
+**Retrieval evaluation harness** (needs the acervo up with the books the gold set
+names — currently 11, 1656, 22622 and 55752):
 
 ```bash
 python tools/evaluate.py             # ablation over strategy combinations
@@ -84,15 +85,25 @@ python tools/evaluate.py --rerank    # also the cross-encoder configurations
 python tools/evaluate.py --refresh   # re-query the stores instead of the cache
 ```
 
-Gold set: `tests/gold/queries_11_1656.json`, 48 questions over the two ingested
-books, tagged `phrase`, `phrase_stopword`, `thematic_en`, `thematic_pt`,
-`rare_term`. Expectations are `contains` (a verified literal string), `division`
-(a chapter, so re-chunking does not invalidate it) or `paths`. Each strategy is
-queried **once** per question and cached in `.cache_evaluation/`; every
-configuration then replays those rankings through the real `SearchAcervo`, so the
-ablation measures the production path rather than a copy of it. The report ends
-with a **degradation** table: hits that a smaller configuration had and a larger
-one lost. Any change to retrieval should leave that table no worse.
+Gold set: `tests/gold/queries.json`, 85 questions over the four ingested books,
+tagged `phrase`, `phrase_stopword`, `rare_term`, `spelling_drift`,
+`thematic_native` and `thematic_cross`. The last two are about the *relationship*
+between the question's language and the target book's, not about which language
+it is — with books in two languages that is what predicts retrieval behaviour.
+`spelling_drift` asks in today's orthography against books printed in the 1890s,
+where no literal match exists to fall back on. Expectations are `contains` (a
+verified literal string), `division` (a chapter, so re-chunking does not
+invalidate it) or `paths`.
+
+Each strategy is queried **once** per question and cached in `.cache_evaluation/`;
+every configuration then replays those rankings through the real `SearchAcervo`,
+so the ablation measures the production path rather than a copy of it. The cache
+carries a fingerprint of the corpus it saw (indexable fragments per book) and
+invalidates itself when a book is ingested, removed or re-chunked — but it cannot
+see a change to the *retrieval code*, so `--refresh` after touching a strategy.
+The report ends with a **degradation** table: hits that a smaller configuration
+had and a larger one lost. Any change to retrieval should leave that table no
+worse.
 
 **Snapshot regression harness** (offline; no API/network — parses cached HTMLs):
 
@@ -101,7 +112,7 @@ python tools/snapshot.py            # compare against tests/snapshots/ (exit !=0
 python tools/snapshot.py --update   # (re)write baselines after an intended change
 ```
 
-The 8 cached books cover the 5 observed HTML families (see
+The 9 cached books cover the 5 observed HTML families (see
 `docs/modelo_estruturado.md`). There is a single output contract. Run it
 before/after any parsing heuristic change; only `--update` when the diff is expected.
 
@@ -191,27 +202,39 @@ question to `dados/unanswered_questions.txt`
 **The strategy set is configuration, not a constant.** `STRATEGIES`
 (`settings.strategies`, default `dense,lexical`) is resolved by
 `presentation/cli/strategies.py`, the one place that maps a name to an adapter.
-`sparse` is **out of the default**: measured over the 48-question gold set, once
-`lexical` exists sparse wins one cross-lingual question and loses another, while
-costing top-3 and MRR. Turn it back on for an acervo whose books share the language
-of its questions. `presentation/cli/container.py` is now the only composition root —
-`search.py` calls `container.build()` instead of assembling its own.
+`sparse` is **out of the default**, and the bilingual corpus made the case
+stronger rather than weaker: adding it to `dense,lexical` costs four cross-lingual
+hits, two of which fall out of the returned eight entirely. A Portuguese question
+now matches Portuguese *vocabulary* with high confidence — in whichever book
+happens to be Portuguese, which for a question about *Alice* is the wrong book.
+`presentation/cli/container.py` is the only composition root — `search.py` calls
+`container.build()` instead of assembling its own.
 
-**Two noise floors, same principle.** RRF reads positions, never scores, so a
-ranking of near-zero scores votes as loudly as a good one. `SparseStrategy` drops
-its whole list below `sparse_min_top_score`, and `SearchAcervo` keeps the fused
-order when every rerank score falls below `rerank_min_top_score` (both 0.05,
-env-tunable). Both were measured, not guessed — a Portuguese question against the
-English acervo is what triggers each. See `docs/busca_semantica.md`.
+**Two noise floors, and one of them no longer fires.** RRF reads positions, never
+scores, so a ranking of near-zero scores votes as loudly as a good one.
+`SparseStrategy` drops its whole list below `sparse_min_top_score`, and
+`SearchAcervo` keeps the fused order when every rerank score falls below
+`rerank_min_top_score` (both 0.05, env-tunable). The sparse floor was calibrated
+against a monolingual acervo, where a cross-lingual ranking scored 0.011–0.177 and
+was therefore detectable as *weak*. With Portuguese books ingested the same
+rankings score 0.097–0.868: the failure mode changed from a weak signal to a
+confident wrong-book one, and no score threshold separates those — `all` and
+`all (no floor)` now measure identically. The floor stays as a guard against empty
+and genuinely noisy rankings; it is no longer the defence against cross-lingual
+drift. See `docs/medicoes/2026-07-31-ablacao-4-livros.txt` §3.
 
 **Rerank (`--rerank`, opt-in).** `BgeReranker`
 (`infrastructure/embeddings/bge_reranker.py`) scores `rerank_candidates` (16)
 hydrated passages **before** the cut to `top`, so it can promote what fusion
 buried. It drives `transformers` directly rather than FlagEmbedding's
 `FlagReranker`, which calls `tokenizer.prepare_for_model` — removed in
-transformers 5.x. It is off by default because it **makes results worse here**:
-over the 48-question gold set it loses three top-1 hits and gains none (88% → 83%,
-MRR 0.901 → 0.877), at ~3x the latency.
+transformers 5.x. It stays opt-in because it **ties on top-1** (81% either way)
+at ~3x the latency — a reader who only looks at the first result gains nothing.
+It is not, however, harmful: on top of the *current* default it improves top-3
+(89% → 92%), recall@8 (93% → 95%) and MRR (0.854 → 0.864), and it is the only
+configuration that recovers old-orthography questions (1/5 → 3/5). The earlier
+verdict that it "makes results worse" was measured on top of `dense+sparse+lexical`
+and did not survive being re-measured on top of what actually ships.
 
 ## Persisted data
 

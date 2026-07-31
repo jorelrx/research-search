@@ -144,7 +144,7 @@ por fragmento). Quando a etapa está `completed` mas `qd < idx`, a coluna vira
 | | `--top N` | Quantas passagens retornar (padrão: `DEFAULT_TOP` do `.env`, `8`). |
 | | `--excerpt N` | Palavras exibidas por passagem (padrão `120`; `0` = texto do fragmento inteiro). |
 | | *(via `.env`)* `STRATEGIES` | Quais estratégias entram no fan-out, separadas por vírgula. Padrão `dense,lexical`. `sparse` está fora do padrão por medição (ver `docs/busca_semantica.md` §6); use `STRATEGIES=dense,sparse,lexical` num acervo cujos livros compartilhem o idioma das perguntas. |
-| | `--rerank` | Reordena os candidatos do topo com o cross-encoder `bge-reranker-v2-m3`, que lê pergunta e passagem juntas. Mais preciso em alguns casos e **~3x mais lento** (carrega um segundo modelo). Opcional de propósito: na bateria de 2026-07-31 não foi ganho uniforme — ver `docs/busca_semantica.md`. |
+| | `--rerank` | Reordena os candidatos do topo com o cross-encoder `bge-reranker-v2-m3`, que lê pergunta e passagem juntas. **~3x mais lento** (carrega um segundo modelo). Opcional porque **empata em top-1** — quem lê só o primeiro resultado não ganha nada. Vale quando você lê a lista: sobre o padrão atual melhora top-3 (89%→92%), recall@8 (93%→95%) e MRR, e é a única configuração que alcança perguntas em grafia moderna contra livros de 1899. Ver `docs/medicoes/2026-07-31-ablacao-4-livros.txt`. |
 | | `--explain` | Mostra, por passagem, o score bruto de cada estratégia que a encontrou (e o score do rerank, quando `--rerank` rodou). |
 | | `--json` | Imprime o resultado no contrato JSON estável em vez do texto formatado (nada em `stdout` além do JSON — seguro para `| python -m json.tool` ou pipes). |
 

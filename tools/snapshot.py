@@ -35,6 +35,7 @@ FAMILIES = {
     "55752": "inverted toc (title h4 / chapter h5)",
     "55201": "critical apparatus (sidenotes, Stephanus, smcap)",
     "43098": "heterogeneous collection (span-based poetry)",
+    "22622": "story collection, h1/h2 only, every title confirmed by the toc",
 }
 
 

@@ -533,9 +533,10 @@ python tools/evaluate.py --rerank    # inclui as configurações com cross-encod
 python tools/evaluate.py --refresh   # re-consulta os bancos em vez do cache
 ```
 
-**Conjunto-ouro:** `tests/gold/queries_11_1656.json` — 48 perguntas sobre os dois
-livros ingeridos, marcadas por tipo (`phrase`, `phrase_stopword`, `thematic_en`,
-`thematic_pt`, `rare_term`). Três formas de gabarito, escolhidas por robustez:
+**Conjunto-ouro:** `tests/gold/queries.json` — 84 perguntas sobre os quatro livros
+ingeridos, marcadas por tipo (`phrase`, `phrase_stopword`, `rare_term`,
+`spelling_drift`, `thematic_native`, `thematic_cross`). Três formas de gabarito,
+escolhidas por robustez:
 
 - `contains` — uma string literal **verificada no corpus** antes de entrar no
   arquivo. A comparação normaliza aspas tipográficas, então `We're` casa com o
@@ -594,10 +595,16 @@ o alvo — foi assim que as duas falhas da seção 3 foram diagnosticadas.
 
 ---
 
-## 6. O que a ablação revelou (2026-07-31)
+## 6. O que a ablação revelou (2026-07-31, acervo só em inglês)
 
 Primeira execução de `tools/evaluate.py` sobre as 48 perguntas. Números completos
 em `docs/medicoes/2026-07-31-ablacao.txt`; o que muda o desenho está aqui.
+
+> **Duas conclusões desta seção não sobreviveram ao acervo bilíngue.** A 6.2
+> (o piso resgata o cross-lingual) valia enquanto o corpus fosse monolíngue; a
+> 6.4 (o rerank piora) media o rerank sobre uma configuração que deixou de ser o
+> padrão. Ver a seção 7. A 6.1 e a 6.3 continuam válidas — e a 6.1 saiu
+> reforçada.
 
 ### 6.1 O esparso virou redundante quando o `lexical` nasceu
 
@@ -670,7 +677,143 @@ para 77%.
 
 ---
 
-## 7. Fontes
+## 7. O que o acervo bilíngue revelou (2026-07-31, 4 livros)
+
+Segunda execução, depois da ingestão de *Aves Migradoras* (22622) e *Dom Casmurro*
+(55752), ambos em português e em grafia pré-reforma. Corpus 3,5x maior, 85
+perguntas. Números completos em `docs/medicoes/2026-07-31-ablacao-4-livros.txt`.
+
+### 7.1 O piso do esparso deixou de funcionar — e não por calibração
+
+`all` e `all (sem piso)` passaram a dar **idêntico** nas quatro métricas. O piso
+não dispara mais em nenhuma pergunta. O topo do score esparso nas perguntas
+cross-lingual mudou de faixa:
+
+| corpus | topo esparso cross-lingual | piso 0.05 |
+|---|---|---|
+| só em inglês | 0.011 – 0.177 | pegava cerca de metade |
+| bilíngue | 0.097 – 0.868 | não pega nenhuma |
+
+A causa é uma **mudança de modo de falha**, não de escala. Num acervo só em
+inglês, uma pergunta em português não casava com nada: o esparso devolvia ruído
+de score ~0, fraco e portanto detectável por um piso. Com livros em português no
+acervo, a mesma pergunta casa com alta confiança — no **livro errado**, porque o
+que ela compartilha com *Dom Casmurro* é o idioma, não o assunto:
+
+```
+pt-cheshire    (pergunta sobre ALICE)    -> 55752 Dom Casmurro    0.443
+pt-trial       (pergunta sobre ALICE)    -> 22622 Aves Migradoras 0.240
+pt-death       (pergunta sobre APOLOGY)  -> 55752 Dom Casmurro    0.302
+xn-bell-ringer (pergunta sobre 22622)    -> 1656  Apology         0.097
+```
+
+Um piso mede **força** de sinal. Aqui o sinal está forte e errado, e nenhum
+limiar separa os dois casos porque a diferença não está na escala. A M1 continua
+correta como defesa contra ranking vazio ou genuinamente ruidoso; ela apenas
+deixou de ser a defesa contra deriva cross-lingual.
+
+**O que seria o instrumento certo** — não implementado, registrado: filtrar ou
+penalizar por idioma. A coluna `fragment.language` já existe e já tem índice; o
+`--language` da CLI já filtra por ela. O que falta é a busca **inferir** o idioma
+da pergunta e usar isso como sinal, em vez de exigir que o usuário o declare.
+Fica como candidata a M7, com a ressalva de que uma pergunta em português sobre
+um livro em inglês é um caso legítimo e não pode ser simplesmente bloqueada.
+
+### 7.2 O esparso piorou, ao contrário do previsto
+
+A medição anterior registrou a previsão de que livros em português exercitariam
+o nicho do esparso e talvez o justificassem. O medido foi o oposto: adicionar
+`sparse` ao padrão custa quatro acertos cross-lingual, **dois deles saindo
+inteiramente das oito devolvidas** — pior que antes, quando a queda máxima era
+para #7. `thematic_cross` desaba de 8/14 para 5/14, e os pesos 0.5 e 0.3
+amenizam sem resolver.
+
+A decisão de manter `sparse` fora do padrão fica reforçada. Vale registrar que a
+razão mudou: antes era redundância com o `lexical`; agora é dano ativo num acervo
+multilíngue.
+
+### 7.3 Bug: `unaccent` aplicado de um lado só
+
+O índice era construído com `to_tsvector(config, unaccent(text))` e consultado
+com `websearch_to_tsquery(config, question)` — sem `unaccent`. Os dois lados
+falavam alfabetos diferentes. Medido direto no Postgres:
+
+```
+'coração'  -> lexema 'coraçã'   0 acertos  |  unaccent -> 'coraca'   62
+'história' -> lexema 'histór'   0 acertos  |  unaccent -> 'histor'   46
+'ópera'    -> lexema 'óper'     0 acertos  |  unaccent -> 'oper'      9
+```
+
+Toda palavra acentuada em português falhava na metade FTS do `lexical`.
+Invisível num acervo só em inglês. Corrigido, com teste de regressão que ancora
+a simetria índice/consulta.
+
+Honestidade sobre o efeito: `lexical` sozinho subiu 53%→54% top-1 e stopword
+10/11→11/11; `dense+lexical` **não mudou**. O gabarito não tem pergunta em que o
+termo acentuado seja o único caminho até a resposta — lacuna do gabarito tanto
+quanto efeito pequeno. A correção vale pela simetria, não pelo número.
+
+### 7.4 O rerank: a ablação estava medindo a configuração errada
+
+A seção 6.4 mediu `all+rerank` — rerank sobre `dense+sparse+lexical`. Mas o
+padrão virou `dense+lexical`, e a configuração que o usuário obtém de
+`acervo search --rerank` nunca tinha sido medida. Corrigido:
+
+| configuração | top-1 | top-3 | recall@8 | MRR |
+|---|---|---|---|---|
+| `dense+lexical` | 81% | 89% | 93% | 0.854 |
+| `default+rerank` | 81% | **92%** | **95%** | **0.864** |
+| `all+rerank` | 80% | 89% | 91% | 0.845 |
+
+Ganha cinco, perde seis, e o saldo não é o que a contagem sugere: quatro das seis
+perdas continuam em top-3, enquanto **dois dos cinco ganhos vinham de não
+aparecer nas oito** (`sd-agregado` e `th-no-begging`). Daí top-3 e recall subirem
+com top-1 empatado.
+
+Continua opcional — empate em top-1 a ~3x da latência não se paga para quem lê só
+o primeiro resultado. Mas o texto anterior, que o dava como prejudicial, está
+superado.
+
+### 7.5 A fraqueza nova: grafia de época
+
+Categoria nova `spelling_drift`. As formas modernas têm **zero** ocorrências no
+acervo: `agregado`/`aggregado`, `teoria`/`theoria`, `seminário`/`seminario`,
+`ópera`/`opera`, `filósofos`/`philosophos`. Melhor resultado 3/5, e só com
+rerank; o padrão faz 1/5; o `lexical` faz 0/5 por construção.
+
+São duas classes, e só uma foi resolvida:
+
+- **só o acento** (`ópera`/`opera`): alcançável via FTS depois da correção 7.3;
+- **consoante** (`agregado`/`aggregado`, `teoria`/`theoria`): fora do alcance de
+  `unaccent`. Só o dense (subtokens do BGE-M3) e o rerank pegam, parcialmente.
+
+Opção **não** tomada: tornar o caminho literal (`ILIKE`) insensível a acento.
+Custaria o índice trigrama `fragment_text_trgm`, porque `unaccent` não é
+`IMMUTABLE` e exigiria função-invólucro mais um índice de expressão. É decisão de
+projeto, não conserto de bug.
+
+### 7.6 Lição de método
+
+Duas conclusões caíram, por motivos diferentes e ambos instrutivos:
+
+- *"o piso resgata o cross-lingual"* caiu porque o **corpus** mudou. Estava certa
+  para o corpus em que foi medida, e era silenciosamente dependente dele.
+- *"o rerank piora"* caiu porque a **configuração de referência** mudou e a
+  ablação não acompanhou — continuei medindo o rerank sobre `all` depois que o
+  padrão virou `dense+lexical`.
+
+O segundo é o mais transferível: todo estágio opcional precisa ser medido em cima
+do padrão **vigente**, não do padrão de quando ele foi escrito.
+
+Foi também por isso que o cache do harness passou a carregar a impressão digital
+do corpus (fragmentos indexáveis por livro). Sem ela, esta medição teria
+reproduzido em silêncio rankings capturadas contra 434 pontos num índice de 1536,
+e nada na tela indicaria o problema. O cache **não** detecta mudança no código de
+recuperação — para isso existe o `--refresh`.
+
+---
+
+## 8. Fontes
 
 - **BGE-M3** — modelo: <https://huggingface.co/BAAI/bge-m3>; paper: Chen et al.,
   *BGE M3-Embedding: Multi-Lingual, Multi-Functionality, Multi-Granularity Text
