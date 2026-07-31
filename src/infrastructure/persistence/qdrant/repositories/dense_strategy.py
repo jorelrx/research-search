@@ -19,9 +19,18 @@ class DenseStrategy:
 
     name = NAME
 
+    def __init__(self, collection: str | None = None):
+        """`collection` overrides the configured one — how an experiment reads a
+        throwaway index without overwriting production's."""
+        self._collection = collection
+
+    @property
+    def collection(self) -> str:
+        return self._collection or settings().fragments_collection
+
     def execute(self, query: Query, filters: Filters, limit: int = 60) -> list[Result]:
         found = client().query_points(
-            collection_name=settings().fragments_collection,
+            collection_name=self.collection,
             query=query.dense,
             using="dense",
             query_filter=qdrant_filter(filters),
