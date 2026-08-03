@@ -1,0 +1,229 @@
+ABLAÇÃO 2026-08-03 — O ACERVO FOI A 19 LIVROS
+==============================================
+
+Ferramenta: tools/evaluate.py --rerank --refresh
+Gabarito : tests/gold/queries.json (85 perguntas, inalterado)
+Corpus   : 19 livros, 3466 fragmentos indexáveis, 12528 pontos, 4 idiomas
+           (en, pt, es, fr)
+
+Contexto: a medição anterior (2026-07-31-ablacao-4-livros.txt) usou 4 livros e
+475 fragmentos. O corpus cresceu 7,3x em fragmentos e 8,2x em pontos. O
+gabarito NÃO mudou — as mesmas 85 perguntas, cobrindo 4 dos 19 livros. Os
+outros 15 entram só como distratores.
+
+LEITURA: o placar absoluto cai por construção. O que tem significado é a ordem
+relativa entre configurações e a distribuição dos erros.
+
+ATENÇÃO: as três primeiras tentativas desta medição foram inválidas por
+corrupção de vetores. Ver 2026-08-03-incidente-vetores-zerados.txt. Esta rodou
+sobre uma coleção reconstruída e varrida ponto a ponto (12528/12528 com denso
+não-nulo) antes de medir.
+
+
+1. PLACAR GERAL
+---------------
+
+  configuração          top-1   top-3  recall@8     MRR      (4 livros: top-1)
+  -------------------  ------  ------  --------  ------      ----------------
+  dense                   59%     69%       80%   0.659            68%   -9
+  sparse                  62%     74%       79%   0.688            69%   -7
+  lexical                 54%     54%       54%   0.541            54%    0
+  dense+sparse            68%     76%       81%   0.728            74%   -6
+  dense+lexical           74%     82%       85%   0.785            81%   -7  <== melhor
+  sparse+lexical          67%     79%       80%   0.730            73%   -6
+  all (sem piso)          72%     81%       86%   0.769            79%   -7
+  all                     72%     81%       86%   0.769            79%   -7
+  all sparse w=0.5        72%     82%       86%   0.774            79%   -7
+  all sparse w=0.3        73%     82%       88%   0.784            78%   -5
+  default+rerank          73%     81%       86%   0.776            81%   -8
+  all+rerank              73%     81%       85%   0.774            80%   -7
+  all+rerank(sem piso)    74%     82%       84%   0.782            80%   -6
+
+  Duas coisas saltam:
+
+  - `dense+lexical` continua sendo o melhor. A DECISÃO DE MANTER `sparse` FORA
+    DO PADRÃO SOBREVIVE a 7,3x mais distratores.
+  - `lexical` sozinho é a ÚNICA configuração que não perdeu nada (54% -> 54%).
+    Casamento literal não se importa com distrator: ou a string está lá, ou
+    não. Todo o resto perdeu 5 a 9 pontos.
+
+
+2. TOP-1 POR TIPO DE PERGUNTA
+-----------------------------
+
+  configuração        phrase  stopword  rare  spell_drift  cross  native
+  ------------------  ------  --------  ----  -----------  -----  ------
+  dense                11/18      3/11  10/13         1/5   7/14   18/24
+  sparse               16/18      8/11  12/13         1/5   1/14   15/24
+  lexical              18/18     11/11  13/13         0/5   0/14    4/24
+  dense+sparse         13/18      9/11  12/13         2/5   3/14   19/24
+  dense+lexical        14/18     11/11  12/13         1/5   7/14   18/24
+  sparse+lexical       17/18     10/11  13/13         1/5   1/14   15/24
+  all                  14/18     11/11  12/13         2/5   3/14   19/24
+  all sparse w=0.3     14/18     11/11  12/13         2/5   4/14   19/24
+
+  A complementaridade dense/lexical continua nítida: lexical acerta toda a
+  superfície (18/18, 11/11, 13/13) e quase nada de sentido (4/24, 0/14).
+
+
+3. O ACHADO NOVO: O DENSO PASSOU A CUSTAR ACERTOS LITERAIS
+-----------------------------------------------------------
+
+  Em 4 livros havia UMA degradação no padrão:
+
+      lexical -> dense+lexical   ph-pool-of-tears   #1 -> #2
+
+  Em 19 livros são CINCO, e três saem inteiramente das 8 devolvidas:
+
+      lexical -> dense+lexical   ph-unexamined      #1 -> não achado
+      lexical -> dense+lexical   ph-tira-cabeca     #1 -> não achado
+      lexical -> dense+lexical   rt-arribana        #1 -> não achado
+      lexical -> dense+lexical   ph-hour-departure  #1 -> #2
+      lexical -> dense+lexical   ph-pool-of-tears   #1 -> #2
+
+  Isso se lê na tabela de tipos: `phrase` cai de 18/18 (lexical sozinho) para
+  14/18 quando o denso entra.
+
+  MECANISMO: o RRF funde por POSIÇÃO, não por score. Com 7,3x mais fragmentos,
+  o denso devolve 150 candidatos plausíveis-e-errados para uma pergunta que é
+  uma citação literal, e essa massa afoga o único acerto exato do lexical.
+  Quanto maior o corpus, mais candidatos plausíveis existem, e pior fica.
+
+  É a mesma doença que tirou o `sparse` do padrão — uma lista votando com peso
+  cheio sem saber se o próprio sinal presta — agora aparecendo no denso.
+
+  NÃO INVESTIGADO: se `weights.lexical` acima de 0.8 recupera essas três sem
+  custar as temáticas. É a alavanca óbvia e não foi medida.
+
+
+4. `sparse` FORA DO PADRÃO — CONFIRMADO PELA TERCEIRA VEZ
+----------------------------------------------------------
+
+  Adicionar sparse ao padrão custa exatamente o que custava:
+
+      dense+lexical -> all   pt-cheshire      #1 -> não achado
+      dense+lexical -> all   pt-death         #1 -> não achado
+      dense+lexical -> all   pt-rabbit-hole   #1 -> #2
+      dense+lexical -> all   xn-bell-ringer   #1 -> #8
+
+  E cross-lingual desaba de 7/14 para 3/14. Peso 0.3 ameniza para 4/14 e é a
+  única variante de `all` que chega perto do padrão (73% / 88% recall@8) — mas
+  não o supera em top-1 nem em MRR.
+
+  DECISÃO mantida: STRATEGIES=dense,lexical.
+
+  O espanhol entrou no corpus justamente para separar "afinidade de idioma" de
+  "afinidade de português". NÃO MEDIDO: o gabarito não tem nenhuma pergunta
+  ancorada em Don Quijote, então o teste que motivou ingerir espanhol ainda não
+  pode ser feito. Fica para o gabarito ampliado.
+
+
+5. ORDEM OU RECALL? AINDA ORDEM, MAS NÃO MAIS 100%
+---------------------------------------------------
+
+  A medição de 4 livros registrou recall@50 = 100% e concluiu "não falta
+  candidato, falta ordem". Aquilo era propriedade de 475 fragmentos, e a
+  própria medição avisou que tinha prazo de validade.
+
+  Medido agora, buscando a profundidade 100 as 13 perguntas que o padrão não
+  devolve nas 8:
+
+      #9   sd-seminario       [spelling_drift]
+      #9   xn-promise-priest  [thematic_cross]
+      #12  pt-tea-party       [thematic_cross]
+      #14  xn-olhos-ressaca   [thematic_cross]
+      #17  ph-unexamined      [phrase]
+      #17  ph-tira-cabeca     [phrase]
+      #17  rt-arribana        [rare_term]
+      #26  th-no-begging      [thematic_native]
+      #31  xn-servant-love    [thematic_cross]
+      #33  sd-agregado        [spelling_drift]
+      ---  th-gadfly          [thematic_native]   não está nos 100
+      ---  nt-denuncia        [thematic_native]   não está nos 100
+      ---  pt-unexamined      [thematic_cross]    não está nos 100
+
+  Decomposição dos 22 erros de top-1 do padrão:
+
+      já entre os 8 devolvidos        9   ORDEM
+      entre #9 e #33                 10   ORDEM, logo abaixo do corte
+      fora dos 100                    3   RECALL de verdade
+
+  recall@100 = 96,5% (82/85), contra 100%@50 em 4 livros.
+
+  O diagnóstico "é problema de ordem" SOBREVIVE — 19 de 22 erros são ordem. Mas
+  deixou de ser absoluto: três perguntas passaram a ser genuinamente
+  irrecuperáveis, e essa contagem tende a crescer com o corpus.
+
+  NOTA DE MÉTODO: `recall@8` e `recall@100` saem idênticos no relatório do
+  harness porque `SearchAcervo` corta em `default_top`. Rank nunca passa de 8
+  ali. As profundidades acima foram medidas chamando a busca com top=100.
+
+
+6. A ALAVANCA QUE ANTES NÃO EXISTIA: rerank_candidates
+-------------------------------------------------------
+
+  `2026-07-31-estrategias.txt` §5 mediu rerank_candidates 16/24/32/50 em 4
+  livros e refutou a hipótese: 16, 24 e 32 davam resultado IDÊNTICO pergunta a
+  pergunta, e 50 ganhava uma só.
+
+  Aquilo era verdade num corpus onde tudo que a fusão achava estava dentro das
+  8 primeiras. Não é mais. Das 10 respostas resgatadas por profundidade,
+  SEIS estão em #17, #17, #17, #26, #31 e #33 — todas fora dos 16 candidatos
+  que o cross-encoder chega a ver.
+
+  Isto é hipótese, não medição: subir `rerank_candidates` para ~40 daria ao
+  cross-encoder acesso a seis respostas que hoje ele nem enxerga. Custa uma
+  passagem de cross-encoder por candidato adicional, em CPU.
+
+  A conclusão anterior não estava errada — estava amarrada ao corpus em que foi
+  medida, exatamente como o piso do esparso esteve.
+
+
+7. O RERANK PAROU DE PAGAR
+---------------------------
+
+      4 livros    dense+lexical  81% / 89% / 93% / 0.854
+                  default+rerank 81% / 92% / 95% / 0.864   ganhava top-3 e recall
+
+      19 livros   dense+lexical  74% / 82% / 85% / 0.785
+                  default+rerank 73% / 81% / 86% / 0.776   empata ou perde
+
+  Perde 1pp em top-1 e 1pp em top-3, ganha 1pp em recall@8, perde MRR. Dentro
+  do ruído de 85 perguntas (±4,3pp), o honesto é dizer que EMPATA — e continua
+  custando ~3x de latência.
+
+  Isso não fecha o assunto: §6 diz que o cross-encoder está vendo uma janela
+  calibrada para outro corpus. O rerank pode ter parado de pagar por estar
+  míope, não por ser inútil.
+
+
+8. O QUE ESTA MEDIÇÃO NÃO RESPONDE
+-----------------------------------
+
+  - Espanhol contra português (§4). O gabarito não cobre Don Quijote.
+  - Se `weights.lexical` maior recupera as três frases perdidas em §3.
+  - Se `rerank_candidates=40` converte as seis de §6.
+  - Qualquer coisa abaixo de ~4,3pp. O gabarito continua com 85 perguntas e
+    esse é o motivo do subprojeto P1.
+
+  As três primeiras são medições baratas e não foram feitas por falta de tempo,
+  não por decisão.
+
+
+9. LIÇÃO DE MÉTODO — A TERCEIRA DA MESMA FAMÍLIA
+-------------------------------------------------
+
+  Três conclusões deste projeto já caíram por dependerem silenciosamente do
+  corpus em que foram medidas:
+
+    - "o piso do esparso resgata o cross-lingual"  (caiu com o corpus bilíngue)
+    - "o rerank piora"                             (caiu quando o padrão mudou)
+    - "rerank_candidates não é alavanca"           (caiu aqui, §6)
+
+  E uma quarta agora nasce com prazo de validade explícito: "é problema de
+  ordem" vale para 96,5% de recall@100 e vai deixar de valer conforme o corpus
+  cresce.
+
+  O padrão é sempre o mesmo: a conclusão estava certa para o corpus medido e
+  ninguém escreveu qual corpus era. Por isso este arquivo abre declarando 19
+  livros e 3466 fragmentos.

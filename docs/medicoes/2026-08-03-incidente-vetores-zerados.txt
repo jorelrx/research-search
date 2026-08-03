@@ -1,0 +1,119 @@
+INCIDENTE: VETORES DENSOS GRAVADOS COMO ZERO — 2026-08-03
+==========================================================
+
+Durante a expansão do acervo de 4 para 19 livros, uma fração dos vetores densos
+foi gravada no Qdrant como 1024 zeros. Nada falhou, nada logou, e a contagem de
+pontos ficou correta. Descoberto só porque a ablação deu um número absurdo em
+vez de apenas ruim.
+
+Registrado porque o modo de falha importa mais que o conserto.
+
+
+1. COMO APARECEU
+----------------
+
+  Primeira ablação sobre o corpus de 19 livros:
+
+      configuração     top-1   MRR
+      dense               1%   0.012
+      lexical            54%   0.541
+      dense+lexical       1%   0.012
+
+  Um padrão medindo PIOR que uma de suas próprias metades é a assinatura. O RRF
+  funde por posição, então 150 resultados densos arbitrários afogam qualquer
+  coisa que o lexical tenha acertado.
+
+  Se o denso tivesse medido 40% em vez de 1%, teria passado por degradação
+  esperada de distratores e a medição inteira teria sido publicada errada.
+
+
+2. O QUE ERA
+------------
+
+  Varredura completa dos 12528 pontos: 1227 (9,8%) com vetor denso de norma
+  zero, em 12 dos 19 livros. O vetor esparso do MESMO ponto estava íntegro.
+
+  Confirmado em três caminhos independentes — `scroll`, `retrieve` por id, e a
+  REST crua — para descartar artefato do cliente Python.
+
+  Contagens por livro denunciam o mecanismo:
+
+      32, 32, 32, 32, 32, 32, 64, 96, 96, 96, ...
+
+  Múltiplos de `_UPSERT_BATCH = 32`
+  (infrastructure/persistence/qdrant/repositories/fragment_vector_repository.py).
+  Lotes inteiros de upsert chegando zerados.
+
+
+3. CAUSA — PARCIALMENTE ISOLADA
+--------------------------------
+
+  Contribuinte confirmado: incompatibilidade de versão.
+
+      docker-compose.yml   qdrant/qdrant:v1.12.4   (servidor fixado)
+      requirements.txt     qdrant-client>=1.12     (cliente sem teto)
+      instalado            1.18.0
+
+  Seis minors de diferença, contra o limite de 1 que o próprio cliente declara.
+  Medido, mesmo livro, mesmo código, só o cliente muda:
+
+      Apology, cliente 1.18.0    165 pontos,  32 zerados
+      Apology, cliente 1.13.3    165 pontos,   0 zerados
+
+  Corrigido em requirements.txt: `qdrant-client>=1.12,<1.14`.
+
+  NÃO ISOLADO: o pino sozinho não explica tudo. Reingerir livros afetados
+  ZEROU livros que não foram tocados — de 1227 para 5405 pontos zerados, com
+  cinco livros indo de 0% para 100%. A coleção terminou com
+  `indexed_vectors_count` (13505) MAIOR que `points_count` (12528), em 8
+  segmentos.
+
+  O que resta como hipótese, sem prova: `acervo ingest --force` faz
+  `delete_for_book` + upsert, e cada rodada alimenta a otimização de segmentos
+  (`deleted_threshold: 0.2`). A corrupção se propagou por essa via. Não foi
+  possível separar "cliente incompatível" de "otimizador do Qdrant v1.12.4
+  sobre segmentos com pontos deletados".
+
+
+4. O CONSERTO
+-------------
+
+  Remendar não funcionou e piorou. O que funcionou:
+
+    1. dropar a coleção `fragments` inteira
+    2. recriar via `create_collections()`
+    3. reingerir os 19 livros do zero, sem `--force`
+    4. varrer os 12528 pontos ANTES de medir qualquer coisa
+
+  Resultado: 12528/12528 com denso não-nulo, `indexed == points_count`.
+  Postgres nunca foi tocado — o texto é a fonte da verdade e não precisou ser
+  reparsado.
+
+  Custo: ~3,3 h de CPU. Três ablações perdidas.
+
+
+5. POR QUE PASSOU DESPERCEBIDO — E O QUE FAZER
+-----------------------------------------------
+
+  Vetor zerado não levanta exceção. Cosseno contra zero não é erro, é score
+  baixo. A busca devolve resultado errado com confiança, `acervo list` reporta
+  a contagem esperada, e nenhuma camada tem como distinguir 12528 pontos bons
+  de 12528 pontos com 10% de lixo.
+
+  É a terceira instância da MESMA família neste projeto:
+
+    - `tools/avaliar_busca.py` imprime uma tabela de zeros em vez de falhar
+      (marcado como quebrado no CLAUDE.md)
+    - o `unaccent` aplicado de um lado só, que fazia toda palavra acentuada
+      falhar em silêncio na metade FTS do `lexical` (medição de 2026-07-31 §5)
+    - este
+
+  Em todos, a saída é BEM-FORMADA E ERRADA.
+
+  PROPOSTA, não implementada: `StoreVectors` conferir o que acabou de gravar —
+  amostrar os pontos escritos e recusar a etapa se algum denso tiver norma
+  zero. Custo desprezível perto da codificação, e teria pego isto no primeiro
+  livro em vez de depois de três ablações.
+
+  Fica também um alerta de método: sempre que uma medição mudar de corpus, a
+  primeira pergunta não é "o que o número diz", é "o índice está íntegro".
