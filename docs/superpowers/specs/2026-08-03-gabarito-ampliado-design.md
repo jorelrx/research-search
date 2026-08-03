@@ -47,14 +47,41 @@ dois é julgável com ±4,3pp.
 - **As 85 perguntas atuais, textualmente.** `id`, `question` e `expect` ficam byte a
   byte como estão. É o que preserva comparabilidade com todas as medições já feitas, e
   é o que o cache de `tools/evaluate.py` usa como chave de reuso.
-- O corpus. Continuam os mesmos 4 livros — 11, 1656, 22622, 55752.
 - A taxonomia de `kind`. Os seis tipos existentes continuam sendo os seis tipos.
 - Os tipos de expectativa. `contains`, `division` e `paths`, com a mesma semântica.
 - Qualquer coisa em `src/`. Este subprojeto não toca código de produção.
 
+### O corpus é entrada, não constante — emenda de 2026-08-03
+
+A versão original desta spec listava "o corpus" como coisa que não muda, e isso estava
+errado. Foi corrigido antes da redação começar, porque a ordem importa: **decidir o
+corpus vem antes de escrever as perguntas.**
+
+Duas razões, e a segunda deixou de ser hipótese no mesmo dia.
+
+**Redigir pergunta é o único passo que não escala com máquina.** Fazê-lo contra um
+corpus que muda logo depois é fazê-lo duas vezes — a verificação de ambiguidade (§2.3)
+só vale contra o corpus final, e os alvos por livro (§6.2) só fazem sentido depois de
+saber quais livros existem.
+
+**A ambiguidade chegou com 8 livros, não com 100.** `tools/verify_gold.py`, rodado
+durante a ingestão do lote intermediário, encontrou duas âncoras `contains` que eram
+únicas em 4 livros e deixaram de ser:
+
+```
+rt-aristophanes   o literal agora ocorre em 1656 e 57001 — Machado também cita Aristófanes
+sd-filosofos      o literal agora ocorre em 54829, 55752 e 57001
+```
+
+Nos dois casos o harness contaria como acerto uma passagem do livro errado, sem dizer
+nada. Quatro livros novos bastaram. A §2.3 previa isso como risco de escala; ele é
+risco imediato.
+
+O corpus-alvo desta rodada é o lote intermediário — 19 livros, ~3.700 fragmentos, 4
+idiomas (en, pt, es, fr) — e não os 4 originais.
+
 ### Fora de escopo
 
-- Ampliar o corpus. Ingerir mais livros é o passo 4 da sequência acordada, não este.
 - Qualquer mudança de recuperação. Este trabalho constrói a régua, não mexe no que ela
   mede.
 - Gerador de perguntas dentro do repositório. Ver §3.
@@ -262,14 +289,31 @@ resultado medido foi 3/5, e com cinco perguntas não há como distinguir 3/5 de 
 `spelling_drift` só existe nos dois livros portugueses de grafia de época — 22622 e
 55752. As 25 se dividem entre eles.
 
-### 6.2 Alvo por livro
+### 6.2 Cobertura por livro
 
-Mínimo de 35 perguntas por livro, sem teto rígido. Dom Casmurro e Aves Migradoras
-carregam `spelling_drift`; Alice e Apology não podem, por não terem deriva ortográfica.
+Com 19 livros e 200 perguntas, um mínimo por livro não é a forma certa — daria ~10 por
+livro e gastaria metade do conjunto em cobertura rasa. O que o gabarito precisa cobrir
+são **regimes**, não volumes:
 
-`thematic_cross` é definida pela relação entre o idioma da pergunta e o do livro, não
-pelo idioma em si: pergunta em português sobre Alice ou Apology, pergunta em inglês
-sobre Dom Casmurro ou Aves Migradoras.
+| eixo | por quê | livros que exercitam |
+|---|---|---|
+| divisão pequena, título rico | onde o breadcrumb discrimina | 55752, 54829, 55682 (1,3–1,4 frags/div) |
+| divisão gigante, título raso | onde ele não discrimina | 1658 (41,0), 1600 (31,3), 2000 (20,7) |
+| verso | `ChunkBook` nunca parte bloco de verso | 8698 Cesário Verde |
+| contos | fronteira de divisão por peça, não por capítulo | 57001, 1661 |
+| quase-duplicata de autor | mesmo autor e era | Machado ×4, Platão ×3 |
+| quase-duplicata de tradutor | mesmo tradutor (Jowett) | 1656, 1600, 1658 |
+| grafia de época | `spelling_drift` só existe aqui | 22622, 55752, 54829, 55682, 16425, 24401 |
+| cross-lingual próximo | ES↔PT, lexicalmente vizinhos | 2000 contra os PT |
+| cross-lingual distante | EN↔PT | os já cobertos |
+
+As quase-duplicatas são o eixo mais importante e o mais novo. Uma pergunta sobre Alice
+que precisa não casar com Through the Looking-Glass, ou sobre o Apology que precisa não
+casar com Phaedo *do mesmo tradutor*, é o teste mais duro do modo de falha "livro
+errado" — e nenhuma das 85 atuais o exerce, porque quando foram escritas não havia par.
+
+`thematic_cross` continua definida pela relação entre o idioma da pergunta e o do livro,
+não pelo idioma em si.
 
 ### 6.3 Regras de redação
 
@@ -334,6 +378,19 @@ A leitura é direta:
 - os dois se movem juntos → a mudança de recuperação é real
 - só o completo se move → as perguntas novas são mais fáceis, e o número não vale
 - só o baseline se move → a mudança ajuda o subconjunto antigo e não generaliza
+
+**Precondição, e ela não é opcional:** os dois números só isolam dificuldade se forem
+medidos **no mesmo corpus**. Adicionar livro adiciona distrator, e isso derruba o placar
+das mesmas 85 perguntas sem que nada da busca tenha mudado — de 2 para 4 livros,
+`dense+lexical` caiu de 88% para 81% em top-1 sem nenhuma alteração de código.
+
+Portanto toda troca de corpus abre uma **geração nova de comparabilidade**. Dentro de
+uma geração, o par `baseline`/`completo` responde "as perguntas novas são mais fáceis?".
+Entre gerações, ele não responde nada, e a única leitura honesta é remedir a
+configuração de referência no corpus novo antes de comparar qualquer coisa.
+
+É por isso que o corpus foi promovido a entrada da spec: sem fixá-lo primeiro, esta
+defesa não defende.
 
 É o mesmo raciocínio que levou a impressão digital do corpus para dentro do cache do
 harness: um instrumento precisa detectar quando ele próprio mudou.

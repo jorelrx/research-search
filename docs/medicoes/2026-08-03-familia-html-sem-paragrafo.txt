@@ -1,0 +1,164 @@
+SEXTA FAMÍLIA DE HTML: MIOLO SEM TAG DE BLOCO — 2026-08-03
+===========================================================
+
+Achado durante a triagem de candidatos para ampliar o acervo. Dois romances de
+Eça de Queirós parseiam com text_coverage = 0.001 e são recusados por
+`acervo ingest`, corretamente.
+
+NÃO CONSERTADO NESTA SESSÃO — ver §6.
+
+
+1. O SINTOMA
+------------
+
+  id      livro                        estratégia  cov     divisões  parágrafos
+  -----   --------------------------   ----------  -----   --------  ----------
+  40409   Os Maias                     headings    0.001         42           2
+  23145   A Illustre Casa de Ramires   headings    0.001         21           2
+
+  A árvore de divisões sai quase perfeita (`VOLUME I`, `I`..`X`, `FIM DO
+  PRIMEIRO VOLUME`). Só os parágrafos somem. As ~278 palavras capturadas em
+  40409 são os próprios títulos das divisões mais um único <p> real.
+
+
+2. A CAUSA — MEDIDA, NÃO INFERIDA
+----------------------------------
+
+  Contagem direta de tags no HTML em cache:
+
+      id      <p>      <br>    palavras no body
+      -----  -----   -------   ----------------
+      40409      6    11 736            217 796
+      23145      7     4 965            108 469
+      55752   1 429        20             68 825   (Dom Casmurro, normal)
+       2000   5 060     1 050            389 666   (Don Quijote, normal)
+
+  Seis tags <p> para 217 mil palavras. Nestes dois livros o parágrafo não é um
+  elemento: é texto solto dentro de um <div> sem classe, separado por
+  <br><br>.
+
+  O parser não tem como ver isso. Duas linhas, ambas confirmadas:
+
+    infrastructure/parsing/html_utils.py:44
+        CONTENT_BLOCKS = {"p", "blockquote", "pre", "table", "ul", "ol",
+                          "dl", "figure"}
+        -- `div` não está aqui, então o <div> cai no `else` e o walk desce
+
+    infrastructure/parsing/strategies.py:210-211
+        if isinstance(child, NavigableString) or not isinstance(child, Tag):
+            continue
+        -- e lá dentro os text nodes nus são descartados, um por um
+
+  O `text_coverage` está CERTO: denominador certo, numerador errado. O detector
+  funcionou exatamente como projetado — foi ele que barrou os dois livros no
+  gate de `min_coverage` (`application/ingestion/ingest_book.py:70`). Falta o
+  extrator, não o detector.
+
+
+3. A CASCATA NÃO SALVA
+-----------------------
+
+  Vale registrar porque contraria a leitura natural de `CLAUDE.md`: a cascata
+  `toc -> headings -> containers -> pseudo -> separators -> document` escolhe um
+  RÓTULO, mas `gutenberg_parser.py:223` chama `_build_from_headings(body)`
+  incondicionalmente para headings, containers, pseudo, separators E document.
+  As quatro últimas só injetam headings sintéticos; a captura de conteúdo é
+  sempre a mesma função.
+
+  Portanto `document` — o "nunca falha" — também produziria zero parágrafos
+  aqui. A garantia de "nunca falha" é sobre PRODUZIR UMA ÁRVORE, não sobre
+  CAPTURAR TEXTO. `_toc_strategy` tem a mesma cegueira via `_is_capturable_block`
+  (`strategies.py:20-21`), então um livro desta família com TOC navegável
+  falharia igual.
+
+
+4. É UMA SEXTA FAMÍLIA
+-----------------------
+
+  As 5 famílias documentadas em `docs/modelo_estruturado.md:11-20` cobrem
+  variações de hierarquia, de aparato crítico e de codificação de verso — e
+  todas as cinco envolvem parágrafos em <p>. Nenhuma cobre "miolo sem tag de
+  bloco nenhuma".
+
+  Legenda proposta: **F. Texto não-envolvido** — parágrafos delimitados por
+  <br><br> dentro de <div> genérico, headings reais presentes, zero <p> no
+  corpo.
+
+  Frequência observada: 2 de 21 candidatos triados (~10%). Não é caso isolado,
+  e Eça é canônico demais para ficar fora do acervo.
+
+  Isto viola o invariante 1 de `docs/modelo_estruturado.md:35` ("zero perda:
+  todo texto visível do miolo existe em algum campo da saída"). O invariante 8
+  (`text_coverage`) é o que detecta a violação.
+
+
+5. O MESMO BUG JÁ ESTÁ CONGELADO NUM SNAPSHOT
+----------------------------------------------
+
+  Varredura de "palavras órfãs" (text nodes sem ancestral capturável nem
+  heading) nos 28 HTMLs em cache:
+
+      23145   105 373w   órfãs 105 241w   99.87%
+      40409   214 693w   órfãs 214 414w   99.87%
+       1998   111 192w   órfãs   1 666w    1.50%
+       2000   385 724w   órfãs      18w    0.00%
+      22622    53 034w   órfãs       1w    0.00%
+      ...outros 23:                  0w    0.00%
+
+  22622 Aves Migradoras — que TEM snapshot e está no gabarito — perde a fala
+  «Tu?» pelo mesmo mecanismo, hoje congelada como perda no baseline.
+
+
+6. CONSERTO — DIREÇÃO VALIDADA, NÃO IMPLEMENTADA
+-------------------------------------------------
+
+  Forma: um pré-passo de normalização que agrupa runs de conteúdo órfão (text
+  nodes + tags inline, quebrando em <br><br>) em <p> sintéticos.
+
+  Onde: em `GutenbergParser.parse`, entre a remoção do TOC
+  (`gutenberg_parser.py:187`) e o cálculo de `body_words` (`:192`). Precisa ser
+  pré-passo e não remendo dentro de `_build_from_headings`, porque o caminho
+  `toc` tem a mesma cegueira — um pré-passo conserta os dois de uma vez.
+
+  Escopo é a parte delicada. Uma versão ingênua que envolve qualquer texto
+  solto MUDA OS SNAPSHOTS, porque também envolve texto dentro de
+  `div.stanza > span.iN` (43098), de sidenotes (55201) e de `div.footnote`,
+  quebrando a detecção de verso e de nota. A versão correta precisa pular:
+  pais inline, pais já capturáveis, verse containers, subárvores com classe de
+  nota (`RE_NOTE_CLASS`), e qualquer coisa protegida por ancestral capturável.
+
+  Medido em protótipo descartável, produção intocada:
+
+      40409   cov 0.001 -> 0.989      2 -> 5710 parágrafos
+      23145   cov 0.001 -> 0.989      2 -> 2392 parágrafos
+      snapshots: 8 dos 9 byte-idênticos
+      1 divergente: 22622, recuperando «Tu?» e renumerando os path seguintes
+                    daquela divisão — melhoria estrita, exige --update
+      28 HTMLs em cache: zero regressão de cobertura
+
+  POR QUE NÃO FOI FEITO AGORA: mudar heurística de parsing obriga a reparsear e
+  reingerir TODO o acervo, e havia uma ingestão de ~4h em andamento quando o
+  achado apareceu. Fazer o conserto naquele momento jogaria fora o trabalho em
+  curso. É decisão de sequenciamento, não de mérito.
+
+
+7. BUG SEPARADO QUE O PROTÓTIPO EXPÔS
+--------------------------------------
+
+  Com o conserto, 1998 (Zarathustra) mede cov = 1.001. Cobertura acima de 1.0 é
+  impossível por definição e denuncia contagem dupla em
+  `_count_captured_words` (`gutenberg_parser.py:142-150`): o título de um nó é
+  somado como título E de novo como parágrafo quando o mesmo texto também é
+  capturado como bloco.
+
+  Não bloqueia o conserto do §6, mas significa que `text_coverage` já é
+  levemente otimista em alguns livros — inclusive nos que passam no gate hoje.
+
+
+8. VERIFICAÇÃO
+--------------
+
+  As contagens de <p>/<br>/palavras do §2 e as duas linhas de código do §2
+  foram conferidas diretamente. Os números de protótipo do §6 e a varredura de
+  órfãs do §5 vêm da investigação que produziu este achado e não foram
+  re-executados aqui.
