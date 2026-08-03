@@ -95,8 +95,14 @@ class Settings:
         default_factory=lambda: _real("SPARSE_MIN_TOP_SCORE", 0.05))
     # Shortlist handed to the cross-encoder under `--rerank`. Bigger means more
     # chances to rescue a buried passage, and one forward pass more per item.
+    # 16 measured identically to 24 and 32 over four books, because everything
+    # the fusion found was already inside the first eight. Over nineteen it is
+    # not: six answers sit between #17 and #33, outside what the cross-encoder
+    # ever saw. Raising it to 40 is worth +2pp top-1 and +2pp recall@8 on the
+    # opt-in path, at 2.5x the cross-encoder passes.
+    # See docs/medicoes/2026-08-03-ablacao-19-livros.txt §6.
     rerank_candidates: int = field(
-        default_factory=lambda: _integer("RERANK_CANDIDATES", 16))
+        default_factory=lambda: _integer("RERANK_CANDIDATES", 40))
     # Measured 2026-07-31: a question in a language the corpus does not share
     # scored ~0.0004 across every candidate, while every answerable question
     # peaked above 0.71. The gap is wide enough for a blunt floor.
@@ -108,8 +114,23 @@ class Settings:
     # once `lexical` exists. See docs/medicoes/2026-07-31-ablacao.txt.
     strategies: str = field(
         default_factory=lambda: _text("STRATEGIES", "dense,lexical"))
+    # RRF votes by position, never by score, so a strategy's weight decides how
+    # loudly a plausible-but-wrong list argues against an exact match. `lexical`
+    # sat at 0.8 while the acervo held 475 fragments; at 3466 the dense list
+    # brings far more plausible-and-wrong candidates for a literal quotation,
+    # and 150 of them drown the one exact hit — `phrase` fell to 14/18.
+    #
+    # Measured over nineteen books: 1.2 recovers four questions (three of them
+    # from outside the returned eight) and costs not a single hit, taking top-1
+    # from 74% to 79%. It saturates there — 1.5 and 2.0 measure identically —
+    # so this is the edge of a plateau, not a tuned knife-edge.
+    #
+    # This is a property of the corpus, not a constant. Re-measure as it grows.
+    # `structural` is gone: the strategy was prototyped, measured at a ceiling
+    # of one or two questions, and not built.
+    # See docs/medicoes/2026-08-03-ablacao-19-livros.txt §3.
     weights: dict = field(default_factory=lambda: {
-        "dense": 1.0, "sparse": 1.0, "lexical": 0.8, "structural": 0.5,
+        "dense": 1.0, "sparse": 1.0, "lexical": 1.2,
     })
 
     # paths
