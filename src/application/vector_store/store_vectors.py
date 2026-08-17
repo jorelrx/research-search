@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from application.chunking.slice_windows import SliceWindows
+from domain.chunking.embedding_input import embedding_text
 from domain.chunking.fragment import Fragment
 from domain.embeddings.ports import EmbeddingModel
 from domain.vector_store.ports import VectorWriter
@@ -41,8 +42,11 @@ class StoreVectors:
                 self.progress.advance()
                 continue
 
-            # Encode windows
-            window_texts = [window.text for window in windows]
+            # Encode windows. Each one is prefixed with the fragment's
+            # breadcrumb — after slicing, never before, or only window 0 would
+            # carry it and the rest would embed as anonymous prose.
+            window_texts = [embedding_text(fragment.breadcrumb, window.text)
+                            for window in windows]
             windows_total += len(window_texts)
             self.progress.detail(
                 f"encoding {fragment.path} · {len(window_texts)} window(s) · "

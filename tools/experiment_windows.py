@@ -35,6 +35,7 @@ from qdrant_client import models                                     # noqa: E40
 from application.chunking.slice_windows import SliceWindows          # noqa: E402
 from application.retrieval.search_acervo import SearchAcervo         # noqa: E402
 from domain.chunking.chunking_policy import WindowPolicy             # noqa: E402
+from domain.chunking.embedding_input import embedding_text           # noqa: E402
 from domain.retrieval.filters import Filters                         # noqa: E402
 from domain.retrieval.query import Query                             # noqa: E402
 from infrastructure.config.settings import settings                  # noqa: E402
@@ -99,12 +100,20 @@ def fragments() -> list[dict]:
     return [dict(zip(columns, row)) for row in rows]
 
 
-def slice_for(config: dict, text: str) -> list[str]:
+def slice_for(config: dict, row: dict) -> list[str]:
+    """The windows of one fragment, exactly as `StoreVectors` would encode them.
+
+    Takes the whole row rather than just the text so the breadcrumb prefix
+    comes from the same function production uses — a harness that skipped it
+    would be measuring an index the acervo does not have.
+    """
     if not config["target"]:
-        return [text]
-    slicer = SliceWindows(WindowPolicy(target=config["target"],
-                                       overlap_sentences=config["overlap"]))
-    return [window.text for window in slicer(text)]
+        windows = [row["text"]]
+    else:
+        slicer = SliceWindows(WindowPolicy(target=config["target"],
+                                           overlap_sentences=config["overlap"]))
+        windows = [window.text for window in slicer(row["text"])]
+    return [embedding_text(row["breadcrumb"], window) for window in windows]
 
 
 def index(config: dict, rows: list[dict], model: BgeM3) -> tuple[str, int, float]:
@@ -127,7 +136,7 @@ def index(config: dict, rows: list[dict], model: BgeM3) -> tuple[str, int, float
     # slower than ingestion for exactly that reason.
     work = [(row, index_in_fragment, text)
             for row in rows
-            for index_in_fragment, text in enumerate(slice_for(config, row["text"]))]
+            for index_in_fragment, text in enumerate(slice_for(config, row))]
 
     started = time.time()
     points: list[models.PointStruct] = []
