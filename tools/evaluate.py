@@ -87,7 +87,21 @@ def _normalise(text: str) -> str:
     return text.translate(str.maketrans("’‘“”", "''\"\"")).casefold()
 
 
-def satisfies(expect: dict, fragment) -> bool:
+def satisfies(expect: dict, fragment, anchor_books: list[int]) -> bool:
+    """Is this the passage the question meant — not merely one that matches.
+
+    The book guard is what `contains` never had. A literal names no book, and
+    at nineteen books several of them occur in more than one: `Aristophanes`
+    is in 1600, 1656, 1658, 2680 and 57001, while `rt-aristophanes` was
+    written about the Apology. Without this, a passage from Meditations scores
+    as a hit.
+
+    For `division` and `paths` the guard is redundant — they carry the book
+    already, and `anchor_books` was derived from them — so it changes nothing
+    there by construction.
+    """
+    if fragment.book_id not in anchor_books:
+        return False
     if "contains" in expect:
         return _normalise(expect["contains"]) in _normalise(fragment.text)
     if "division" in expect:
@@ -99,9 +113,9 @@ def satisfies(expect: dict, fragment) -> bool:
     raise ValueError(f"unknown expectation: {expect}")
 
 
-def rank_of_hit(expect: dict, passages) -> int | None:
+def rank_of_hit(expect: dict, passages, anchor_books: list[int]) -> int | None:
     for position, passage in enumerate(passages, start=1):
-        if satisfies(expect, passage.fragment):
+        if satisfies(expect, passage.fragment, anchor_books):
             return position
     return None
 
@@ -259,7 +273,8 @@ def evaluate(configs, queries, captured, reranker) -> dict:
         for entry in queries:
             search = build(config, captured[entry["id"]], hydrator, reranker)
             passages, _, _ = search(entry["question"], Filters())
-            per_query[entry["id"]] = rank_of_hit(entry["expect"], passages)
+            per_query[entry["id"]] = rank_of_hit(
+                entry["expect"], passages, entry["anchor_books"])
         results[config["name"]] = per_query
         print(f"  {config['name']:<18} done", flush=True)
     return results

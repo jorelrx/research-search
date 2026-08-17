@@ -1,0 +1,187 @@
+GUARDA DE LIVRO NO GABARITO — 2026-08-17
+=========================================
+
+Ferramenta: tools/evaluate.py --rerank
+Gabarito : tests/gold/queries.json (85 perguntas, agora com anchor_books)
+Corpus   : 19 livros, 3466 fragmentos indexáveis, 4 idiomas (en, pt, es, fr)
+Spec     : docs/superpowers/specs/2026-08-03-gabarito-ampliado-design.md §4.3, §8.1
+
+Contexto: a spec do gabarito ampliado condicionou a mudança de `satisfies()` a
+uma verificação prévia (§8.1) — se nenhuma das 45 expectativas `contains`
+ocorresse fora do seu `anchor_books`, a mudança seria "provadamente um no-op
+hoje e correta amanhã". A verificação NÃO confirmou. Este arquivo registra o
+achado, mede o custo, e fixa a nova referência.
+
+
+1. O ACHADO: TRÊS LITERAIS DEIXARAM DE SER ÚNICOS
+--------------------------------------------------
+
+  Uma expectativa `contains` não nomeia livro. Com 4 livros, um literal
+  razoavelmente distintivo era único na prática. Com 19 não é:
+
+      rt-aristophanes   'Aristophanes'   ocorre em 1600, 1656, 1658, 2680, 57001
+      rt-arribana       'arribana'       ocorre em 8698, 22622
+      sd-filosofos      'philosophos'    ocorre em 16425, 24401, 54829, 55752, 57001
+
+  A INTENÇÃO, porém, nunca foi ambígua. As 85 foram escritas contra 4 livros
+  (11, 1656, 22622, 55752), então o livro pretendido é aquele entre os quatro
+  que contém o literal. Verificado: as 45 `contains` resolvem para EXATAMENTE
+  UM livro dentro do corpus original — 45 de 45, sem exceção.
+
+  Por isso `anchor_books` saiu inteiramente derivado, sem julgamento humano:
+  de `expect.division[0]` e `expect.paths[*]` diretamente, e das ocorrências
+  dentro do corpus original para os `contains`.
+
+
+2. O QUE A GUARDA CUSTA — A/B ISOLADO
+--------------------------------------
+
+  ATENÇÃO METODOLÓGICA: o commit 5ecc23e subiu o peso do `lexical` de 0.8 para
+  1.2 DEPOIS que 2026-08-03-ablacao-19-livros.txt foi escrito. Comparar direto
+  com aquele arquivo mistura duas mudanças. O A/B abaixo varia só a guarda, no
+  mesmo código e no mesmo cache.
+
+  configuração          sem guarda        com guarda        Δ top-1
+  -------------------  --------------    --------------    -------
+  dense                    59%               58%              -1
+  sparse                   62%               61%              -1
+  lexical                  54%               52%              -2
+  dense+sparse             68%               67%              -1
+  dense+lexical            79%               76%              -3
+  sparse+lexical           69%               68%              -1
+  all                      75%               74%              -1
+  all sparse w=.3          76%               75%              -1
+
+  VALIDAÇÃO CRUZADA: as configurações de estratégia única SEM guarda batem
+  exatamente com o doc de 19 livros (dense 59%, sparse 62%, lexical 54%). O
+  peso do lexical só atua na fusão, então essa coincidência prova que corpus e
+  cache não mudaram — o delta nas fusões é do peso, o delta uniforme é da
+  guarda.
+
+  Decomposto no padrão:   74% (doc)  ->  79% (peso 1.2)  ->  76% (guarda)
+
+
+3. A GUARDA TIRA SÓ O QUE DEVIA
+--------------------------------
+
+  Duas perguntas mudam de posição no padrão. As duas são falsos acertos:
+
+      rt-aristophanes   #1 -> não achou    acertava em 1600 (Symposium)
+      rt-arribana       #1 -> #2           acertava em 8698 (Cesário Verde)
+
+  Nenhum acerto legítimo foi perdido.
+
+  `rt-aristophanes` é o caso instrutivo. A busca devolvia o Symposium — outro
+  Platão, MESMO TRADUTOR Jowett — para uma pergunta escrita sobre o Apology, e
+  o harness contava acerto porque a palavra batia. Com a guarda, o alvo correto
+  não aparece entre os 8 devolvidos: era uma falha de recuperação real,
+  escondida atrás de um acerto contábil.
+
+  É exatamente o eixo "quase-duplicata de tradutor" que a spec §6.2 lista como
+  o teste mais duro do modo de falha "livro errado" — e que nenhuma das 85
+  atuais exercita de propósito, porque quando foram escritas não havia par.
+
+  O placar não caiu porque a busca piorou. Caiu porque parou de mentir.
+
+
+4. NOVA REFERÊNCIA — 19 LIVROS, COM GUARDA, PESO LEXICAL 1.2
+-------------------------------------------------------------
+
+  configuração          top-1   top-3  recall@8     MRR
+  -------------------  ------  ------  --------  ------
+  dense                   58%     68%       79%   0.647
+  sparse                  61%     73%       78%   0.676
+  lexical                 52%     53%       53%   0.524
+  dense+sparse            67%     75%       80%   0.717
+  dense+lexical           76%     85%       87%   0.808   <== padrão
+  sparse+lexical          68%     78%       79%   0.730
+  all (sem piso)          74%     81%       85%   0.779
+  all                     74%     81%       85%   0.779
+  all sparse w=0.5        74%     82%       85%   0.785
+  all sparse w=0.3        75%     82%       87%   0.797
+  default+rerank          76%     85%       89%   0.811
+  all+rerank              74%     82%       86%   0.785
+  all+rerank (sem piso)   74%     84%       85%   0.788
+
+
+5. TOP-1 POR TIPO DE PERGUNTA
+------------------------------
+
+  configuração        phrase  stopword  rare  spell_drift  cross  native
+  ------------------  ------  --------  ----  -----------  -----  ------
+  dense                11/18      3/11  9/13          1/5   7/14   18/24
+  sparse               16/18      8/11 11/13          1/5   1/14   15/24
+  lexical              18/18     11/11 11/13          0/5   0/14    4/24
+  dense+sparse         13/18      9/11 11/13          2/5   3/14   19/24
+  dense+lexical        17/18     11/11 11/13          1/5   7/14   18/24
+  sparse+lexical       18/18     11/11 12/13          1/5   1/14   15/24
+  all                  16/18     11/11 12/13          2/5   3/14   19/24
+  all sparse w=0.3     16/18     11/11 12/13          2/5   4/14   19/24
+  default+rerank       16/18     11/11 12/13          3/5   5/14   18/24
+  all+rerank           16/18     11/11 12/13          2/5   3/14   19/24
+
+  A complementaridade dense/lexical sobrevive a 19 livros e à guarda: o lexical
+  continua acertando a superfície (18/18, 11/11) e quase nada de sentido
+  (4/24, 0/14).
+
+
+6. DUAS DECISÕES QUE NÃO MUDAM
+-------------------------------
+
+  SPARSE FORA DO PADRÃO. dense+lexical 76% contra all 74%, e cross-lingual
+  7/14 contra 3/14. A decisão de três medições atrás segue valendo, e a guarda
+  não a afeta.
+
+  RERANK CONTINUA OPCIONAL — e a margem encolheu. Empata em top-1 (76% e 76%)
+  e em top-3 (85% e 85%); ganha só recall@8 (87 -> 89) e MRR (0.808 -> 0.811).
+  Na medição de 4 livros ele ganhava +3pp de top-3; aqui, zero. Continua sendo
+  a única configuração que resgata grafia de época (3/5 contra 1/5), ao custo
+  de sete degradações a partir do padrão, entre elas nt-sineiro #1 -> #5 e
+  pt-cheshire #1 -> não achou.
+
+
+7. DEGRADAÇÕES QUE SOBRAM NO PADRÃO
+------------------------------------
+
+  Uma só, a mesma desde a medição de 4 livros:
+
+      lexical -> dense+lexical   ph-hour-departure   #1 -> #2   [phrase]
+
+
+8. LIÇÃO DE MÉTODO
+-------------------
+
+  A spec previu que a verificação poderia não confirmar e escreveu o que fazer
+  nesse caso: registrar e resolver caso a caso, não silenciar e não mudar às
+  cegas. Foi o que aconteceu, e a previsão valeu mais que a estimativa — a
+  emenda de 2026-08-03 esperava DUAS âncoras ambíguas e há TRÊS, porque
+  rt-arribana só apareceu depois.
+
+  O ponto transferível: uma expectativa que não nomeia o alvo é uma expectativa
+  que depende do tamanho do corpus para estar certa. Ela não quebra quando o
+  corpus cresce — ela passa a mentir, e mentir a favor do placar.
+
+
+9. ACHADO SECUNDÁRIO, NÃO RESOLVIDO
+------------------------------------
+
+  Três perguntas ancoram em `division: [22622, "AVES MIGRADORAS"]`, que é o
+  título do PRÓPRIO LIVRO e resolve para duas divisões — o contêiner de 27
+  fragmentos e a folha de rosto de 1:
+
+      nt-luiza-ruy      "a criada da quinta que se apaixona pelo filho da patroa"
+      nt-joias-marques  "o criado velho convence a moça pobre a aceitar as joias"
+      xn-servant-love   "a servant girl ... falls in love with her mistress's son"
+
+  São perguntas sobre CONTOS distintos (o livro é uma coletânea: 'O SINEIRO DE
+  SANTA-AGATHA', 'PEQUENO DRAMA NA ALDEIA', 'A EMINENTE ACTRIZ', ...), mas a
+  expectativa aceita qualquer um dos 28 fragmentos do contêiner.
+
+  A spec §5.1 previu o caso "frouxo" para `Olhos de ressaca` — dois capítulos
+  sobre o mesmo assunto, o que é defensável. Aqui é diferente: três perguntas
+  distintas apontando para o livro inteiro, em thematic_native e
+  thematic_cross, que são justamente as categorias onde a resolução importa.
+
+  NÃO RESOLVIDO nesta rodada. Corrigir o `expect` de uma pergunta `baseline`
+  contraria o §7.2 ao pé da letra; mantê-las carrega três acertos quase
+  gratuitos. Fica registrado como decisão pendente.
