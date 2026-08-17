@@ -41,8 +41,7 @@ class _Hydrator:
             key: HydratedFragment(
                 fragment=Fragment(book_id=11, path=key.split(":")[1],
                                   work_key="alice|carroll", global_order=0,
-                                  text=f"text of {key.split(':')[1]}",
-                                  indexed_text=""),
+                                  text=f"text of {key.split(':')[1]}"),
                 book_title="Alice", author_names=["Carroll"], url="http://x",
             )
             for key in keys

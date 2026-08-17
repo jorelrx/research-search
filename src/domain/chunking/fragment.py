@@ -13,8 +13,7 @@ class Fragment:
     work_key: str  # "the-republic|plato"
     global_order: int
 
-    text: str  # pure, original spelling — what gets cited
-    indexed_text: str  # breadcrumb + text — what becomes vector
+    text: str  # pure, original spelling — what gets cited and what becomes vector
     structure: dict[str, Any] = field(default_factory=dict)
     marks: list[dict[str, Any]] = field(default_factory=list)
 

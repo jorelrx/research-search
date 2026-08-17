@@ -48,7 +48,6 @@ class ChunkBook:
                     work_key=work_key,
                     global_order=global_order,
                     text=text,
-                    indexed_text=f"{breadcrumb}\n\n{text}",
                     structure=self._structure_from(group),
                     marks=self._marks_from(group),
                     breadcrumb=breadcrumb,

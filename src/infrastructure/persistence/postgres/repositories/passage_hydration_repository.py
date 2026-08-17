@@ -45,7 +45,7 @@ class PassageHydrationRepository:
             fragment = Fragment(
                 book_id=row[0], path=row[1], division_path=row[2], work_key=row[3],
                 global_order=row[4], breadcrumb=row[5], division_title=row[6],
-                text=row[7], indexed_text="", type=row[8], role=row[9], voice=row[10],
+                text=row[7], type=row[8], role=row[9], voice=row[10],
                 language=row[11], fts_config=row[12], authors=row[13] or [], year=row[14],
                 word_count=row[15], page=row[16], anchor=row[17], confidence=row[18] or 0.0,
                 synthetic_division=row[19], structure=row[20] or {}, marks=row[21] or [],

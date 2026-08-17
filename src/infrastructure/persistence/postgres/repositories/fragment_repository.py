@@ -31,18 +31,18 @@ class FragmentRepository:
                         INSERT INTO fragment (
                             book_id, path, division_path, work_key,
                             global_order, breadcrumb, division_title,
-                            text, indexed_text, type, role,
+                            text, type, role,
                             voice, language, fts_config, authors,
                             year, word_count, page, anchor,
                             confidence, synthetic_division, indexable,
                             structure, marks, tsv
                         )
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, to_tsvector(%s::regconfig, unaccent(%s)))
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, to_tsvector(%s::regconfig, unaccent(%s)))
                         """,
                         (
                             fragment.book_id, fragment.path, fragment.division_path, fragment.work_key,
                             fragment.global_order, fragment.breadcrumb, fragment.division_title,
-                            fragment.text, fragment.indexed_text, fragment.type, fragment.role,
+                            fragment.text, fragment.type, fragment.role,
                             fragment.voice, fragment.language, fragment.fts_config, fragment.authors,
                             fragment.year, fragment.word_count, fragment.page, fragment.anchor,
                             fragment.confidence, fragment.synthetic_division, fragment.indexable,
@@ -89,7 +89,7 @@ class FragmentRepository:
                         f"""
                         SELECT book_id, path, division_path, work_key,
                                global_order, breadcrumb, division_title,
-                               text, indexed_text, type, role,
+                               text, type, role,
                                voice, language, fts_config, authors,
                                year, word_count, page, anchor,
                                confidence, synthetic_division, indexable,
@@ -105,11 +105,11 @@ class FragmentRepository:
                         fragments.append(Fragment(
                             book_id=row[0], path=row[1], division_path=row[2], work_key=row[3],
                             global_order=row[4], breadcrumb=row[5], division_title=row[6],
-                            text=row[7], indexed_text=row[8], type=row[9], role=row[10],
-                            voice=row[11], language=row[12], fts_config=row[13], authors=row[14],
-                            year=row[15], word_count=row[16], page=row[17], anchor=row[18],
-                            confidence=row[19], synthetic_division=row[20], indexable=row[21],
-                            structure=row[22] if row[22] else {}, marks=row[23] if row[23] else [],
+                            text=row[7], type=row[8], role=row[9],
+                            voice=row[10], language=row[11], fts_config=row[12], authors=row[13],
+                            year=row[14], word_count=row[15], page=row[16], anchor=row[17],
+                            confidence=row[18], synthetic_division=row[19], indexable=row[20],
+                            structure=row[21] if row[21] else {}, marks=row[22] if row[22] else [],
                         ))
         
         return fragments
@@ -123,7 +123,7 @@ class FragmentRepository:
                     f"""
                     SELECT book_id, path, division_path, work_key,
                            global_order, breadcrumb, division_title,
-                           text, indexed_text, type, role,
+                           text, type, role,
                            voice, language, fts_config, authors,
                            year, word_count, page, anchor,
                            confidence, synthetic_division, indexable,
@@ -140,11 +140,11 @@ class FragmentRepository:
                     fragments.append(Fragment(
                         book_id=row[0], path=row[1], division_path=row[2], work_key=row[3],
                         global_order=row[4], breadcrumb=row[5], division_title=row[6],
-                        text=row[7], indexed_text=row[8], type=row[9], role=row[10],
-                        voice=row[11], language=row[12], fts_config=row[13], authors=row[14],
-                        year=row[15], word_count=row[16], page=row[17], anchor=row[18],
-                        confidence=row[19], synthetic_division=row[20], indexable=row[21],
-                        structure=row[22] if row[22] else {}, marks=row[23] if row[23] else [],
+                        text=row[7], type=row[8], role=row[9],
+                        voice=row[10], language=row[11], fts_config=row[12], authors=row[13],
+                        year=row[14], word_count=row[15], page=row[16], anchor=row[17],
+                        confidence=row[18], synthetic_division=row[19], indexable=row[20],
+                        structure=row[21] if row[21] else {}, marks=row[22] if row[22] else [],
                     ))
         
         return fragments

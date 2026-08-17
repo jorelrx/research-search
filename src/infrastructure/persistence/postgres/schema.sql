@@ -73,7 +73,6 @@ CREATE TABLE IF NOT EXISTS fragment (
   breadcrumb         TEXT NOT NULL,
   division_title     TEXT NOT NULL DEFAULT '',
   text               TEXT NOT NULL,
-  indexed_text       TEXT NOT NULL,
   type               TEXT NOT NULL,
   role               TEXT NOT NULL,
   voice              TEXT NOT NULL,
