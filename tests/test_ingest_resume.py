@@ -78,13 +78,42 @@ class Spy:
     def save_many(self, fragments) -> int: return len(fragments)
 
 
-def _use_case(spy: Spy) -> IngestBook:
-    return IngestBook(
+class SpyProgress:
+    """Records progress calls so a skip can be shown to plan nothing.
+
+    Minimal on purpose: only the methods `IngestBook` actually calls before
+    and during the skip path.
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+
+    def plan(self, labels: list[str]) -> None:
+        self.calls.append(("plan", tuple(labels)))
+
+    def begin_stage(self, label: str, total: int | None = None) -> None:
+        self.calls.append(("begin_stage", label, total))
+
+    def end_stage(self, summary: str = "") -> None:
+        self.calls.append(("end_stage", summary))
+
+    def note(self, text: str) -> None:
+        self.calls.append(("note", text))
+
+    def names(self) -> list[str]:
+        return [call[0] for call in self.calls]
+
+
+def _use_case(spy: Spy, progress: SpyProgress | None = None) -> IngestBook:
+    kwargs = dict(
         fetch_book=spy.fetch, chunk_book=spy.chunk, books=spy,
         structure_writer=spy, fragments=spy, store_vectors=spy.store,
         state=spy, state_reader=spy, remove_book=spy.remove,
         chunker_version=CHUNKER, model_version=MODEL, min_coverage=0.90,
     )
+    if progress is not None:
+        kwargs["progress"] = progress
+    return IngestBook(**kwargs)
 
 
 def test_a_completed_book_with_the_same_versions_is_not_touched() -> None:
@@ -96,6 +125,20 @@ def test_a_completed_book_with_the_same_versions_is_not_touched() -> None:
     assert spy.fetched == []
     assert spy.vectorised == 0
     assert spy.removed == []
+    assert spy.marked == []
+
+
+def test_a_skipped_book_plans_and_opens_no_stages() -> None:
+    """The decision runs before `progress.plan(...)`: a skip must not leave
+    four pending stages drawn on a panel that never advances."""
+    spy = Spy(IngestionState(BOOK, "completed", "ok", CHUNKER, MODEL))
+    progress = SpyProgress()
+
+    result = _use_case(spy, progress=progress)(BOOK)
+
+    assert result["skipped"] is True
+    assert progress.names().count("plan") == 0
+    assert progress.names().count("begin_stage") == 0
 
 
 def test_a_book_never_ingested_runs_the_whole_pipeline() -> None:
@@ -146,6 +189,36 @@ def test_reingest_wipes_and_redoes_a_book_that_was_complete() -> None:
     assert result["skipped"] is False
     assert spy.removed == [BOOK]
     assert spy.vectorised == 1
+
+
+def test_a_wipe_does_not_run_if_fetch_fails() -> None:
+    """A wipe decision must not delete a healthy book before `fetch_book` has
+    had a chance to fail (network down, Gutendex 5xx, ...) -- otherwise a
+    failed `--reingest` leaves the acervo with nothing where there used to
+    be a working book."""
+    spy = Spy(IngestionState(BOOK, "completed", "ok", "0.9", MODEL))
+
+    def _boom(book_id: int):
+        raise ConnectionError("gutendex is down")
+
+    spy.fetch = _boom
+
+    with pytest.raises(ConnectionError):
+        _use_case(spy)(BOOK)
+
+    assert spy.removed == []
+
+
+def test_a_wipe_does_not_run_if_coverage_is_too_low() -> None:
+    """A version bump on a book that never covered enough text must refuse to
+    reingest without touching what is already stored -- not delete it and
+    then refuse to put anything back."""
+    spy = Spy(IngestionState(BOOK, "completed", "ok", "0.9", MODEL), coverage=0.42)
+
+    with pytest.raises(InsufficientCoverage):
+        _use_case(spy)(BOOK)
+
+    assert spy.removed == []
 
 
 def test_low_coverage_stops_the_ingestion() -> None:

@@ -3,7 +3,7 @@ progress before the next one runs."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Literal, Protocol
 
 from application.chunking.chunk_book import ChunkBook
 from application.documents.fetch_book import FetchBook
@@ -64,8 +64,6 @@ class IngestBook:
             self.progress.note(f"book {book_id} already ingested · skipped")
             return {"book_id": book_id, "title": "", "fragments": 0,
                     "vectors": 0, "skipped": True}
-        if decision == "wipe":
-            self.remove_book(book_id)
 
         # Announced upfront so the renderer can show what is still coming.
         self.progress.plan(list(_STAGE_LABELS))
@@ -92,6 +90,12 @@ class IngestBook:
                 f"coverage {coverage:.1%} below {self.min_coverage:.0%}. "
                 f"use --reingest to ignore."
             )
+
+        # Committed only once fetch and the coverage gate have both
+        # succeeded: wiping earlier and then failing would delete a book
+        # that was healthy a moment before.
+        if decision == "wipe":
+            self.remove_book(book_id)
 
         self.progress.begin_stage(_STAGE_LABELS[1])
         try:
@@ -129,7 +133,7 @@ class IngestBook:
         return {"book_id": book_id, "title": structure.title,
                 "fragments": saved, "vectors": sent, "skipped": False}
 
-    def _decide(self, book_id: int, reingest: bool) -> str:
+    def _decide(self, book_id: int, reingest: bool) -> Literal["wipe", "skip", "ingest"]:
         """One of 'wipe', 'skip' or 'ingest'.
 
         'ingest' covers both a book that was never seen and one that stopped
