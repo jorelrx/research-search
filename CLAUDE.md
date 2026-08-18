@@ -66,7 +66,7 @@ pip install -e .                                    # console script `acervo`
 
 acervo infra {start|stop|status|reset}               # the two databases' lifecycle
 acervo discover "<term>"                              # search Gutendex
-acervo ingest <id> [<id> ...] [--force]               # parse -> fragment -> write everywhere
+acervo ingest <id> [<id> ...] [--reingest]           # parse -> fragment -> write everywhere
 acervo list                                           # per-book status across the 2 stores
 acervo remove <id> [<id> ...]                         # delete a book everywhere
 acervo search "<question>" [--json] [--explain] [--rerank]   # read-only
@@ -174,7 +174,7 @@ never fails.
   canonical citation), sidenotes.
 - **`diagnostics.text_coverage`** = captured words / body words, after boilerplate +
   TOC removal. Below ~0.9 the parser warns; below `MIN_COVERAGE` (default 0.90)
-  `acervo ingest` refuses the book unless `--force` is passed.
+  `acervo ingest` refuses the book unless `--reingest` is passed.
 
 ## The pipeline behind `acervo ingest` (four stages)
 
@@ -197,6 +197,14 @@ never fails.
 The stage labels the CLI prints are `1/4 fetch and parse`, `2/4 fragment`,
 `3/4 text to Postgres`, `4/4 vectors to Qdrant` — the numbering lives in
 `_STAGE_LABELS` in `ingest_book.py` and nowhere else.
+
+`IngestBook` reads `ingestion` before doing anything: a book recorded as
+`completed` under the same `chunker_version` and `embedding_model` is skipped
+without touching the network, and a change to either version wipes the book
+and reingests it. Stage 4 resumes per fragment — `StoreVectors` asks Qdrant
+which windows exist (`VectorInventory`) and encodes only what is missing.
+`upsert_fragments` no longer deletes the book first; whoever calls it decides
+what to remove.
 
 **Progresso no terminal:** `IngestBook` é o dono do ciclo de vida das 4 etapas;
 `StoreVectors` recebe o mesmo reporter e só chama `set_total`/`advance` por

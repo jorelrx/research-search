@@ -11,8 +11,9 @@ from presentation.progress.rich_reporter import RichProgress
 def add_parser(subparsers: "argparse._SubParsersAction[Any]") -> None:
     parser = subparsers.add_parser("ingest", help="structure and write books to the acervo")
     parser.add_argument("ids", nargs="+", type=int)
-    parser.add_argument("--force", action="store_true",
-                        help="ignore the minimum-coverage gate")
+    parser.add_argument("--reingest", action="store_true",
+                        help="delete the book and ingest it from scratch, "
+                             "ignoring the minimum-coverage gate")
     parser.set_defaults(func=run)
 
 
@@ -29,7 +30,7 @@ def run(args: argparse.Namespace) -> int:
 
         for book_id in args.ids:
             try:
-                container.ingest_book(book_id, force=args.force)
+                container.ingest_book(book_id, reingest=args.reingest)
                 ok += 1
             except Exception as error:                                 # noqa: BLE001
                 progress.note(f"FAILED: {error}")

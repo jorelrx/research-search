@@ -73,7 +73,7 @@ existirem as receitas da seção 6.
 8. **Confiança enxerga perda de conteúdo.** `diagnostics.text_coverage` é o balanço
    palavras capturadas / palavras visíveis do miolo; abaixo de ~0,9 o parser avisa, e
    abaixo de `MIN_COVERAGE` (padrão 0,90) o `acervo ingest` recusa o livro sem
-   `--force`. Sem esse balanço, uma perda de bloco inteiro sai com confiança alta.
+   `--reingest`. Sem esse balanço, uma perda de bloco inteiro sai com confiança alta.
 
 Pendências conhecidas estão na seção 8.
 

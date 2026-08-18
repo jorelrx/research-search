@@ -68,22 +68,28 @@ def build(progress: ProgressReporter | None = None,
     books = BookRepository()
     notes = NoteRepository()
 
+    # One repository instance, used as writer and as inventory: the same
+    # object satisfies VectorWriter and VectorInventory.
+    vectors = FragmentVectorRepository(progress=progress)
+    state = IngestionStateRepository()
+
+    remove_book = RemoveBook(
+        vectors=FragmentVectorRepository(), fragments=fragments, books=books,
+    )
+
     ingest_book = IngestBook(
         fetch_book=FetchBook(source=source, parser=parser, progress=progress),
         chunk_book=ChunkBook(ChunkingPolicy(
             target=s.fragment_target, ceiling=s.fragment_ceiling, minimum=s.fragment_minimum)),
         books=books, structure_writer=books, fragments=fragments,
         store_vectors=StoreVectors(
-            FragmentVectorRepository(progress=progress), embedding_model,
+            vectors, embedding_model,
             SliceWindows(WindowPolicy(
                 target=s.window_target, overlap_sentences=s.window_overlap_sentences)),
-            progress=progress),
-        state=IngestionStateRepository(), min_coverage=s.min_coverage,
-        progress=progress,
-    )
-
-    remove_book = RemoveBook(
-        vectors=FragmentVectorRepository(), fragments=fragments, books=books,
+            progress=progress, inventory=vectors),
+        state=state, state_reader=state, remove_book=remove_book,
+        chunker_version=s.chunker_version, model_version=s.embedding_model,
+        min_coverage=s.min_coverage, progress=progress,
     )
 
     search_acervo = SearchAcervo(

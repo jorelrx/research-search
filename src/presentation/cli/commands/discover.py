@@ -14,7 +14,7 @@ def add_parser(subparsers: "argparse._SubParsersAction[Any]") -> None:
     parser.add_argument("--language", default=None)
     parser.add_argument("--limit", type=int, default=10)
     parser.add_argument("--ingest-all", action="store_true", dest="ingest_all")
-    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--reingest", action="store_true")
     parser.set_defaults(func=run)
 
 
@@ -52,5 +52,5 @@ def run(args: argparse.Namespace) -> int:
 
         if args.ingest_all:
             for raw in found:
-                container.ingest_book(raw["id"], force=args.force)
+                container.ingest_book(raw["id"], reingest=args.reingest)
     return 0

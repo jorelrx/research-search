@@ -62,9 +62,9 @@ Exemplo de saída — `acervo infra status` com os containers derrubados:
 | | | `--language XX` | Filtra os resultados por código de idioma (ex. `pt`, `en`). |
 | | | `--limit N` | Quantos resultados trazer da API (padrão `10`). |
 | | | `--ingest-all` | Depois de listar, ingere automaticamente todos os resultados encontrados. |
-| | | `--force` | Combinado com `--ingest-all`, ignora a porta de cobertura mínima em cada ingestão. |
-| `ingest` | `ids` (um ou mais, obrigatório) | | Para cada id, roda os 4 passos: obtém e parseia o livro (contrato V5), fragmenta, grava texto no Postgres e vetoriza+grava no Qdrant. Para na etapa 1 se a cobertura de texto ficar abaixo de `MIN_COVERAGE` (padrão 90%). Imprime `balance: N ingested · M failed` ao final; sai com código `1` se `M > 0`. |
-| | | `--force` | Ignora a porta de cobertura mínima (ingere mesmo com texto parcialmente perdido pelo parser). |
+| | | `--reingest` | Combinado com `--ingest-all`, apaga e reingere cada livro do zero, ignorando a porta de cobertura mínima. |
+| `ingest` | `ids` (um ou mais, obrigatório) | | Para cada id, roda os 4 passos: obtém e parseia o livro (contrato V5), fragmenta, grava texto no Postgres e vetoriza+grava no Qdrant. Para na etapa 1 se a cobertura de texto ficar abaixo de `MIN_COVERAGE` (padrão 90%). Imprime `balance: N ingested · M failed` ao final; sai com código `1` se `M > 0`. Antes de tudo, lê a tabela `ingestion`: livro `completed` com o mesmo `chunker_version` e o mesmo `embedding_model` é pulado sem tocar na rede; versões diferentes disparam reingestão automática. |
+| | | `--reingest` | Apaga o livro dos dois bancos e reingere do zero, ignorando a porta de cobertura mínima. Sem ela, um livro já completo é pulado e um livro pela metade retoma de onde parou. |
 | `list` | | | Lista os livros já no acervo: id, título, cobertura, contagem de fragmentos nos dois bancos e etapa da ingestão (`completed`, `text`, `vectors` ou `no ingestion`). Mostra `partial` quando as contagens não fecham. |
 | `remove` | `ids` (um ou mais, obrigatório) | | Remove um ou mais livros do acervo — Qdrant primeiro, depois Postgres (ordem inversa da escrita, para nunca sobrar órfão). |
 
@@ -106,10 +106,10 @@ loading models
 balance: 1 ingested · 0 failed
 ```
 
-Quando a cobertura fica abaixo de `MIN_COVERAGE` e `--force` não foi passado, a
+Quando a cobertura fica abaixo de `MIN_COVERAGE` e `--reingest` não foi passado, a
 etapa 1 imprime até 5 avisos do parser e levanta `InsufficientCoverage`; `acervo
 ingest` captura isso como qualquer outra falha e imprime `FAILED: coverage NN.N%
-below 90%. use force=True to ignore.` antes do `balance:` final, contando esse id
+below 90%. use --reingest to ignore.` antes do `balance:` final, contando esse id
 entre os falhos.
 
 Exemplo de saída — `acervo list` (execução real):
