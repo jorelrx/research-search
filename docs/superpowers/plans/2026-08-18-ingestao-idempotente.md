@@ -1521,7 +1521,7 @@ A primeira rodada completa o que falta do 1656 (hoje em `stage='text'`) e deve r
 py -3.12 -m presentation.cli.main ingest 1656
 ```
 
-Expected: sai em ~0 s com `book 1656 already ingested · skipped` e `balance: 1 ingested · 0 failed`. Sem download, sem parse, sem carregar o BGE-M3.
+Expected: sai em ~0 s com `book 1656 already ingested · skipped` e `balance: 0 ingested · 1 skipped · 0 failed`. Sem download, sem parse, sem carregar o BGE-M3.
 
 - [ ] **Step 4: Aceite manual — retomada depois de interromper**
 

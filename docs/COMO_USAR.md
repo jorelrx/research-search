@@ -143,7 +143,7 @@ loading models
 4/4 vectors to Qdrant
   2136 vectors · 341.6s
   done: 503 fragments · 2136 vectors
-balance: 1 ingested · 0 failed
+balance: 1 ingested · 0 skipped · 0 failed
 ```
 
 As quatro etapas:
@@ -169,8 +169,9 @@ configurável em `.env`), a ingestão **para na etapa 1** e nada é gravado —
 `InsufficientCoverage` é levantada, os 5 primeiros avisos do parser são impressos, e
 a mensagem sugere `--reingest` para ingerir mesmo assim (útil para livros cuja estrutura
 HTML é difícil, mas cujo texto ainda vale a pena ter no acervo). Vários ids na mesma
-chamada são processados um a um; a linha final `balance: N ingested · M failed` resume
-o resultado, e `M > 0` faz o comando sair com código de erro.
+chamada são processados um a um; a linha final `balance: N ingested · M skipped · K failed`
+resume o resultado — um livro `completed` com as mesmas versões conta como `skipped`,
+nunca como `ingested` — e `K > 0` faz o comando sair com código de erro.
 
 ## 7. Primeira busca
 

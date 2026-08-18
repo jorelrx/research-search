@@ -18,7 +18,7 @@ def add_parser(subparsers: "argparse._SubParsersAction[Any]") -> None:
 
 
 def run(args: argparse.Namespace) -> int:
-    ok, failed = 0, []
+    ingested, skipped, failed = 0, 0, []
     # The live region wraps the whole run: `build()` alone loads BGE-M3, which
     # is already worth a spinner.
     with RichProgress() as progress:
@@ -30,11 +30,17 @@ def run(args: argparse.Namespace) -> int:
 
         for book_id in args.ids:
             try:
-                container.ingest_book(book_id, reingest=args.reingest)
-                ok += 1
+                result = container.ingest_book(book_id, reingest=args.reingest)
+                # A skip already announced itself through progress.note; counting
+                # it as "ingested" here would contradict that note in the same
+                # breath and hide the one signal this feature exists to give.
+                if result["skipped"]:
+                    skipped += 1
+                else:
+                    ingested += 1
             except Exception as error:                                 # noqa: BLE001
                 progress.note(f"FAILED: {error}")
                 failed.append(book_id)
-    print(f"balance: {ok} ingested · {len(failed)} failed"
+    print(f"balance: {ingested} ingested · {skipped} skipped · {len(failed)} failed"
           + (f" ({', '.join(map(str, failed))})" if failed else ""))
     return 1 if failed else 0

@@ -63,7 +63,7 @@ Exemplo de saída — `acervo infra status` com os containers derrubados:
 | | | `--limit N` | Quantos resultados trazer da API (padrão `10`). |
 | | | `--ingest-all` | Depois de listar, ingere automaticamente todos os resultados encontrados. |
 | | | `--reingest` | Combinado com `--ingest-all`, apaga e reingere cada livro do zero, ignorando a porta de cobertura mínima. |
-| `ingest` | `ids` (um ou mais, obrigatório) | | Para cada id, roda os 4 passos: obtém e parseia o livro (contrato V5), fragmenta, grava texto no Postgres e vetoriza+grava no Qdrant. Para na etapa 1 se a cobertura de texto ficar abaixo de `MIN_COVERAGE` (padrão 90%). Imprime `balance: N ingested · M failed` ao final; sai com código `1` se `M > 0`. Antes de tudo, lê a tabela `ingestion`: livro `completed` com o mesmo `chunker_version` e o mesmo `embedding_model` é pulado sem tocar na rede; versões diferentes disparam reingestão automática. |
+| `ingest` | `ids` (um ou mais, obrigatório) | | Para cada id, roda os 4 passos: obtém e parseia o livro (contrato V5), fragmenta, grava texto no Postgres e vetoriza+grava no Qdrant. Para na etapa 1 se a cobertura de texto ficar abaixo de `MIN_COVERAGE` (padrão 90%). Imprime `balance: N ingested · M skipped · K failed` ao final; sai com código `1` se `K > 0`. Antes de tudo, lê a tabela `ingestion`: livro `completed` com o mesmo `chunker_version` e o mesmo `embedding_model` é pulado sem tocar na rede (conta como `skipped`, não como `ingested`); versões diferentes disparam reingestão automática. |
 | | | `--reingest` | Apaga o livro dos dois bancos e reingere do zero, ignorando a porta de cobertura mínima. Sem ela, um livro já completo é pulado e um livro pela metade retoma de onde parou. |
 | `list` | | | Lista os livros já no acervo: id, título, cobertura, contagem de fragmentos nos dois bancos e etapa da ingestão (`completed`, `text`, `vectors` ou `no ingestion`). Mostra `partial` quando as contagens não fecham. |
 | `remove` | `ids` (um ou mais, obrigatório) | | Remove um ou mais livros do acervo — Qdrant primeiro, depois Postgres (ordem inversa da escrita, para nunca sobrar órfão). |
@@ -103,7 +103,7 @@ loading models
 4/4 vectors to Qdrant
   2136 vectors · 341.6s
   done: 503 fragments · 2136 vectors
-balance: 1 ingested · 0 failed
+balance: 1 ingested · 0 skipped · 0 failed
 ```
 
 Quando a cobertura fica abaixo de `MIN_COVERAGE` e `--reingest` não foi passado, a
@@ -128,7 +128,7 @@ fragmentos no Postgres, `idx` são só os **indexáveis** e `qd` são os pontos 
 
 O esperado é `qd >= idx` — o Qdrant só recebe fragmentos indexáveis (e vários pontos
 por fragmento). Quando a etapa está `completed` mas `qd < idx`, a coluna vira
-`partial`; reingerir o livro (`acervo ingest <id>`) costuma resolver.
+`partial`; reingerir o livro (`acervo ingest <id> --reingest`) costuma resolver.
 
 ## `search` — só lê do acervo, nunca escreve (exceto o registro de lacunas)
 
