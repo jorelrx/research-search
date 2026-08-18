@@ -11,7 +11,6 @@ from typing import Optional
 from .diagnostics import Diagnostics, Statistics
 from .paragraph import Footnote, Paragraph
 
-
 @dataclass
 class Author:
     name: str
@@ -19,12 +18,10 @@ class Author:
     birth_year: Optional[int] = None
     death_year: Optional[int] = None
 
-
 @dataclass
 class Illustration:
     src: str
     alt: str = ""
-
 
 @dataclass
 class TocEntry:
@@ -33,7 +30,6 @@ class TocEntry:
     anchor: str = ""
     level: int = 1
     found_in_text: bool = False
-
 
 @dataclass
 class Division:
@@ -61,7 +57,6 @@ class Division:
     paragraphs: list[Paragraph] = field(default_factory=list)
     illustrations: list[Illustration] = field(default_factory=list)
     divisions: list["Division"] = field(default_factory=list)
-
 
 @dataclass
 class BookStructure:

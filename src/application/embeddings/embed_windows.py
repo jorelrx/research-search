@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from domain.embeddings.ports import EmbeddingModel
 from shared.types import DenseVector, SparseVector
 
-
 @dataclass
 class EmbedWindows:
     model: EmbeddingModel

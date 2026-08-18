@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-
 @dataclass
 class Diagnostics:
     """Explains which strategy won and how much the parser trusts the result.
@@ -22,7 +21,6 @@ class Diagnostics:
     captured_words: int = 0             # words that made it into the output tree
     text_coverage: float = 0.0          # captured / body — below ~0.9 flags loss
     warnings: list[str] = field(default_factory=list)
-
 
 @dataclass
 class Statistics:

@@ -6,7 +6,6 @@ from typing import Any
 
 from domain.parsing.ports import BookSource
 
-
 @dataclass
 class DiscoverBooks:
     source: BookSource

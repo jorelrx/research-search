@@ -15,7 +15,6 @@ from shared.utils.text import strip_accents
 
 ROMAN_NUMERALS = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100, "D": 500, "M": 1000}
 
-
 def roman_to_int(s: str) -> Optional[int]:
     s = s.upper().strip(". ")
     if not s or any(c not in ROMAN_NUMERALS for c in s):
@@ -26,7 +25,6 @@ def roman_to_int(s: str) -> Optional[int]:
         total = total - value if value < previous else total + value
         previous = max(previous, value)
     return total or None
-
 
 DIVISION_WORDS = (r"(?:PARTE|PART|LIVRO|BOOK|LIBRO|TOMO|VOLUME|VOL|CAPITULO|"
                   r"CHAPTER|CHAPITRE|CAPITOLO|CAP|CANTO|CARTA|LETTER|ATO|ACT|"
@@ -46,14 +44,11 @@ RE_DIVISION = re.compile(
     re.I | re.S)
 RE_NUMBER_ONLY = re.compile(rf"^\s*(?P<num>{RE_NUMBER})\s*[\.\)\-–—:]?\s*(?P<rest>.*)$", re.S)
 
-
 def _clean(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip(" .:—–-\t\n")
 
-
 def _normalize(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
-
 
 def parse_heading(text: str) -> Tuple[str, str, Optional[int]]:
     """(title, label, detected_number) — informational only, never structural."""
@@ -81,7 +76,6 @@ def parse_heading(text: str) -> Tuple[str, str, Optional[int]]:
         return (title or label), label, number
 
     return _clean(" ".join(lines)), "", None
-
 
 # --- semantic roles ----------------------------------------------------------
 #
@@ -128,7 +122,6 @@ EPUB_TYPE_TO_ROLE = {
     "chapter": "content", "part": "content",
 }
 
-
 def classify_role(title: str, classes: List[str], epub_type: str = "") -> Tuple[str, str]:
     """Returns (role, preferred_position) for a top-level division."""
     if epub_type:
@@ -143,9 +136,7 @@ def classify_role(title: str, classes: List[str], epub_type: str = "") -> Tuple[
             return role, position
     return "content", "body"
 
-
 RE_ROMAN_OR_NUMBER_ONLY = re.compile(r"^[IVXLCDMivxlcdm\d]+$")
-
 
 # Detected label -> canonical division type (informational; the tree is positional).
 TYPE_BY_WORD = {
@@ -157,7 +148,6 @@ TYPE_BY_WORD = {
     "CENA": "scene", "SCENE": "scene", "ESCENA": "scene", "SECAO": "section",
     "SECTION": "section", "EPISODIO": "episode",
 }
-
 
 def division_type_of(label: str) -> str:
     """Derives the type (chapter|part|book|…) from the label's first keyword."""

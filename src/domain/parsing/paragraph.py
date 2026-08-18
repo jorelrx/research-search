@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-
 @dataclass
 class Mark:
     """An in-text event that plain text would silently drop.
@@ -13,7 +12,6 @@ class Mark:
     word_offset: int
     type: str
     value: str
-
 
 @dataclass
 class Paragraph:
@@ -33,7 +31,6 @@ class Paragraph:
                                                  # also drives the `word_count <= 5` short-
                                                  # paragraph segmentation heuristic
     character_count: int = 0                    # feeds Statistics.character_count (summed)
-
 
 @dataclass
 class Footnote:

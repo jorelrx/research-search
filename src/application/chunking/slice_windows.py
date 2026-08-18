@@ -7,8 +7,6 @@ from dataclasses import dataclass
 from domain.chunking.window import Window
 from domain.chunking.chunking_policy import WindowPolicy
 
-
-
 @dataclass
 class SliceWindows:
     policy: WindowPolicy
@@ -55,4 +53,3 @@ class SliceWindows:
         """
         parts = re.split(r"(?<=[.!?])\s+", text.strip())
         return [part for part in parts if part]
-

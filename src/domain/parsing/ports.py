@@ -5,12 +5,10 @@ from typing import Any, Protocol
 
 from .book_structure import BookStructure
 
-
 class DocumentParser(Protocol):
     """Turns a Gutenberg HTML document into the standard structure."""
 
     def parse(self, html: str, metadata: dict[str, Any]) -> BookStructure: ...
-
 
 class BookSource(Protocol):
     """Fetches raw HTML and bibliographic metadata for a book."""

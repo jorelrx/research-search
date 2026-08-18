@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from domain.documents.ports import BookWriter, FragmentWriter
 from domain.vector_store.ports import VectorWriter
 
-
 @dataclass
 class RemoveBook:
     vectors: VectorWriter

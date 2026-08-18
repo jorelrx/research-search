@@ -199,6 +199,3 @@ class ChunkBook:
             else:
                 merged.append(pending)
         return merged
-
-
-

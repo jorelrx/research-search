@@ -8,7 +8,6 @@ from domain.parsing.book_structure import BookStructure
 from domain.parsing.ports import BookSource, DocumentParser
 from shared.contracts.progress import NullProgress, ProgressReporter
 
-
 @dataclass
 class FetchBook:
     source: BookSource

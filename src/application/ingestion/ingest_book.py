@@ -15,7 +15,6 @@ from domain.parsing.book_structure import BookStructure
 from shared.contracts.progress import NullProgress, ProgressReporter
 from shared.exceptions import InsufficientCoverage
 
-
 # Kept short on purpose: a long label squeezes the bar's own columns, and the
 # panel shows all four at once.
 _STAGE_LABELS = (
@@ -25,13 +24,11 @@ _STAGE_LABELS = (
     "4/4 vectors to Qdrant",
 )
 
-
 class BookStructureWriter(Protocol):
     """Saves authors/translators and the division tree for a parsed book —
     see infrastructure.persistence.postgres.repositories.book_repository."""
 
     def save_structure(self, structure: BookStructure, fragments: list[Fragment]) -> None: ...
-
 
 @dataclass
 class IngestBook:
