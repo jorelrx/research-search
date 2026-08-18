@@ -118,7 +118,9 @@ def test_ingest_reports_no_progress_by_default() -> None:
 def test_store_vectors_advances_once_per_indexable_fragment() -> None:
     progress = SpyProgress()
     store = StoreVectors(
-        vector_writer=SimpleNamespace(upsert_fragments=lambda prepared: len(prepared)),
+        vector_writer=SimpleNamespace(
+            upsert_fragments=lambda prepared: len(prepared),
+            delete_for_book=lambda book_id: None),
         embedding_model=SimpleNamespace(
             encode_documents=lambda texts: ([[0.1]] * len(texts), [{}] * len(texts))),
         slicer=lambda text: [SimpleNamespace(text=text)],
@@ -268,7 +270,9 @@ def test_ingest_announces_all_four_stages_before_the_first_one_runs() -> None:
 def test_store_vectors_details_the_fragment_being_encoded() -> None:
     progress = SpyProgress()
     store = StoreVectors(
-        vector_writer=SimpleNamespace(upsert_fragments=lambda prepared: len(prepared)),
+        vector_writer=SimpleNamespace(
+            upsert_fragments=lambda prepared: len(prepared),
+            delete_for_book=lambda book_id: None),
         embedding_model=SimpleNamespace(
             encode_documents=lambda texts: ([[0.1]] * len(texts), [{}] * len(texts))),
         slicer=lambda text: [SimpleNamespace(text=text)],

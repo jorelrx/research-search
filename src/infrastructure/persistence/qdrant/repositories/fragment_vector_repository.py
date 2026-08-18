@@ -25,10 +25,10 @@ class FragmentVectorRepository:
         if not fragments:
             return 0
 
-        # Delete existing fragments for these books first
-        book_ids = {f["book_id"] for f in fragments}
-        for book_id in book_ids:
-            self.delete_for_book(book_id)
+        # No wipe here on purpose: it made resuming impossible, since every
+        # upsert destroyed exactly the windows a resume is trying to keep.
+        # `StoreVectors` decides what to delete — the whole book when it has no
+        # inventory, the stale paths when it has one.
 
         qd = client()
         pontos = []

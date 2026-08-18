@@ -47,16 +47,42 @@ class RecordingEmbedder:
         return [0.0], {}
 
 
-class NullWriter:
+class RecordingWriter:
+    """Implements domain.vector_store.ports.VectorWriter, recording every call."""
+
+    def __init__(self) -> None:
+        self.upserted: list[dict] = []
+        self.wiped_books: list[int] = []
+        self.deleted_windows: list[tuple[int, dict[str, int]]] = []
+
     def upsert_fragments(self, fragments: list[dict]) -> int:
+        self.upserted.extend(fragments)
         return sum(len(f["windows"]) for f in fragments)
+
+    def delete_for_book(self, book_id: int) -> None:
+        self.wiped_books.append(book_id)
+
+    def delete_windows(self, book_id: int, windows: dict[str, int]) -> None:
+        self.deleted_windows.append((book_id, dict(windows)))
+
+
+class FakeInventory:
+    """Implements domain.vector_store.ports.VectorInventory."""
+
+    def __init__(self, stored: dict[str, int]) -> None:
+        self.stored = dict(stored)
+        self.calls = 0
+
+    def existing_windows(self, book_id: int) -> dict[str, int]:
+        self.calls += 1
+        return dict(self.stored)
 
 
 def _encode(fragment: Fragment, target: int = 40) -> list[str]:
     """Runs the real use case and returns what the embedder was asked to encode."""
     embedder = RecordingEmbedder()
     StoreVectors(
-        vector_writer=NullWriter(),
+        vector_writer=RecordingWriter(),
         embedding_model=embedder,
         slicer=SliceWindows(WindowPolicy(target=target, overlap_sentences=1)),
     )([fragment])
@@ -103,3 +129,110 @@ def test_a_fragment_without_a_breadcrumb_gets_no_stray_separator() -> None:
     for window in windows:
         assert window == window.strip()
         assert not window.startswith("\n")
+
+
+def _run(fragments: list[Fragment], stored: dict[str, int] | None = None,
+         target: int = 40) -> tuple[RecordingEmbedder, RecordingWriter]:
+    """Runs the real use case; `stored` None means no inventory at all."""
+    embedder = RecordingEmbedder()
+    writer = RecordingWriter()
+    StoreVectors(
+        vector_writer=writer,
+        embedding_model=embedder,
+        slicer=SliceWindows(WindowPolicy(target=target, overlap_sentences=1)),
+        inventory=None if stored is None else FakeInventory(stored),
+    )(fragments)
+    return embedder, writer
+
+
+def _second_fragment() -> Fragment:
+    text = " ".join([
+        "Alice took up the fan and gloves, and, as the hall was very hot,",
+        "she kept fanning herself all the time she went on talking to nobody.",
+        "How queer everything is to-day, she said, and yesterday things went on as usual.",
+    ])
+    return Fragment(
+        book_id=11, path="11.f2", work_key="alice|carroll", global_order=1,
+        text=text, breadcrumb=BREADCRUMB, word_count=len(text.split()),
+    )
+
+
+def _stored_from(writer: RecordingWriter) -> dict[str, int]:
+    return {f["path"]: len(f["windows"]) for f in writer.upserted}
+
+
+def test_the_second_run_over_an_unchanged_book_encodes_nothing() -> None:
+    """The bug this exists for: `acervo ingest 1656` twice cost twice."""
+    fragment = _fragment()
+    _, first = _run([fragment], stored={})
+
+    second_embedder, second_writer = _run([fragment], stored=_stored_from(first))
+
+    assert second_embedder.seen == []
+    assert second_writer.upserted == []
+
+
+def test_only_the_missing_fragment_is_encoded() -> None:
+    first, second = _fragment(), _second_fragment()
+    _, complete = _run([first, second], stored={})
+    stored = _stored_from(complete)
+    del stored[second.path]
+
+    embedder, writer = _run([first, second], stored=stored)
+
+    assert embedder.seen, "the missing fragment should have been encoded"
+    assert {f["path"] for f in writer.upserted} == {second.path}
+
+
+def test_a_path_that_no_longer_exists_is_deleted() -> None:
+    fragment = _fragment()
+    _, complete = _run([fragment], stored={})
+    stored = _stored_from(complete) | {"11.f99": 2}
+
+    _, writer = _run([fragment], stored=stored)
+
+    assert writer.deleted_windows == [(11, {"11.f99": 2})]
+
+
+def test_a_fragment_whose_window_count_changed_is_deleted_and_rewritten() -> None:
+    """Five windows becoming three would leave windows 3 and 4 alive: no new
+    id overwrites them."""
+    fragment = _fragment()
+    _, complete = _run([fragment], stored={})
+    real = _stored_from(complete)[fragment.path]
+    stored = {fragment.path: real + 2}
+
+    embedder, writer = _run([fragment], stored=stored)
+
+    assert writer.deleted_windows == [(11, {fragment.path: real + 2})]
+    assert embedder.seen, "the fragment must be encoded again"
+    assert {f["path"] for f in writer.upserted} == {fragment.path}
+
+
+def test_without_an_inventory_the_book_is_wiped_before_writing() -> None:
+    """`upsert_fragments` no longer wipes; the guarantee moved here."""
+    _, writer = _run([_fragment()], stored=None)
+
+    assert writer.wiped_books == [11]
+    assert writer.upserted
+
+
+def test_with_an_inventory_the_book_is_never_wiped_wholesale() -> None:
+    _, writer = _run([_fragment()], stored={})
+
+    assert writer.wiped_books == []
+
+
+def test_what_ends_up_stored_is_exactly_what_the_parse_asks_for() -> None:
+    """The invariant `delete_for_book` used to enforce by brute force."""
+    first, second = _fragment(), _second_fragment()
+    _, complete = _run([first, second], stored={})
+    wanted = _stored_from(complete)
+    stale = {"11.f99": 3}
+
+    _, writer = _run([first, second], stored=wanted | stale)
+
+    survived = {path: count for path, count in (wanted | stale).items()
+                if (11, {path: count}) not in writer.deleted_windows}
+    written = _stored_from(writer)
+    assert survived | written == wanted

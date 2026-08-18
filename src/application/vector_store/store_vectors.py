@@ -1,4 +1,4 @@
-"""Use case: store fragment vectors in Qdrant."""
+"""Use case: store fragment vectors in Qdrant, encoding only what is missing."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -7,7 +7,7 @@ from application.chunking.slice_windows import SliceWindows
 from domain.chunking.embedding_input import embedding_text
 from domain.chunking.fragment import Fragment
 from domain.embeddings.ports import EmbeddingModel
-from domain.vector_store.ports import VectorWriter
+from domain.vector_store.ports import VectorInventory, VectorWriter
 from shared.contracts.progress import NullProgress, ProgressReporter
 
 
@@ -18,27 +18,53 @@ class StoreVectors:
     slicer: SliceWindows
     # Reports inside the stage its caller opened — never opens one itself.
     progress: ProgressReporter = field(default_factory=NullProgress)
+    # Without one, every window is encoded again: the behaviour before this
+    # was resumable. `upsert_fragments` no longer wipes the book, so that path
+    # wipes explicitly below.
+    inventory: VectorInventory | None = None
 
     def __call__(self, fragments: list[Fragment]) -> int:
-        """Encode fragment windows and store vectors. Returns number of points stored."""
+        """Encode the windows that are missing and store them.
+
+        Returns the number of points written by *this* call — a fragment whose
+        vectors were already there is reported separately, not counted here.
+        """
         if not fragments:
             return 0
 
-        # Prepare data for vector storage
-        indexable_fragments = [f for f in fragments if f.indexable]
-        if not indexable_fragments:
+        indexable = [f for f in fragments if f.indexable]
+        if not indexable:
             return 0
 
-        # Only the encoding loop is measured. `upsert_fragments` below is a
-        # single batched call, so the bar sits at 100% during the upload —
-        # accepted, encoding dominates the stage.
-        self.progress.set_total(len(indexable_fragments))
-        prepared_fragments = []
+        # Every fragment of one call belongs to one book.
+        book_id = indexable[0].book_id
 
+        # Slicing is pure text work — no model — so running it for every
+        # fragment before deciding what to encode costs almost nothing.
+        sliced = [(fragment, self.slicer(fragment.text)) for fragment in indexable]
+        wanted = {fragment.path: len(windows)
+                  for fragment, windows in sliced if windows}
+
+        stored = self._reconcile(book_id, wanted)
+
+        # Only the encoding loop is measured. `upsert_fragments` below is
+        # batched, so the bar sits at 100% during the upload — accepted,
+        # encoding dominates the stage.
+        self.progress.set_total(len(indexable))
+        prepared_fragments = []
         windows_total = 0
-        for fragment in indexable_fragments:
-            windows = self.slicer(fragment.text)
+        reused = 0
+
+        for fragment, windows in sliced:
             if not windows:
+                self.progress.advance()
+                continue
+
+            if stored.get(fragment.path) == len(windows):
+                reused += 1
+                self.progress.detail(
+                    f"reusing {fragment.path} · {len(windows)} window(s) "
+                    "already in Qdrant")
                 self.progress.advance()
                 continue
 
@@ -51,7 +77,8 @@ class StoreVectors:
             self.progress.detail(
                 f"encoding {fragment.path} · {len(window_texts)} window(s) · "
                 f"{windows_total} encoded so far")
-            dense_vectors, sparse_vectors = self.embedding_model.encode_documents(window_texts)
+            dense_vectors, sparse_vectors = self.embedding_model.encode_documents(
+                window_texts)
 
             prepared_fragments.append({
                 "book_id": fragment.book_id,
@@ -73,7 +100,38 @@ class StoreVectors:
             })
             self.progress.advance()
 
-        # Store vectors. The repository reports its own batches from here on —
-        # the bar is at 100% by now, and the upload is not instant.
+        if reused:
+            self.progress.note(
+                f"{reused} fragment(s) already vectorised · reused")
+        if not prepared_fragments:
+            return 0
+
+        # The repository reports its own batches from here on — the bar is at
+        # 100% by now, and the upload is not instant.
         self.progress.detail(f"uploading {windows_total} points to Qdrant")
         return self.vector_writer.upsert_fragments(prepared_fragments)
+
+    def _reconcile(self, book_id: int, wanted: dict[str, int]) -> dict[str, int]:
+        """What is already stored and still valid, after removing what is not.
+
+        Two kinds of point have to go before anything is written: one whose
+        fragment no longer exists in this parse, and one whose fragment now
+        slices into fewer windows — five windows becoming three would leave
+        windows 3 and 4 alive, since no new id overwrites them.
+        """
+        if self.inventory is None:
+            # The upsert stopped wiping the book, so the guarantee that no
+            # orphan survives has to be stated here instead.
+            self.vector_writer.delete_for_book(book_id)
+            return {}
+
+        stored = self.inventory.existing_windows(book_id)
+        stale = {path: count for path, count in stored.items()
+                 if wanted.get(path) != count}
+        if stale:
+            self.progress.detail(
+                f"dropping {len(stale)} stale fragment(s) from Qdrant")
+            self.vector_writer.delete_windows(book_id, stale)
+            for path in stale:
+                del stored[path]
+        return stored
