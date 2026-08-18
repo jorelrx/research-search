@@ -1,0 +1,72 @@
+"""A Protocol nobody checks is a comment.
+
+`domain/vector_store/ports.py` declared `upsert_points(collection, points)`
+and `delete_for_book(collection, book_id)` while the only adapter had
+`upsert_fragments(fragments)` and `delete_for_book(book_id)`. Both files were
+edited over months, neither ever failed a test. This is that test.
+
+Parameter names are compared, not annotations: `from __future__ import
+annotations` turns every annotation into a string, and comparing strings would
+flag cosmetic differences as drift.
+"""
+from __future__ import annotations
+
+import inspect
+
+import pytest
+
+from domain.documents.ports import (
+    BookWriter,
+    FragmentReader,
+    FragmentWriter,
+    IngestionStateReader,
+    IngestionStateWriter,
+    NoteReader,
+)
+from domain.vector_store.ports import VectorInventory, VectorWriter
+from infrastructure.persistence.postgres.repositories.book_repository import (
+    BookRepository,
+)
+from infrastructure.persistence.postgres.repositories.fragment_repository import (
+    FragmentRepository,
+)
+from infrastructure.persistence.postgres.repositories.ingestion_repository import (
+    IngestionStateRepository,
+)
+from infrastructure.persistence.postgres.repositories.note_repository import (
+    NoteRepository,
+)
+from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
+    FragmentVectorRepository,
+)
+
+PAIRS = [
+    (VectorWriter, FragmentVectorRepository),
+    (VectorInventory, FragmentVectorRepository),
+    (IngestionStateReader, IngestionStateRepository),
+    (IngestionStateWriter, IngestionStateRepository),
+    (BookWriter, BookRepository),
+    (FragmentWriter, FragmentRepository),
+    (FragmentReader, FragmentRepository),
+    (NoteReader, NoteRepository),
+]
+
+
+def _declared_methods(protocol) -> list[str]:
+    return sorted(name for name in vars(protocol)
+                  if not name.startswith("_") and callable(vars(protocol)[name]))
+
+
+@pytest.mark.parametrize(
+    "protocol,adapter", PAIRS,
+    ids=[f"{p.__name__}-{a.__name__}" for p, a in PAIRS])
+def test_the_adapter_implements_the_port_it_claims(protocol, adapter) -> None:
+    for name in _declared_methods(protocol):
+        assert hasattr(adapter, name), (
+            f"{adapter.__name__} does not implement "
+            f"{protocol.__name__}.{name}")
+        expected = list(inspect.signature(getattr(protocol, name)).parameters)
+        actual = list(inspect.signature(getattr(adapter, name)).parameters)
+        assert expected == actual, (
+            f"{adapter.__name__}.{name}({', '.join(actual)}) does not match "
+            f"{protocol.__name__}.{name}({', '.join(expected)})")
