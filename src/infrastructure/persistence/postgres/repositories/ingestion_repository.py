@@ -1,6 +1,7 @@
 """Ingestion state tracking."""
 from __future__ import annotations
 
+from domain.ingestion.ingestion_state import IngestionState
 from infrastructure.config.settings import settings
 from infrastructure.persistence.postgres.connection import connect
 
@@ -45,8 +46,31 @@ class IngestionStateRepository:
                     """,
                     (book_id,)
                 )
-                
+
                 for row in cursor.fetchall():
                     state[row[0]] = (row[1], row[2])
-        
+
         return state
+
+    def state_of(self, book_id: int) -> IngestionState | None:
+        """The last recorded state of a book's ingestion, versions included.
+
+        `get_state` above drops the two version columns, which are exactly
+        what tells a resumable ingestion from an impossible one.
+        """
+        with connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT stage, status, chunker_version, model_version
+                      FROM ingestion
+                     WHERE book_id = %s
+                    """,
+                    (book_id,)
+                )
+                row = cursor.fetchone()
+
+        if row is None:
+            return None
+        return IngestionState(book_id=book_id, stage=row[0], status=row[1],
+                              chunker_version=row[2], model_version=row[3])

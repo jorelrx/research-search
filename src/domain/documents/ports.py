@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from domain.chunking.fragment import Fragment
+from domain.ingestion.ingestion_state import IngestionState
 
 from .book import Book
 from .note import Note
@@ -40,3 +41,7 @@ class NoteReader(Protocol):
 class IngestionStateWriter(Protocol):
     def mark_stage(self, book_id: int, stage: str, status: str,
                    error: str | None = None) -> None: ...
+
+
+class IngestionStateReader(Protocol):
+    def state_of(self, book_id: int) -> IngestionState | None: ...
