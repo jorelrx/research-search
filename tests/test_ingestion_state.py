@@ -1,13 +1,14 @@
 """The state the ingestion table already records, and nobody reads.
 
 `state_of` is what turns `ingestion` from a log into a decision. The
-positional test below is the same guard `test_fragment_repository.py` uses:
-feed a row whose value at position i IS the column name at position i, and
-every attribute must come back holding its own name. Reordering the SELECT
-without reordering the unpacking is otherwise silent.
+positional test below pins the SELECT-to-attribute mapping: the fake
+execute captures the SQL and parses the column list, so the row returned
+holds each column's own name at its position. Reordering the SELECT without
+reordering the unpacking will make the test fail, not pass silently.
 """
 from __future__ import annotations
 
+import re
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -21,10 +22,30 @@ CHUNKER = "1.0"
 MODEL = "BAAI/bge-m3"
 
 
-def _patch_connection(monkeypatch, row) -> None:
-    """Replaces `connect` with one that always answers `row` to fetchone."""
-    cursor = SimpleNamespace(execute=lambda *args, **kwargs: None,
-                             fetchone=lambda: row)
+def _selected_columns(sql: str) -> list[str]:
+    """The projection of a SELECT, in order."""
+    body = re.search(r"SELECT\s+(.*?)\s+FROM", sql, re.DOTALL | re.IGNORECASE)
+    assert body, f"no SELECT ... FROM found in:\n{sql}"
+    return [column.strip() for column in body.group(1).split(",")]
+
+
+def _patch_connection(monkeypatch, fetch_return) -> None:
+    """Replaces `connect` to return a self-describing row.
+
+    If fetch_return is not None, it is expected to be built from the actual
+    SELECT column list, so column order is pinned by the real SQL.
+    """
+    last_row = [None]  # Capture the row built from the SELECT
+
+    def execute(sql, params=None):
+        if fetch_return is not None:
+            columns = _selected_columns(sql)
+            last_row[0] = tuple(columns)
+
+    def fetchone():
+        return fetch_return if fetch_return is None else last_row[0]
+
+    cursor = SimpleNamespace(execute=execute, fetchone=fetchone)
 
     @contextmanager
     def cursor_context():
@@ -46,8 +67,9 @@ def test_a_book_that_was_never_ingested_has_no_state(monkeypatch) -> None:
 
 
 def test_every_column_lands_in_its_own_attribute(monkeypatch) -> None:
-    _patch_connection(monkeypatch,
-                      ("stage", "status", "chunker_version", "model_version"))
+    # Trigger the self-describing row by passing True instead of None.
+    # The _patch_connection will build the row from the actual SELECT.
+    _patch_connection(monkeypatch, True)
 
     state = IngestionStateRepository().state_of(1656)
 
