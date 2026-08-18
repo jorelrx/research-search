@@ -10,6 +10,7 @@ from shared.contracts.progress import NullProgress, ProgressReporter
 
 
 _UPSERT_BATCH = 32
+_SCROLL_PAGE = 256
 
 
 class FragmentVectorRepository:
@@ -91,10 +92,59 @@ class FragmentVectorRepository:
             points_selector=models.FilterSelector(
                 filter=models.Filter(must=[
                     models.FieldCondition(
-                        key="book_id", 
+                        key="book_id",
                         match=models.MatchValue(value=book_id)
                     )
                 ])
             ),
+            wait=True,
+        )
+
+    def existing_windows(self, book_id: int) -> dict[str, int]:
+        """Fragment path -> how many of its windows are already stored.
+
+        Payload only, no vectors: this runs before a resumable stage 4, and
+        the vectors are exactly what the resume exists to avoid moving.
+        """
+        qd = client()
+        counts: dict[str, int] = {}
+        offset = None
+        while True:
+            points, offset = qd.scroll(
+                collection_name=settings().fragments_collection,
+                scroll_filter=models.Filter(must=[
+                    models.FieldCondition(
+                        key="book_id",
+                        match=models.MatchValue(value=book_id)
+                    )
+                ]),
+                limit=_SCROLL_PAGE,
+                offset=offset,
+                with_payload=["path"],
+                with_vectors=False,
+            )
+            for point in points:
+                path = point.payload["path"]
+                counts[path] = counts.get(path, 0) + 1
+            if offset is None:
+                return counts
+
+    def delete_windows(self, book_id: int, windows: dict[str, int]) -> None:
+        """Delete every window of the given fragment paths, by id.
+
+        A point id is `uuid5` over `f"{book_id}:{path}#{index}"`, so knowing
+        how many windows a path has is enough to name all of them. That avoids
+        needing a payload index on `path`, which the collection does not have
+        and `create_collections` would not add to a collection that already
+        exists.
+        """
+        if not windows:
+            return
+        ids = [point_id(f"{book_id}:{path}#{index}")
+               for path, count in windows.items()
+               for index in range(count)]
+        client().delete(
+            collection_name=settings().fragments_collection,
+            points_selector=models.PointIdsList(points=ids),
             wait=True,
         )
