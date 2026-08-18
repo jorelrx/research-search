@@ -9,7 +9,9 @@ from application.chunking.chunk_book import ChunkBook
 from application.documents.fetch_book import FetchBook
 from application.vector_store.store_vectors import StoreVectors
 from domain.chunking.fragment import Fragment
-from domain.documents.ports import BookWriter, FragmentWriter, IngestionStateWriter
+from domain.documents.ports import (
+    BookWriter, FragmentWriter, IngestionStateReader, IngestionStateWriter,
+)
 from domain.ingestion import ingestion_stage as stage
 from domain.parsing.book_structure import BookStructure
 from shared.contracts.progress import NullProgress, ProgressReporter
@@ -30,6 +32,11 @@ class BookStructureWriter(Protocol):
 
     def save_structure(self, structure: BookStructure, fragments: list[Fragment]) -> None: ...
 
+class BookRemover(Protocol):
+    """Deletes a book from every store — see application.ingestion.remove_book."""
+
+    def __call__(self, book_id: int) -> None: ...
+
 @dataclass
 class IngestBook:
     fetch_book: FetchBook
@@ -39,13 +46,27 @@ class IngestBook:
     fragments: FragmentWriter
     store_vectors: StoreVectors
     state: IngestionStateWriter
+    state_reader: IngestionStateReader
+    remove_book: BookRemover
+    chunker_version: str
+    model_version: str
     min_coverage: float
     # Owns the stage lifecycle. `store_vectors` shares this reporter but only
     # advances inside the stage opened for it here — the `n/4` numbering lives
     # in one place.
     progress: ProgressReporter = field(default_factory=NullProgress)
 
-    def __call__(self, book_id: int, force: bool = False) -> dict:
+    def __call__(self, book_id: int, reingest: bool = False) -> dict:
+        # Decided before anything is planned: a skipped book should not leave
+        # four pending stages drawn on the panel.
+        decision = self._decide(book_id, reingest)
+        if decision == "skip":
+            self.progress.note(f"book {book_id} already ingested · skipped")
+            return {"book_id": book_id, "title": "", "fragments": 0,
+                    "vectors": 0, "skipped": True}
+        if decision == "wipe":
+            self.remove_book(book_id)
+
         # Announced upfront so the renderer can show what is still coming.
         self.progress.plan(list(_STAGE_LABELS))
         self.progress.note(f"book {book_id}")
@@ -64,12 +85,12 @@ class IngestBook:
         self.progress.note(f"{structure.title} · strategy "
                             f"{structure.diagnostics.strategy} · "
                             f"confidence {structure.diagnostics.confidence:.2f}")
-        if coverage < self.min_coverage and not force:
+        if coverage < self.min_coverage and not reingest:
             for warning in structure.diagnostics.warnings[:5]:
                 self.progress.note(f"warning: {warning}")
             raise InsufficientCoverage(
                 f"coverage {coverage:.1%} below {self.min_coverage:.0%}. "
-                f"use force=True to ignore."
+                f"use --reingest to ignore."
             )
 
         self.progress.begin_stage(_STAGE_LABELS[1])
@@ -106,4 +127,28 @@ class IngestBook:
         self.state.mark_stage(book_id, stage.COMPLETED, stage.OK)
         self.progress.note(f"done: {saved} fragments · {sent} vectors")
         return {"book_id": book_id, "title": structure.title,
-                "fragments": saved, "vectors": sent}
+                "fragments": saved, "vectors": sent, "skipped": False}
+
+    def _decide(self, book_id: int, reingest: bool) -> str:
+        """One of 'wipe', 'skip' or 'ingest'.
+
+        'ingest' covers both a book that was never seen and one that stopped
+        halfway: stage 4 works out for itself which windows are missing.
+        """
+        if reingest:
+            return "wipe"
+
+        state = self.state_reader.state_of(book_id)
+        if state is None:
+            return "ingest"
+
+        if not state.versions_match(self.chunker_version, self.model_version):
+            self.progress.note(
+                f"versions changed (chunker {state.chunker_version} -> "
+                f"{self.chunker_version}, model {state.model_version} -> "
+                f"{self.model_version}) · reingesting from scratch")
+            return "wipe"
+
+        if state.completed_with(self.chunker_version, self.model_version):
+            return "skip"
+        return "ingest"

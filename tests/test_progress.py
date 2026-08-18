@@ -71,6 +71,10 @@ def _ingest_book(progress, fragments, store_vectors=None):
         fragments=SimpleNamespace(save_many=lambda f: len(f)),
         store_vectors=store_vectors or (lambda f: len(f)),
         state=SimpleNamespace(mark_stage=lambda *a, **k: None),
+        state_reader=SimpleNamespace(state_of=lambda book_id: None),
+        remove_book=lambda book_id: None,
+        chunker_version="1.0",
+        model_version="test-model",
         min_coverage=0.9,
         progress=progress,
     )
@@ -109,6 +113,10 @@ def test_ingest_reports_no_progress_by_default() -> None:
         fragments=SimpleNamespace(save_many=lambda f: len(f)),
         store_vectors=lambda f: 1,
         state=SimpleNamespace(mark_stage=lambda *a, **k: None),
+        state_reader=SimpleNamespace(state_of=lambda book_id: None),
+        remove_book=lambda book_id: None,
+        chunker_version="1.0",
+        model_version="test-model",
         min_coverage=0.9,
     )
     assert isinstance(ingest.progress, NullProgress)
