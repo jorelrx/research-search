@@ -39,6 +39,7 @@ from infrastructure.config.settings import settings                   # noqa: E4
 from infrastructure.persistence.postgres.repositories.passage_hydration_repository import (  # noqa: E402,E501
     PassageHydrationRepository,
 )
+import by_book                                                        # noqa: E402
 import gold                                                           # noqa: E402
 
 CACHE = ROOT / ".cache_evaluation"
@@ -363,6 +364,9 @@ def main() -> int:
                         help="also evaluate the cross-encoder configurations")
     parser.add_argument("--json", type=Path, default=None,
                         help="write the raw per-query ranks here")
+    parser.add_argument("--book", type=int, action="append", default=None,
+                        help="restrict the per-book sections to this book "
+                             "(repeatable)")
     args = parser.parse_args()
 
     queries = gold.load_all()
@@ -409,6 +413,10 @@ def main() -> int:
         print(f"  ({reranker.computed} new cross-encoder pairs scored and cached)")
 
     report(results, queries, configs)
+
+    print("\n" + by_book.render(
+        gold.load_by_book(), by_book.ingested_books(), results, configs,
+        settings().strategies, only=args.book))
 
     if args.json:
         args.json.write_text(json.dumps(results, indent=1), encoding="utf-8")

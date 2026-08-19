@@ -10,6 +10,7 @@ noise as signal.
 from __future__ import annotations
 
 import by_book
+import gold
 
 
 def test_coverage_splits_the_three_sets() -> None:
@@ -106,3 +107,72 @@ def test_the_fallback_skips_a_config_that_carries_extra_stages() -> None:
 
     assert config["name"] == "all"
     assert warning is not None
+
+
+def a_book(book_id: int, title: str, queries: list[dict]) -> gold.Book:
+    return gold.Book(id=book_id, title=title, language="en", note="",
+                     queries=tuple(queries))
+
+
+def a_query(query_id: str, kind: str = "phrase") -> dict:
+    return {"id": query_id, "kind": kind, "question": "q",
+            "expect": {"contains": "x"}, "anchor_books": [11]}
+
+
+def test_render_names_the_ingested_books_nobody_measures() -> None:
+    books = {11: a_book(11, "Alice", [a_query("a")])}
+    ingested = {11: "Alice", 2680: "Meditations"}
+    results = {"dense+lexical": {"a": 1}}
+
+    output = by_book.render(books, ingested, results, CONFIGS, "dense,lexical")
+
+    assert "2680" in output
+    assert "Meditations" in output
+    assert "no gold coverage" in output
+
+
+def test_render_shows_counts_beside_the_rate() -> None:
+    books = {11: a_book(11, "Alice", [a_query("a"), a_query("b")])}
+    results = {"dense+lexical": {"a": 1, "b": 4}}
+
+    output = by_book.render(books, {11: "Alice"}, results, CONFIGS,
+                            "dense,lexical")
+
+    assert "1 (50%)" in output
+
+
+def test_render_warns_when_a_covered_book_is_not_ingested() -> None:
+    books = {9999: a_book(9999, "Gone", [a_query("a")])}
+    results = {"dense+lexical": {"a": None}}
+
+    output = by_book.render(books, {11: "Alice"}, results, CONFIGS,
+                            "dense,lexical")
+
+    assert "9999" in output
+    assert "orphaned gold" in output
+
+
+def test_render_restricted_to_one_book_leaves_the_others_out() -> None:
+    books = {11: a_book(11, "Alice", [a_query("a")]),
+             1656: a_book(1656, "Apology", [a_query("b")])}
+    results = {"dense+lexical": {"a": 1, "b": 1}}
+
+    output = by_book.render(books, {11: "Alice", 1656: "Apology"}, results,
+                            CONFIGS, "dense,lexical", only=[1656])
+
+    assert "Apology" in output
+    assert "Alice" not in output
+
+
+def test_a_kind_the_book_has_no_questions_for_renders_as_a_dash() -> None:
+    """A dash means the book has none of that kind; `0/2` means it has two and
+    misses both. Collapsing them would hide the difference that matters."""
+    books = {11: a_book(11, "Alice", [a_query("a", kind="phrase")])}
+    results = {"dense+lexical": {"a": 1}}
+
+    output = by_book.render(books, {11: "Alice"}, results, CONFIGS,
+                            "dense,lexical")
+    row = next(line for line in output.splitlines()
+               if line.startswith("11 ") and "—" in line)
+
+    assert "—" in row
