@@ -210,10 +210,17 @@ O módulo lê `select id, title from book` no Postgres e cruza com
 | ingerido − gabarito | **sem cobertura** | linha com `—`; é a fila de trabalho |
 | gabarito − ingerido | **gabarito órfão** | aviso; perguntas que não têm como acertar |
 
-O terceiro conjunto não é hipotético: é o que hoje deixa
-`tests/test_verify_gold.py` com duas falhas — o gabarito fala de quatro livros e
-só 1656 está ingerido. Hoje isso se disfarça de teste quebrado; aqui vira uma
-linha do relatório.
+O segundo conjunto é o que motiva tudo: medido em 2026-08-19, o acervo tem **20
+livros ingeridos e 4 cobertos** pelo gabarito. Dezesseis livros — entre eles
+Meditations, Don Quijote, The Republic e Memorias Posthumas de Braz Cubas — são
+buscáveis hoje sem que nada meça se a busca os atende. Nenhum relatório existente
+diz isso.
+
+O terceiro conjunto está vazio agora (os quatro livros do gabarito estão todos
+ingeridos), mas é um modo de falha real: se um livro sair do acervo, suas
+perguntas passam a contar como falha de recuperação para sempre e o placar geral
+cai sem explicação. `verify_gold.py` detecta isso por âncora; a seção o nomeia por
+livro.
 
 ### 5.2 Seção BY BOOK
 
