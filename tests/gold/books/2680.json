@@ -1,0 +1,206 @@
+{
+  "book": 2680,
+  "title": "Meditations (Marcus Aurelius, tr. Meric Casaubon)",
+  "language": "en",
+  "note": "The edition ingested as 2680 is Meric Casaubon's 1634 translation, not Long's — the introduction lists Casaubon as the text being reprinted and Long only as one of eight later versions. No spelling_drift questions: the English is archaic in vocabulary and inflection (thou, doth, whatsoever), not in orthography, so there is no modern form of a word to ask with that the corpus spells otherwise.",
+  "queries": [
+    {
+      "id": "ph-2680-warfare-pilgrimage",
+      "kind": "phrase",
+      "question": "Our life is a warfare, and a mere pilgrimage",
+      "expect": {
+        "contains": "Our life is a warfare, and a mere pilgrimage"
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    },
+    {
+      "id": "ph-2680-mere-change",
+      "kind": "phrase",
+      "question": "This world is mere change, and this life, opinion",
+      "expect": {
+        "contains": "This world is mere change, and this life, opinion"
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    },
+    {
+      "id": "ph-2680-death-hangs-over-thee",
+      "kind": "phrase",
+      "question": "Death hangs over thee: whilst yet thou livest, whilst thou mayest, be good",
+      "expect": {
+        "contains": "Death hangs over thee: whilst yet thou livest, whilst thou mayest, be good"
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    },
+    {
+      "id": "st-2680-nothing-that-is-new",
+      "kind": "phrase_stopword",
+      "question": "There is nothing that is new",
+      "expect": {
+        "contains": "There is nothing that is new"
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    },
+    {
+      "id": "st-2680-if-it-be-not-fitting",
+      "kind": "phrase_stopword",
+      "question": "If it be not fitting, do it not. If it be not true, speak it not",
+      "expect": {
+        "contains": "If it be not fitting, do it not. If it be not true, speak it not"
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    },
+    {
+      "id": "rt-2680-carnuntum",
+      "kind": "rare_term",
+      "question": "Carnuntum",
+      "expect": {
+        "contains": "Carnuntum"
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    },
+    {
+      "id": "rt-2680-aposteme",
+      "kind": "rare_term",
+      "question": "aposteme",
+      "expect": {
+        "contains": "aposteme"
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    },
+    {
+      "id": "th-2680-inner-retreat",
+      "kind": "thematic_native",
+      "question": "there is no need to travel to the hills or the coast for peace, because a man can withdraw into his own mind at any moment",
+      "expect": {
+        "paths": [
+          "2680:8.f2"
+        ]
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    },
+    {
+      "id": "th-2680-morning-rising",
+      "kind": "thematic_native",
+      "question": "what to answer yourself when you do not want to leave a warm bed and start the day's work",
+      "expect": {
+        "paths": [
+          "2680:9.f1"
+        ]
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    },
+    {
+      "id": "th-2680-good-without-recompense",
+      "kind": "thematic_native",
+      "question": "the man who helps another and then wants no thanks or repayment, the way a plant simply produces what it produces",
+      "expect": {
+        "paths": [
+          "2680:9.f3"
+        ]
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    },
+    {
+      "id": "th-2680-world-as-one-city",
+      "kind": "thematic_native",
+      "question": "if everyone shares the same power to reason then everyone shares one law, and so the whole world is a single community",
+      "expect": {
+        "paths": [
+          "2680:8.f3"
+        ]
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    },
+    {
+      "id": "th-2680-beauty-in-decay",
+      "kind": "thematic_native",
+      "question": "why fruit past its best and the marks of old age are still pleasing to look at",
+      "expect": {
+        "paths": [
+          "2680:7.f1"
+        ]
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    },
+    {
+      "id": "pt-2680-morte-dissolucao",
+      "kind": "thematic_cross",
+      "question": "por que a morte não deve ser temida se ela é apenas a separação dos elementos que compõem o corpo",
+      "expect": {
+        "paths": [
+          "2680:14.f3",
+          "2680:6.f5"
+        ]
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    },
+    {
+      "id": "pt-2680-ofensa-por-ignorancia",
+      "kind": "thematic_cross",
+      "question": "como tratar quem nos ofende, sabendo que erra por ignorância e não por vontade",
+      "expect": {
+        "paths": [
+          "2680:14.f2",
+          "2680:11.f5"
+        ]
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    },
+    {
+      "id": "pt-2680-fama-postuma",
+      "kind": "thematic_cross",
+      "question": "de que serve ser lembrado depois de morto se quem lembra também morrerá em breve",
+      "expect": {
+        "paths": [
+          "2680:8.f5"
+        ]
+      },
+      "anchor_books": [
+        2680
+      ],
+      "source": "hand"
+    }
+  ]
+}
