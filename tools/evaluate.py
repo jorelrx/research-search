@@ -39,8 +39,8 @@ from infrastructure.config.settings import settings                   # noqa: E4
 from infrastructure.persistence.postgres.repositories.passage_hydration_repository import (  # noqa: E402,E501
     PassageHydrationRepository,
 )
+import gold                                                           # noqa: E402
 
-GOLD = ROOT / "tests" / "gold" / "queries.json"
 CACHE = ROOT / ".cache_evaluation"
 CAPTURE_LIMIT = 150          # matches settings().strategy_limit
 
@@ -366,8 +366,7 @@ def main() -> int:
                         help="write the raw per-query ranks here")
     args = parser.parse_args()
 
-    gold = json.loads(GOLD.read_text(encoding="utf-8"))
-    queries = gold["queries"]
+    queries = gold.load_all()
     CACHE.mkdir(exist_ok=True)
     captured_path = CACHE / "rankings.json"
 

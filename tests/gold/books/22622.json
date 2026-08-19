@@ -1,0 +1,179 @@
+{
+  "book": 22622,
+  "title": "Aves Migradoras (Fialho de Almeida)",
+  "language": "pt",
+  "queries": [
+    {
+      "id": "ph-aranha",
+      "kind": "phrase",
+      "question": "Deliciosa aranha delicada",
+      "expect": {
+        "contains": "Deliciosa aranha delicada"
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-tira-cabeca",
+      "kind": "phrase",
+      "question": "Tira a cabeça do sol, não adoeças",
+      "expect": {
+        "contains": "Tira a cabeça do sol, não adoeças"
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "st-um-presente",
+      "kind": "phrase_stopword",
+      "question": "É um presente: meu amo não pede nada por elle",
+      "expect": {
+        "contains": "É um presente: meu amo não pede nada por elle"
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-palhalvo",
+      "kind": "rare_term",
+      "question": "Palhalvo",
+      "expect": {
+        "contains": "Palhalvo"
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-bibelotage",
+      "kind": "rare_term",
+      "question": "bibelotage",
+      "expect": {
+        "contains": "bibelotage"
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-cythera",
+      "kind": "rare_term",
+      "question": "Cythéra",
+      "expect": {
+        "contains": "Cythéra"
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-arribana",
+      "kind": "rare_term",
+      "question": "arribana",
+      "expect": {
+        "contains": "arribana"
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "nt-luiza-ruy",
+      "kind": "thematic_native",
+      "question": "a criada da quinta que se apaixona perdidamente pelo filho da patroa",
+      "expect": {
+        "division": [
+          22622,
+          "AVES MIGRADORAS"
+        ]
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "nt-joias-marques",
+      "kind": "thematic_native",
+      "question": "o criado velho convence a moça pobre a aceitar as joias do marquês",
+      "expect": {
+        "division": [
+          22622,
+          "AVES MIGRADORAS"
+        ]
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "nt-sineiro",
+      "kind": "thematic_native",
+      "question": "o sineiro que tocava os sinos da igreja da aldeia",
+      "expect": {
+        "division": [
+          22622,
+          "O SINEIRO DE SANTA-AGATHA"
+        ]
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "xn-servant-love",
+      "kind": "thematic_cross",
+      "question": "a servant girl on a country estate falls in love with her mistress's son",
+      "expect": {
+        "division": [
+          22622,
+          "AVES MIGRADORAS"
+        ]
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "xn-bell-ringer",
+      "kind": "thematic_cross",
+      "question": "the man who rang the bells of the village church",
+      "expect": {
+        "division": [
+          22622,
+          "O SINEIRO DE SANTA-AGATHA"
+        ]
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    }
+  ],
+  "note": "1890s orthography"
+}

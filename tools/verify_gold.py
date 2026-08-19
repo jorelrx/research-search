@@ -12,14 +12,12 @@ from __future__ import annotations
 
 import argparse
 import collections
-import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-ROOT = Path(__file__).resolve().parents[1]
-GOLD = ROOT / "tests" / "gold" / "queries.json"
+import gold
 
 # `evaluate.py` decides what counts as a hit; the same normalisation has to
 # decide what counts as present, or the verifier and the harness disagree.
@@ -106,30 +104,35 @@ def exit_code(problems: list[Problem]) -> int:
     return 1 if any(problem.severity == "error" for problem in problems) else 0
 
 
-def corpus_problems(gold: dict, corpus: Corpus) -> list[Problem]:
-    """Whether the acervo holds the books the gold set was written against."""
-    declared = set(gold["corpus"]["books"])
+def corpus_problems(covered: set[int], corpus: Corpus) -> list[Problem]:
+    """Whether the acervo holds the books the gold set was written against.
+
+    Asymmetric on purpose. A covered book that is not ingested is an error: its
+    questions cannot be answered and count as retrieval failures forever. An
+    ingested book with no gold file is a warning: it is the work queue, and an
+    acervo always runs ahead of its gold set.
+    """
     present = corpus.books()
     problems: list[Problem] = []
-    if missing := declared - present:
+    if missing := covered - present:
         problems.append(Problem(
             "", "corpus", "error",
-            f"gold set names {len(missing)} book(s) not ingested: "
+            f"gold set covers {len(missing)} book(s) not ingested: "
             f"{', '.join(str(b) for b in sorted(missing))} - every question "
             f"about them misses for a reason that is not retrieval"))
-    if extra := present - declared:
+    if uncovered := present - covered:
         problems.append(Problem(
             "", "corpus", "warning",
-            f"{len(extra)} book(s) ingested but not declared: "
-            f"{', '.join(str(b) for b in sorted(extra))} - distractors, which "
-            f"is legitimate, but the gold set covers none of them"))
+            f"{len(uncovered)} ingested book(s) have no gold file: "
+            f"{', '.join(str(b) for b in sorted(uncovered))} - nothing measures "
+            f"whether search serves them"))
     return problems
 
 
-def anchor_problems(gold: dict, corpus: Corpus) -> list[Problem]:
-    """Every broken or loose anchor in the gold set, in file order."""
+def anchor_problems(queries: list[dict], corpus: Corpus) -> list[Problem]:
+    """Every broken or loose anchor in the gold set, in load order."""
     problems: list[Problem] = []
-    for query in gold["queries"]:
+    for query in queries:
         expect = query["expect"]
         if "contains" in expect:
             found = corpus.books_containing(expect["contains"])
@@ -167,9 +170,8 @@ def anchor_problems(gold: dict, corpus: Corpus) -> list[Problem]:
     return problems
 
 
-def balance(gold: dict) -> str:
+def balance(queries: list[dict]) -> str:
     """Counts per kind and per anchored book — a target to write against, never a failure."""
-    queries = gold["queries"]
     kinds = collections.Counter(query["kind"] for query in queries)
     books: collections.Counter = collections.Counter()
     for query in queries:
@@ -192,14 +194,16 @@ def balance(gold: dict) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--gold", type=Path, default=GOLD)
+    parser.add_argument("--books", type=Path, default=gold.BOOKS,
+                        help="the gold set directory (one file per book)")
     parser.add_argument("--quiet", action="store_true",
                         help="problems only, no balance tables")
     args = parser.parse_args()
 
-    gold = json.loads(args.gold.read_text(encoding="utf-8"))
+    queries = gold.load_all(args.books)
+    covered = gold.covered_books(args.books)
     corpus = PostgresCorpus()
-    problems = corpus_problems(gold, corpus) + anchor_problems(gold, corpus)
+    problems = corpus_problems(covered, corpus) + anchor_problems(queries, corpus)
 
     errors = [p for p in problems if p.severity == "error"]
     warnings = [p for p in problems if p.severity == "warning"]
@@ -217,7 +221,7 @@ def main() -> int:
 
     if not args.quiet:
         print(f"\nBALANCE\n{'-' * 78}")
-        print(balance(gold))
+        print(balance(queries))
 
     return exit_code(problems)
 

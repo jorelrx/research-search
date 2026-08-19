@@ -12,14 +12,11 @@ single configuration, which is a very visible row.
 """
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import pytest
 
-GOLD = Path(__file__).resolve().parents[1] / "tests" / "gold" / "queries.json"
-DATA = json.loads(GOLD.read_text(encoding="utf-8"))
-QUERIES = DATA["queries"]
+import gold
+
+QUERIES = gold.load_all()
 
 
 def test_ids_are_unique() -> None:
@@ -30,7 +27,7 @@ def test_ids_are_unique() -> None:
 
 @pytest.mark.parametrize("query", QUERIES, ids=lambda q: q["id"])
 def test_query_is_well_formed(query: dict) -> None:
-    assert query["kind"] in DATA["corpus"]["kinds"]
+    assert query["kind"] in gold.KINDS
     assert query["question"].strip()
     assert len(query["expect"]) == 1, "one expectation per query, or the first wins"
     assert next(iter(query["expect"])) in {"contains", "division", "paths"}
@@ -42,7 +39,7 @@ def test_query_is_well_formed(query: dict) -> None:
     ids=lambda q: q["id"],
 )
 def test_structural_expectations_name_a_book_in_the_corpus(query: dict) -> None:
-    books = set(DATA["corpus"]["books"])
+    books = gold.covered_books()
     if "division" in query["expect"]:
         assert query["expect"]["division"][0] in books
     else:

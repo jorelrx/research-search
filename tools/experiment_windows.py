@@ -21,7 +21,6 @@ on how documents were sliced.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 import time
 from pathlib import Path
@@ -51,6 +50,7 @@ from infrastructure.persistence.qdrant.client import client          # noqa: E40
 from infrastructure.persistence.qdrant.repositories.dense_strategy import DenseStrategy  # noqa: E402,E501
 
 import evaluate                                                      # noqa: E402
+import gold                                                           # noqa: E402
 
 # `overlap` is in SENTENCES, `target` in words — that is the policy's own
 # vocabulary, not a slip. A target of 0 means "do not slice": one point per
@@ -247,7 +247,7 @@ def main() -> int:
                         help="comma-separated config names to run")
     args = parser.parse_args()
 
-    queries = json.loads(evaluate.GOLD.read_text(encoding="utf-8"))["queries"]
+    queries = gold.load_all()
     configs = CONFIGS
     if args.only:
         wanted = {name.strip() for name in args.only.split(",")}

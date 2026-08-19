@@ -54,18 +54,18 @@ class FakeCorpus:
         return [key for key in keys if key not in self._paths]
 
 
-def gold(*queries: dict) -> dict:
-    return {"corpus": {"books": [11]}, "queries": list(queries)}
+def gold(*queries: dict) -> list[dict]:
+    return list(queries)
 
 
 def test_contains_occurring_in_two_books_warns_and_names_them() -> None:
     """Harmless across four books; across a hundred it scores the wrong one."""
     corpus = FakeCorpus(texts={11: ["a mad tea-party"], 12: ["a mad tea-party again"]})
-    data = gold({"id": "ph-shared", "kind": "phrase",
-                 "question": "a mad tea-party",
-                 "expect": {"contains": "a mad tea-party"}})
+    queries = gold({"id": "ph-shared", "kind": "phrase",
+                    "question": "a mad tea-party",
+                    "expect": {"contains": "a mad tea-party"}})
 
-    problems = anchor_problems(data, corpus)
+    problems = anchor_problems(queries, corpus)
 
     assert [p.severity for p in problems] == ["warning"]
     assert "11" in problems[0].message and "12" in problems[0].message
@@ -73,11 +73,11 @@ def test_contains_occurring_in_two_books_warns_and_names_them() -> None:
 
 def test_division_that_resolves_to_nothing_is_an_error() -> None:
     corpus = FakeCorpus(titles={55752: ["A promessa"]})
-    data = gold({"id": "nt-renamed", "kind": "thematic_native",
-                 "question": "a promessa que a mae fez",
-                 "expect": {"division": [55752, "O aggregado"]}})
+    queries = gold({"id": "nt-renamed", "kind": "thematic_native",
+                    "question": "a promessa que a mae fez",
+                    "expect": {"division": [55752, "O aggregado"]}})
 
-    problems = anchor_problems(data, corpus)
+    problems = anchor_problems(queries, corpus)
 
     assert [(p.check, p.severity) for p in problems] == [("division", "error")]
 
@@ -85,11 +85,11 @@ def test_division_that_resolves_to_nothing_is_an_error() -> None:
 def test_division_matching_two_chapters_warns_that_it_accepts_both() -> None:
     """Dom Casmurro really has two chapters called `Olhos de ressaca`."""
     corpus = FakeCorpus(titles={55752: ["Olhos de ressaca", "Olhos de ressaca"]})
-    data = gold({"id": "nt-olhos-ressaca", "kind": "thematic_native",
-                 "question": "os olhos dela eram comparados a ressaca do mar",
-                 "expect": {"division": [55752, "Olhos de ressaca"]}})
+    queries = gold({"id": "nt-olhos-ressaca", "kind": "thematic_native",
+                    "question": "os olhos dela eram comparados a ressaca do mar",
+                    "expect": {"division": [55752, "Olhos de ressaca"]}})
 
-    problems = anchor_problems(data, corpus)
+    problems = anchor_problems(queries, corpus)
 
     assert [(p.check, p.severity) for p in problems] == [("division", "warning")]
     assert "2" in problems[0].message
@@ -98,11 +98,11 @@ def test_division_matching_two_chapters_warns_that_it_accepts_both() -> None:
 def test_paths_that_no_longer_exist_are_reported_by_name() -> None:
     """Re-chunking renumbers fragments, so a path is the most fragile anchor."""
     corpus = FakeCorpus(paths={"1656:2.f1"})
-    data = gold({"id": "th-unexamined", "kind": "thematic_native",
-                 "question": "the unexamined life is not worth living",
-                 "expect": {"paths": ["1656:2.f1", "1656:2.f99"]}})
+    queries = gold({"id": "th-unexamined", "kind": "thematic_native",
+                    "question": "the unexamined life is not worth living",
+                    "expect": {"paths": ["1656:2.f1", "1656:2.f99"]}})
 
-    problems = anchor_problems(data, corpus)
+    problems = anchor_problems(queries, corpus)
 
     assert [(p.check, p.severity) for p in problems] == [("paths", "error")]
     assert "1656:2.f99" in problems[0].message
@@ -113,7 +113,7 @@ def test_a_gold_set_whose_anchors_all_hold_reports_nothing() -> None:
     corpus = FakeCorpus(texts={11: ["curiouser and curiouser"]},
                         titles={55752: ["A promessa"]},
                         paths={"1656:2.f1"})
-    data = gold(
+    queries = gold(
         {"id": "ph-ok", "kind": "phrase", "question": "curiouser",
          "expect": {"contains": "Curiouser and curiouser"}},
         {"id": "nt-ok", "kind": "thematic_native", "question": "a promessa",
@@ -122,7 +122,7 @@ def test_a_gold_set_whose_anchors_all_hold_reports_nothing() -> None:
          "expect": {"paths": ["1656:2.f1"]}},
     )
 
-    assert anchor_problems(data, corpus) == []
+    assert anchor_problems(queries, corpus) == []
 
 
 def test_postgres_corpus_finds_a_literal_that_is_in_the_acervo() -> None:
@@ -164,9 +164,9 @@ def test_postgres_corpus_counts_repeated_division_titles() -> None:
 def test_a_book_the_gold_set_names_but_the_acervo_lacks_is_an_error() -> None:
     """Every question about that book is a guaranteed miss, not a retrieval one."""
     corpus = FakeCorpus(texts={11: ["curiouser"]})
-    data = {"corpus": {"books": [11, 1656]}, "queries": []}
+    covered = {11, 1656}
 
-    problems = corpus_problems(data, corpus)
+    problems = corpus_problems(covered, corpus)
 
     assert [(p.check, p.severity) for p in problems] == [("corpus", "error")]
     assert "1656" in problems[0].message
@@ -175,9 +175,9 @@ def test_a_book_the_gold_set_names_but_the_acervo_lacks_is_an_error() -> None:
 def test_extra_books_in_the_acervo_are_only_a_warning() -> None:
     """Distractors are legitimate — measuring against a bigger corpus is the point."""
     corpus = FakeCorpus(texts={11: ["curiouser"], 2000: ["en un lugar de la mancha"]})
-    data = {"corpus": {"books": [11]}, "queries": []}
+    covered = {11}
 
-    problems = corpus_problems(data, corpus)
+    problems = corpus_problems(covered, corpus)
 
     assert [(p.check, p.severity) for p in problems] == [("corpus", "warning")]
     assert "2000" in problems[0].message
@@ -193,11 +193,11 @@ def test_warnings_alone_do_not_fail_the_command() -> None:
 
 def test_contains_that_occurs_nowhere_is_an_error() -> None:
     corpus = FakeCorpus(texts={11: ["the queen of hearts made some tarts"]})
-    data = gold({"id": "ph-missing", "kind": "phrase",
-                 "question": "off with her head",
-                 "expect": {"contains": "off with her head"}})
+    queries = gold({"id": "ph-missing", "kind": "phrase",
+                    "question": "off with her head",
+                    "expect": {"contains": "off with her head"}})
 
-    problems = anchor_problems(data, corpus)
+    problems = anchor_problems(queries, corpus)
 
     assert [p.query_id for p in problems] == ["ph-missing"]
     assert problems[0].severity == "error"
