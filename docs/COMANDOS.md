@@ -220,13 +220,15 @@ run:  acervo discover "<term>"
 ## Avaliação da busca
 
 Duas ferramentas, ambas contra o conjunto-ouro de 85 perguntas
-(`tests/gold/queries.json`) e ambas pelo `SearchAcervo` real — o que medem é o
-caminho de produção, não uma cópia dele. Nenhuma escreve no acervo.
+(`tests/gold/books/`, um arquivo por livro) e ambas pelo `SearchAcervo` real —
+o que medem é o caminho de produção, não uma cópia dele. Nenhuma escreve no
+acervo.
 
 ```bash
 python tools/evaluate.py             # ablação: qual estratégia ajuda, qual atrapalha
 python tools/evaluate.py --rerank    # inclui as configurações com cross-encoder
 python tools/evaluate.py --refresh   # re-consulta os bancos em vez do cache
+python tools/evaluate.py --book 11 --book 1656   # restringe as seções por livro a estes ids
 
 python tools/experiment_windows.py   # tamanho/sobreposição da janela indexada
 python tools/experiment_windows.py --only "w150/o1,w250/o1"   # só algumas

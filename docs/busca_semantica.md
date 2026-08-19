@@ -531,10 +531,12 @@ que viabiliza o resto do roadmap.
 python tools/evaluate.py             # ablação sobre as combinações de estratégias
 python tools/evaluate.py --rerank    # inclui as configurações com cross-encoder
 python tools/evaluate.py --refresh   # re-consulta os bancos em vez do cache
+python tools/evaluate.py --book 11 --book 1656   # restringe as seções por livro a estes ids
 ```
 
-**Conjunto-ouro:** `tests/gold/queries.json` — 84 perguntas sobre os quatro livros
-ingeridos, marcadas por tipo (`phrase`, `phrase_stopword`, `rare_term`,
+**Conjunto-ouro:** `tests/gold/books/<id>.json` — um arquivo por livro, 85
+perguntas sobre quatro livros ingeridos (11 → 30 perguntas, 1656 → 18, 22622 →
+12, 55752 → 25), marcadas por tipo (`phrase`, `phrase_stopword`, `rare_term`,
 `spelling_drift`, `thematic_native`, `thematic_cross`). Três formas de gabarito,
 escolhidas por robustez:
 

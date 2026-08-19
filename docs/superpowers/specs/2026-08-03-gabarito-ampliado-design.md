@@ -1,5 +1,10 @@
 # Gabarito ampliado + verificação mecânica — design
 
+> **Parcialmente superseded** por `2026-08-19-gabarito-por-livro-design.md`
+> (§8 daquela spec detalha o que ficou de pé). §4 e §6.2 desta foram
+> substituídos; §5 foi implementada e depois alterada; §6.1 e o objetivo de
+> 200 perguntas continuam válidos, agora perseguidos um livro por vez.
+
 **Data:** 2026-08-03
 **Branch:** `feat/gabarito-ampliado` (a partir de `feat/busca-hibrida-melhorias`)
 **Estado atual:** `tests/gold/queries.json` com 85 perguntas sobre 4 livros, âncoras
