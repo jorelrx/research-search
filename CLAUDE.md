@@ -88,7 +88,14 @@ python tools/evaluate.py --refresh   # re-query the stores instead of the cache
 Gabarito: `tests/gold/books/<id>.json`, **um arquivo por livro**, carregado por
 `tools/gold.py` — o único módulo que sabe ler a pasta. Hoje 85 perguntas sobre
 4 livros (11, 1656, 22622, 55752), tagueadas `phrase`, `phrase_stopword`,
-`rare_term`, `spelling_drift`, `thematic_native` e `thematic_cross`.
+`rare_term`, `spelling_drift`, `thematic_native` e `thematic_cross`. As duas
+últimas são sobre a *relação* entre o idioma da pergunta e o do livro-alvo,
+não sobre qual idioma é — com livros em dois idiomas é essa relação que
+prediz o comportamento da busca. `spelling_drift` pergunta na ortografia de
+hoje contra livros impressos na década de 1890, onde não existe
+correspondência literal para cair de volta. As expectativas são `contains`
+(uma string literal verificada, copiada do corpus, nunca digitada),
+`division` (um capítulo, então re-fragmentar não invalida) ou `paths`.
 
 A cobertura é **derivada dos arquivos que existem**, não declarada: um livro
 ingerido sem arquivo aparece no relatório como `sem cobertura`, e um arquivo

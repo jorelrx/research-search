@@ -85,15 +85,28 @@ python tools/evaluate.py --rerank    # also the cross-encoder configurations
 python tools/evaluate.py --refresh   # re-query the stores instead of the cache
 ```
 
-Gold set: `tests/gold/queries.json`, 85 questions over the four ingested books,
-tagged `phrase`, `phrase_stopword`, `rare_term`, `spelling_drift`,
-`thematic_native` and `thematic_cross`. The last two are about the *relationship*
-between the question's language and the target book's, not about which language
-it is — with books in two languages that is what predicts retrieval behaviour.
-`spelling_drift` asks in today's orthography against books printed in the 1890s,
-where no literal match exists to fall back on. Expectations are `contains` (a
-verified literal string), `division` (a chapter, so re-chunking does not
-invalidate it) or `paths`.
+Gabarito: `tests/gold/books/<id>.json`, **um arquivo por livro**, carregado por
+`tools/gold.py` — o único módulo que sabe ler a pasta. Hoje 85 perguntas sobre
+4 livros (11, 1656, 22622, 55752), tagueadas `phrase`, `phrase_stopword`,
+`rare_term`, `spelling_drift`, `thematic_native` e `thematic_cross`. As duas
+últimas são sobre a *relação* entre o idioma da pergunta e o do livro-alvo,
+não sobre qual idioma é — com livros em dois idiomas é essa relação que
+prediz o comportamento da busca. `spelling_drift` pergunta na ortografia de
+hoje contra livros impressos na década de 1890, onde não existe
+correspondência literal para cair de volta. As expectativas são `contains`
+(uma string literal verificada, copiada do corpus, nunca digitada),
+`division` (um capítulo, então re-fragmentar não invalida) ou `paths`.
+
+A cobertura é **derivada dos arquivos que existem**, não declarada: um livro
+ingerido sem arquivo aparece no relatório como `sem cobertura`, e um arquivo
+sem livro ingerido é erro no `verify_gold.py`. O acervo corre na frente do
+gabarito por construção — em 2026-08-19 são 20 livros ingeridos e 4 cobertos.
+
+O relatório termina com três seções recortadas por livro: `BY BOOK`,
+`BY BOOK x KIND` e `ABLATION BY BOOK`. As duas primeiras medem a configuração
+que embarca, lida de `settings().strategies`. `--book <id>` restringe as três.
+Por livro o n é pequeno (~15 perguntas, ±12pp): serve para achar um livro
+quebrado, não para ajuste fino.
 
 Each strategy is queried **once** per question and cached in `.cache_evaluation/`;
 every configuration then replays those rankings through the real `SearchAcervo`,
