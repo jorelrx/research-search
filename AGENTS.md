@@ -98,7 +98,7 @@ correspondência literal para cair de volta. As expectativas são `contains`
 `division` (um capítulo, então re-fragmentar não invalida) ou `paths`.
 
 A cobertura é **derivada dos arquivos que existem**, não declarada: um livro
-ingerido sem arquivo aparece no relatório como `sem cobertura`, e um arquivo
+ingerido sem arquivo aparece no relatório como `no gold coverage`, e um arquivo
 sem livro ingerido é erro no `verify_gold.py`. O acervo corre na frente do
 gabarito por construção — em 2026-08-19 são 20 livros ingeridos e 4 cobertos.
 
