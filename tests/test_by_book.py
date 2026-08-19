@@ -50,3 +50,42 @@ def test_score_ignores_ranks_belonging_to_other_books() -> None:
     ranks = {"mine": 1, "theirs": 1}
 
     assert by_book.score(["mine"], ranks).n == 1
+
+
+CONFIGS = [
+    {"name": "dense", "strategies": ["dense"]},
+    {"name": "dense+lexical", "strategies": ["dense", "lexical"]},
+    {"name": "all", "strategies": ["dense", "sparse", "lexical"]},
+    {"name": "all+rerank", "strategies": ["dense", "sparse", "lexical"],
+     "rerank": True},
+]
+
+
+def test_production_config_is_what_settings_say_ships() -> None:
+    config, warning = by_book.production_config(CONFIGS, "dense,lexical")
+
+    assert config["name"] == "dense+lexical"
+    assert warning is None
+
+
+def test_production_config_ignores_order_and_spacing() -> None:
+    config, _ = by_book.production_config(CONFIGS, " lexical , dense ")
+
+    assert config["name"] == "dense+lexical"
+
+
+def test_production_config_refuses_an_entry_carrying_extra_stages() -> None:
+    """`all+rerank` fans out the same strategies as `all` but is not what a
+    plain `acervo search` runs."""
+    config, _ = by_book.production_config(CONFIGS, "dense,sparse,lexical")
+
+    assert config["name"] == "all"
+
+
+def test_an_unenumerated_strategy_set_warns_and_falls_back() -> None:
+    """Someone exported STRATEGIES with a set the ablation does not enumerate.
+    Losing the section is not worth losing the whole evaluation run."""
+    config, warning = by_book.production_config(CONFIGS, "dense,structural")
+
+    assert config["name"] == "all"
+    assert "dense,structural" in warning

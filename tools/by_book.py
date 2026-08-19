@@ -50,3 +50,31 @@ def score(query_ids: list[str], ranks: dict[str, int | None]) -> Score:
         recall=len(found),
         mrr=(sum(1 / rank for rank in found) / total) if total else 0.0,
     )
+
+
+# A configuration that adds a stage on top of the same fan-out is not what a
+# plain `acervo search` runs, so these keys disqualify an entry from being the
+# production one even when its `strategies` match.
+_EXTRA_STAGES = ("rerank", "weights", "sparse_floor", "rerank_floor")
+
+
+def production_config(configs: list[dict],
+                      strategies: str) -> tuple[dict, str | None]:
+    """The enumerated configuration that matches what actually ships.
+
+    Read from `settings().strategies` rather than a flag in `CONFIGS`, because
+    a flag drifts: the one that used to live there marked `all` long after
+    `dense,lexical` became the default.
+    """
+    wanted = {name.strip() for name in strategies.split(",") if name.strip()}
+    for config in configs:
+        if set(config["strategies"]) != wanted:
+            continue
+        if any(key in config for key in _EXTRA_STAGES):
+            continue
+        return config, None
+
+    widest = max(configs, key=lambda c: len(c["strategies"]))
+    return widest, (
+        f"STRATEGIES is {strategies!r}, which the ablation does not enumerate; "
+        f"the per-book sections below measure {widest['name']!r} instead")

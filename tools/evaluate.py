@@ -55,8 +55,7 @@ CONFIGS = [
     {"name": "sparse+lexical",   "strategies": ["sparse", "lexical"]},
     {"name": "all (no floor)",   "strategies": ["dense", "sparse", "lexical"],
      "sparse_floor": False, "weaker_than": "all"},
-    {"name": "all",              "strategies": ["dense", "sparse", "lexical"],
-     "production": True},
+    {"name": "all",              "strategies": ["dense", "sparse", "lexical"]},
     # The floor cannot separate a bad cross-lingual sparse ranking from a thin
     # but honest one (they overlap between 0.107 and 0.177), so the question
     # becomes how much that ranking should be trusted at all.
