@@ -89,3 +89,20 @@ def test_an_unenumerated_strategy_set_warns_and_falls_back() -> None:
 
     assert config["name"] == "all"
     assert "dense,structural" in warning
+
+
+def test_the_fallback_skips_a_config_that_carries_extra_stages() -> None:
+    """Mirrors the real CONFIGS, where "all (no floor)" precedes "all": picking
+    by strategy count alone would fall back to a config built to demonstrate a
+    regression."""
+    configs = [
+        {"name": "dense", "strategies": ["dense"]},
+        {"name": "all (no floor)", "strategies": ["dense", "sparse", "lexical"],
+         "sparse_floor": False},
+        {"name": "all", "strategies": ["dense", "sparse", "lexical"]},
+    ]
+
+    config, warning = by_book.production_config(configs, "dense,structural")
+
+    assert config["name"] == "all"
+    assert warning is not None

@@ -74,7 +74,9 @@ def production_config(configs: list[dict],
             continue
         return config, None
 
-    widest = max(configs, key=lambda c: len(c["strategies"]))
+    clean = [config for config in configs
+             if not any(key in config for key in _EXTRA_STAGES)]
+    widest = max(clean or configs, key=lambda c: len(c["strategies"]))
     return widest, (
         f"STRATEGIES is {strategies!r}, which the ablation does not enumerate; "
         f"the per-book sections below measure {widest['name']!r} instead")
