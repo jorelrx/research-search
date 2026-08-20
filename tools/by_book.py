@@ -111,7 +111,7 @@ def render(books: dict[int, gold.Book],
     """The three per-book sections, as one block of text."""
     config, warning = production_config(configs, strategies)
     ranks = results[config["name"]]
-    sets = coverage(set(ingested), set(books))
+    sets = coverage(set(ingested), gold.covered(books))
 
     wanted = set(only) if only else None
     def keep(book_id: int) -> bool:
@@ -120,6 +120,7 @@ def render(books: dict[int, gold.Book],
     # A book file with no questions has nothing to divide by; it reads as
     # uncovered, which is what it is.
     measured = [b for b in sets.measured if keep(b) and books[b].queries]
+    uncovered = [b for b in sets.uncovered if keep(b)]
     lines: list[str] = []
     if warning:
         lines += [f"  ! {warning}", ""]
@@ -127,7 +128,7 @@ def render(books: dict[int, gold.Book],
     # ---- section 1: one line per book
     lines += ["=" * 78,
               f"BY BOOK  (config: {config['name']} · "
-              f"{len(measured)} measured, {len(sets.uncovered)} uncovered)",
+              f"{len(measured)} measured, {len(uncovered)} uncovered)",
               "=" * 78,
               f"{'book':<24}{'n':>4}{'top-1':>11}{'top-3':>11}"
               f"{'rec@8':>11}{'MRR':>8}"]
@@ -140,10 +141,9 @@ def render(books: dict[int, gold.Book],
             f"{_rate(result.top3, result.n):>11}"
             f"{_rate(result.recall, result.n):>11}"
             f"{result.mrr:>8.3f}")
-    for book_id in sets.uncovered:
-        if keep(book_id):
-            lines.append(f"{_label(book_id, ingested[book_id]):<24}"
-                         f"{'—':>4}   no gold coverage")
+    for book_id in uncovered:
+        lines.append(f"{_label(book_id, ingested[book_id]):<24}"
+                     f"{'—':>4}   no gold coverage")
     for book_id in sets.orphaned:
         if keep(book_id):
             lines.append(f"{_label(book_id, books[book_id].title):<24}"

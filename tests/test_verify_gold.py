@@ -10,8 +10,12 @@ below answers the same four questions the real repository answers.
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
+from gold import covered_books as gold_covered_books
 from verify_gold import (
     Problem, PostgresCorpus, anchor_problems, corpus_problems, exit_code,
 )
@@ -189,6 +193,24 @@ def test_warnings_alone_do_not_fail_the_command() -> None:
 
     assert exit_code(warnings) == 0
     assert exit_code(warnings + [Problem("x", "contains", "error", "gone")]) == 1
+
+
+def test_a_book_with_an_empty_gold_file_is_still_reported_as_uncovered(
+        tmp_path: Path) -> None:
+    """A `queries: []` placeholder must warn exactly like no file existed —
+    the whole point of deriving coverage from disk is that a stub cannot make
+    a book quietly leave the work queue."""
+    (tmp_path / "2000.json").write_text(
+        json.dumps({"book": 2000, "title": "Stub", "language": "es",
+                    "queries": []}),
+        encoding="utf-8")
+    covered = gold_covered_books(tmp_path)
+    corpus = FakeCorpus(texts={2000: ["placeholder text"]})
+
+    problems = corpus_problems(covered, corpus)
+
+    assert [(p.check, p.severity) for p in problems] == [("corpus", "warning")]
+    assert "2000" in problems[0].message
 
 
 def test_contains_that_occurs_nowhere_is_an_error() -> None:

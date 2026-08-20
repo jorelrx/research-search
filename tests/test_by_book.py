@@ -164,6 +164,39 @@ def test_render_restricted_to_one_book_leaves_the_others_out() -> None:
     assert "Alice" not in output
 
 
+def test_render_names_a_book_whose_gold_file_has_no_questions() -> None:
+    """A gold file with an empty `queries` list is a placeholder, not
+    coverage. It must not vanish from every report section the way it did
+    before `gold.covered()` learned to exclude it."""
+    books = {11: a_book(11, "Alice", [a_query("a")]),
+             2680: a_book(2680, "Meditations", [])}
+    ingested = {11: "Alice", 2680: "Meditations"}
+    results = {"dense+lexical": {"a": 1}}
+
+    output = by_book.render(books, ingested, results, CONFIGS, "dense,lexical")
+
+    assert "2680" in output
+    assert "Meditations" in output
+    assert "no gold coverage" in output
+
+
+def test_book_filter_narrows_the_header_counts_to_match_the_rows() -> None:
+    """`--book 99999` used to print rows for nobody above a header still
+    counting the whole corpus — `0 measured, 0 uncovered` must agree with the
+    zero rows actually printed."""
+    books = {11: a_book(11, "Alice", [a_query("a")])}
+    ingested = {11: "Alice", 2680: "Meditations"}
+    results = {"dense+lexical": {"a": 1}}
+
+    output = by_book.render(books, ingested, results, CONFIGS, "dense,lexical",
+                            only=[99999])
+
+    header = next(line for line in output.splitlines() if "measured," in line)
+    assert "0 measured, 0 uncovered" in header
+    assert "11" not in output
+    assert "2680" not in output
+
+
 def test_a_kind_the_book_has_no_questions_for_renders_as_a_dash() -> None:
     """A dash means the book has none of that kind; `0/2` means it has two and
     misses both. Collapsing them would hide the difference that matters."""

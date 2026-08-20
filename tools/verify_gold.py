@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+import by_book
 import gold
 
 # `evaluate.py` decides what counts as a hit; the same normalisation has to
@@ -111,20 +112,25 @@ def corpus_problems(covered: set[int], corpus: Corpus) -> list[Problem]:
     questions cannot be answered and count as retrieval failures forever. An
     ingested book with no gold file is a warning: it is the work queue, and an
     acervo always runs ahead of its gold set.
+
+    The three-way split is `by_book.coverage()`'s job, not this function's —
+    recomputing `covered - present` here as well as in the report let the two
+    definitions of "covered" drift apart (`by_book.py:122`'s empty-`queries`
+    guard was not mirrored here until they were unified).
     """
-    present = corpus.books()
+    sets = by_book.coverage(ingested=corpus.books(), covered=covered)
     problems: list[Problem] = []
-    if missing := covered - present:
+    if sets.orphaned:
         problems.append(Problem(
             "", "corpus", "error",
-            f"gold set covers {len(missing)} book(s) not ingested: "
-            f"{', '.join(str(b) for b in sorted(missing))} - every question "
+            f"gold set covers {len(sets.orphaned)} book(s) not ingested: "
+            f"{', '.join(str(b) for b in sets.orphaned)} - every question "
             f"about them misses for a reason that is not retrieval"))
-    if uncovered := present - covered:
+    if sets.uncovered:
         problems.append(Problem(
             "", "corpus", "warning",
-            f"{len(uncovered)} ingested book(s) have no gold file: "
-            f"{', '.join(str(b) for b in sorted(uncovered))} - nothing measures "
+            f"{len(sets.uncovered)} ingested book(s) have no gold file: "
+            f"{', '.join(str(b) for b in sets.uncovered)} - nothing measures "
             f"whether search serves them"))
     return problems
 

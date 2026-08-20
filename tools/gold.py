@@ -94,5 +94,18 @@ def load_all(directory: Path = BOOKS) -> list[dict]:
     return [query for book_id in sorted(books) for query in books[book_id].queries]
 
 
+def covered(books: dict[int, Book]) -> set[int]:
+    """Every book with at least one question, from an already-loaded mapping.
+
+    A gold file that exists but holds an empty `queries` list — a placeholder
+    left mid-authoring — does not count. Otherwise the stub reads as covered:
+    it is excluded from `uncovered` (there is a file) and from `measured`
+    (there is nothing to score), so the book appears in no report section and
+    no header count. Treating it as if the file were absent makes it behave
+    like the work-queue entry it actually is.
+    """
+    return {book_id for book_id, book in books.items() if book.queries}
+
+
 def covered_books(directory: Path = BOOKS) -> set[int]:
-    return set(load_by_book(directory))
+    return covered(load_by_book(directory))

@@ -101,3 +101,23 @@ def test_an_empty_directory_is_not_an_error(tmp_path: Path) -> None:
     """A fresh checkout with no books covered yet is a state, not a defect."""
     assert gold.load_all(tmp_path) == []
     assert gold.covered_books(tmp_path) == set()
+
+
+def test_a_gold_file_with_no_questions_does_not_count_as_covered(
+        tmp_path: Path) -> None:
+    """A placeholder stub — a file dropped mid-authoring, before any question
+    was written — must behave exactly like no file at all. Otherwise it is
+    excluded from `uncovered` (a file exists) without ever entering `measured`
+    (there is nothing to score), and the book vanishes from every report."""
+    write(tmp_path, 2680, [])
+    write(tmp_path, 11, [query("a")])
+
+    assert gold.covered_books(tmp_path) == {11}
+
+
+def test_covered_from_an_already_loaded_mapping_agrees_with_covered_books(
+        tmp_path: Path) -> None:
+    write(tmp_path, 2680, [])
+    write(tmp_path, 11, [query("a")])
+
+    assert gold.covered(gold.load_by_book(tmp_path)) == {11}
