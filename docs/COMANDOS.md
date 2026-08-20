@@ -219,7 +219,7 @@ run:  acervo discover "<term>"
 
 ## Avaliação da busca
 
-Duas ferramentas, ambas contra o conjunto-ouro de 85 perguntas
+Duas ferramentas, ambas contra o conjunto-ouro de 100 perguntas
 (`tests/gold/books/`, um arquivo por livro) e ambas pelo `SearchAcervo` real —
 o que medem é o caminho de produção, não uma cópia dele. Nenhuma escreve no
 acervo.

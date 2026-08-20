@@ -77,7 +77,7 @@ Full flag reference: `docs/COMANDOS.md`. Walkthrough with example output:
 `docs/COMO_USAR.md`.
 
 **Retrieval evaluation harness** (needs the acervo up with the books the gold set
-names — currently 11, 1656, 22622 and 55752):
+names — currently 11, 1656, 2680, 22622 and 55752):
 
 ```bash
 python tools/evaluate.py             # ablation over strategy combinations
@@ -86,8 +86,8 @@ python tools/evaluate.py --refresh   # re-query the stores instead of the cache
 ```
 
 Gabarito: `tests/gold/books/<id>.json`, **um arquivo por livro**, carregado por
-`tools/gold.py` — o único módulo que sabe ler a pasta. Hoje 85 perguntas sobre
-4 livros (11, 1656, 22622, 55752), tagueadas `phrase`, `phrase_stopword`,
+`tools/gold.py` — o único módulo que sabe ler a pasta. Hoje 100 perguntas sobre
+5 livros (11, 1656, 2680, 22622, 55752), tagueadas `phrase`, `phrase_stopword`,
 `rare_term`, `spelling_drift`, `thematic_native` e `thematic_cross`. As duas
 últimas são sobre a *relação* entre o idioma da pergunta e o do livro-alvo,
 não sobre qual idioma é — com livros em dois idiomas é essa relação que
@@ -100,7 +100,7 @@ correspondência literal para cair de volta. As expectativas são `contains`
 A cobertura é **derivada dos arquivos que existem**, não declarada: um livro
 ingerido sem arquivo aparece no relatório como `no gold coverage`, e um arquivo
 sem livro ingerido é erro no `verify_gold.py`. O acervo corre na frente do
-gabarito por construção — em 2026-08-19 são 20 livros ingeridos e 4 cobertos.
+gabarito por construção — em 2026-08-19 são 20 livros ingeridos e 5 cobertos.
 
 O relatório termina com três seções recortadas por livro: `BY BOOK`,
 `BY BOOK x KIND` e `ABLATION BY BOOK`. As duas primeiras medem a configuração
