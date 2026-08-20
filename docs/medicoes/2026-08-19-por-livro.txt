@@ -139,11 +139,11 @@ ABLATION BY BOOK
 2680 Meditations  n=15
   config               top-1   top-3   rec@8     MRR
   dense                  0%      0%      0%   0.000
-  sparse                40%     47%     53%   0.436
+  sparse                40%     47%     60%   0.445
   lexical               47%     47%     47%   0.467
   dense+sparse           0%      7%     20%   0.043
   dense+lexical         27%     40%     40%   0.311
-  sparse+lexical        40%     47%     60%   0.449
+  sparse+lexical        40%     47%     67%   0.458
   all (no floor)        33%     40%     40%   0.367
   all                   33%     40%     40%   0.367
   all sparse w=.5       27%     40%     40%   0.322
@@ -185,6 +185,11 @@ ABLATION BY BOOK
   vale 6,7pp e a barra de erro é larga — mas a distância para o penúltimo
   (12pp) é maior que uma pergunta.
 
+  Esse veredito se apoiava na coluna que o §0 manda desconfiar. Ele sobrevive
+  na configuração que o §0 endossa: sob `sparse+lexical`, o 2680 ainda é o
+  último, com 40% de top-1, contra 56% (1656), 67% (22622), 68% (55752) e 77%
+  (11).
+
   EM QUE KIND ELE FALHA: pela seção BY BOOK x KIND, o 2680 acerta `rare_term`
   2/2 e `phrase` 2/3, e zera em `phrase_stopword` (0/2), `thematic_native`
   (0/5) e `thematic_cross` (0/3).
@@ -219,7 +224,7 @@ ABLATION BY BOOK
 
   O 2680 é o único livro em que `sparse+lexical` NÃO é a melhor configuração:
   `lexical` puro ganha dele em top-1 (47% contra 40%) e em MRR (0.467 contra
-  0.449). O `sparse` só devolve a vantagem em recall@8 (60% contra 47%) — ele
+  0.458). O `sparse` só devolve a vantagem em recall@8 (67% contra 47%) — ele
   acha a passagem, mas não a coloca em primeiro.
 
   A perda é uma pergunta única, e a degradação diz qual:
@@ -245,3 +250,19 @@ ABLATION BY BOOK
   conclusões que devem sobreviver são a de método (o corte por livro mostra
   desacordo que a média esconde) e a de dado (o gabarito do 2680 está válido:
   `tools/verify_gold.py` termina com zero ERROR).
+
+  NOTA DE REVISÃO (2026-08-20): `th-2680-morning-rising` continha o bigrama
+  "warm bed", que ocorre em exatamente um fragmento de todo o acervo — o
+  próprio alvo, `2680:9.f1` — e por isso era respondível por casamento
+  literal, não por busca semântica: uma `thematic_native` fantasiada de
+  `phrase`. A pergunta foi reescrita para "what to tell yourself when you
+  would rather stay lying down than get up and do your work", sem reaproveitar
+  palavra distintiva da passagem; `id`, `kind` e o `paths` de âncora não
+  mudaram. Isso invalidou uma entrada do cache e forçou recapturar essa
+  pergunta contra os stores. Efeito: a coluna de produção (`dense+lexical`,
+  reportada em BY BOOK e BY BOOK x KIND) não mudou em nenhum dígito — o 2680
+  segue em 27% top-1 / MRR 0.311, e `thematic_native` segue 0/5. Nas linhas
+  `sparse` e `sparse+lexical` da ABLATION BY BOOK do 2680, recall@8 e MRR
+  subiram (53%→60% / 0.436→0.445 em `sparse`; 60%→67% / 0.449→0.458 em
+  `sparse+lexical`) — top-1 e top-3 do livro ficaram exatamente iguais. As
+  citações de `sparse+lexical` acima já refletem os números novos.

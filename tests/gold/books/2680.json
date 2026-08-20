@@ -105,7 +105,7 @@
     {
       "id": "th-2680-morning-rising",
       "kind": "thematic_native",
-      "question": "what to answer yourself when you do not want to leave a warm bed and start the day's work",
+      "question": "what to tell yourself when you would rather stay lying down than get up and do your work",
       "expect": {
         "paths": [
           "2680:9.f1"
