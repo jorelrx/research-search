@@ -16,7 +16,7 @@ explicação de cada saída, veja [`COMO_USAR.md`](COMO_USAR.md).
 |---|---|
 | `acervo infra start` | Sobe Postgres/Qdrant (Docker Compose), espera o healthcheck de cada um, aplica o esquema SQL e cria as coleções do Qdrant. Idempotente. |
 | `acervo infra stop` | Derruba os containers e a rede Docker. Os dados ficam nos bind mounts em `dados/` — não são apagados. |
-| `acervo infra status` | Reporta a saúde dos dois bancos (`ok`/`DOWN`) e, se ambos `ok`, a contagem de livros/fragmentos no acervo. Sai com código `1` se algum serviço estiver `DOWN`. |
+| `acervo infra status` | Reporta a saúde dos dois bancos (`ok`/`DOWN`) e, se ambos `ok`, a contagem de livros/fragmentos no acervo e a integridade do índice denso (256 pontos amostrados). Sai com código `1` se algum serviço estiver `DOWN`. |
 | `acervo infra reset` | **Apaga todos os dados dos dois bancos, sem volta.** Pede confirmação digitando literalmente `APAGAR`; qualquer outra entrada cancela. Depois de zerar, sobe a infraestrutura de novo (vazia). |
 
 Exemplo de saída — `acervo infra start` (primeira subida):
@@ -39,10 +39,19 @@ infrastructure ready.
 Exemplo de saída — `acervo infra status` (acervo com livros ingeridos):
 
 ```
-  ok    postgres   PostgreSQL 16.14 (Debian 16.14-1.pgdg13+1) on x86_64-pc-linux-gnu
+  ok    postgres   PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on x86_64-pc-linux-gnu
   ok    qdrant     2 collections
 
   acervo: 1 books · 503 fragments (502 indexable)
+  dense: ok in 256 sampled points
+```
+
+Quando a amostra encontra vetor zerado, a linha vira um alarme — a metade semântica
+da busca está morta e nenhuma outra contagem enxerga isso:
+
+```
+  ! 256 of 256 sampled points carry a dense vector of zero norm - the semantic half of the search is dead
+    run:  acervo list   (per book), then  acervo reindex
 ```
 
 Exemplo de saída — `acervo infra status` com os containers derrubados:
@@ -115,8 +124,8 @@ entre os falhos.
 Exemplo de saída — `acervo list` (execução real):
 
 ```
-      id  title                                       cov     pg    idx     qd  stage
-    1497  The Republic                             100.0%    503    502   2136  completed
+      id  title                                       cov     pg    idx     qd   dense  stage
+    1497  The Republic                             100.0%    503    502   2136      ok  completed
 ```
 
 As três contagens são o teste de consistência entre os dois bancos: `pg` é o total de
@@ -129,6 +138,36 @@ fragmentos no Postgres, `idx` são só os **indexáveis** e `qd` são os pontos 
 O esperado é `qd >= idx` — o Qdrant só recebe fragmentos indexáveis (e vários pontos
 por fragmento). Quando a etapa está `completed` mas `qd < idx`, a coluna vira
 `partial`; reingerir o livro (`acervo ingest <id> --reingest`) costuma resolver.
+
+A coluna `dense` é a única que enxerga um vetor **zerado**: 64 pontos do livro são
+amostrados e lidos de verdade. `ok` é o esperado, `3/64` é corrupção parcial e `DEAD`
+é o índice do livro morto — nos dois últimos casos o stage vira `corrupt`. Não é
+cosmético: um vetor de 1024 zeros mantém contagem, payload e stage `completed`, e a
+busca passa a responder a passagem errada com confiança. Conserto: `acervo reindex
+<id>`. Se for a coleção inteira, dropar `fragments`, recriar (`acervo infra start`) e
+`acervo reindex` sem argumento.
+
+## `reindex` — reconstrói os vetores a partir do texto no Postgres
+
+| Comando/argumento | Flags | O que faz |
+|---|---|---|
+| `acervo reindex` | | Reconstrói os vetores de **todos** os livros com `stage = completed`. |
+| `acervo reindex <id> [<id> ...]` | | Só os livros pedidos. |
+
+Para quando o Qdrant está errado e o Postgres não: índice corrompido, coleção
+recriada do zero, mudança na política de janelas. Não toca na rede, no parser nem no
+portão de coverage — o texto já é a fonte da verdade. Cada livro é apagado do Qdrant
+e reescrito inteiro; não há retomada parcial, porque um rebuild desconfia exatamente
+das janelas que uma retomada reusaria.
+
+Custo: é o mesmo trabalho da etapa 4 de uma ingestão. Cerca de 100 s por 165 pontos
+em CPU — o acervo de 20 livros (14853 pontos) leva algumas horas.
+
+```
+    1656     165 vectors
+
+ 1 book(s) · 165 vectors
+```
 
 ## `search` — só lê do acervo, nunca escreve (exceto o registro de lacunas)
 

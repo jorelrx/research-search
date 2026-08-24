@@ -282,6 +282,40 @@ Hugging Face Hub e fica cacheado em `dados/modelos/` (`MODELS_DIR` no `.env`) �
 execuções seguintes não baixam de novo, só carregam do disco (15–25 s em CPU). É o
 único modelo que o acervo baixa.
 
+**Busca respondendo o livro errado, com confiança** — o sintoma de índice denso
+morto. Confirme em `acervo list`, coluna `dense`:
+
+```
+      id  title                                       cov     pg    idx     qd   dense  stage
+      11  Alice's Adventures in Wonderland          99.6%     92     91    269    DEAD  corrupt
+```
+
+`ok` é o esperado; `DEAD` é o livro inteiro zerado; `3/64` é corrupção parcial. Um
+vetor de 1024 zeros não levanta erro em lugar nenhum — cosseno contra zero é só um
+score baixo —, então contagem, payload e stage continuam parecendo certos enquanto a
+metade semântica da busca está morta. Já aconteceu duas vezes (2026-08-03 e
+2026-08-24), nas duas por `qdrant-client` vários minors à frente do servidor.
+
+Conserto de um livro:
+
+```bash
+acervo reindex 11
+```
+
+Conserto da coleção inteira (quando `acervo infra status` acusa a amostra toda
+zerada): confira antes que o `qdrant-client` instalado bate com a imagem do
+`docker-compose.yml`, depois dropar a coleção, recriar e reconstruir:
+
+```bash
+python -c "import sys; sys.path.insert(0,'src'); from infrastructure.persistence.qdrant.client import client; client().delete_collection('fragments')"
+acervo infra start      # recria as coleções
+acervo reindex          # todos os livros completed
+```
+
+Nada disso toca a rede nem o Postgres: o texto é a fonte da verdade e só os vetores
+são refeitos. **Não** use `acervo infra reset` — ele apaga o Postgres junto, e aí o
+acervo inteiro precisa ser rebaixado e reparseado.
+
 **Disco cheio** — os candidatos mais prováveis são o cache do modelo
 (`dados/modelos/`, ~4,3 GB) e os bind mounts dos dois bancos em
 `dados/{postgres,qdrant}/` (crescem com cada ingestão). Para liberar espaço sem

@@ -69,6 +69,7 @@ acervo discover "<term>"                              # search Gutendex
 acervo ingest <id> [<id> ...] [--reingest]           # parse -> fragment -> write everywhere
 acervo list                                           # per-book status across the 2 stores
 acervo remove <id> [<id> ...]                         # delete a book everywhere
+acervo reindex [<id> ...]                             # rebuild vectors from Postgres, no network
 acervo search "<question>" [--json] [--explain] [--rerank]   # read-only
 acervo parse <id> --tree                              # parse only, print/save the structure
 ```
@@ -219,6 +220,40 @@ which windows exist (`VectorInventory`) and encodes only what is missing.
 `upsert_fragments` no longer deletes the book first; whoever calls it decides
 what to remove.
 
+### Vetor denso zerado: a falha que não levanta exceção
+
+Duas vezes o índice denso morreu em silêncio (2026-08-03, 9,8% dos pontos;
+2026-08-24, 100% deles). Um vetor de 1024 zeros mantém o ponto, o payload e
+todas as contagens; cosseno contra zero é score baixo, nunca erro. A busca
+responde a passagem errada com confiança e `acervo list` diz `completed`.
+
+Três defesas, todas de 2026-08-24:
+
+- **Escrita:** `StoreVectors._reject_zero_vectors` recusa a etapa 4 assim que o
+  embedder devolve norma zero, nomeando fragmento e janela
+  (`shared.exceptions.ZeroDenseVector`). Custa uma passada sobre o que o modelo
+  acabou de produzir.
+- **Leitura:** `FragmentVectorRepository.zero_dense(book_id=None, limit=None)`
+  devolve `(zerados, inspecionados)`. `acervo list` amostra 64 pontos por livro
+  e mostra a coluna `dense` (`ok` / `3/64` / `DEAD`), marcando o stage como
+  `corrupt`; `acervo infra status` amostra 256 na coleção inteira.
+- **Teste:** `tests/test_dense_integrity_live.py` varre **todos** os pontos e
+  falha se algum for zero — amostrar foi o que deixou a corrupção passar duas
+  vezes.
+
+O conserto, quando acontecer de novo: dropar `fragments`, recriar por
+`create_collections()`, `acervo reindex`. Nunca `acervo infra reset`, que leva o
+Postgres junto.
+
+### `acervo reindex` — reconstruir vetores sem rede
+
+`ReindexBook` (`application/vector_store/reindex_book.py`) lê os fragmentos por
+`FragmentReader.for_book` e chama `StoreVectors`. O texto já é a fonte da
+verdade, então um rebuild não toca em Gutendex, no parser nem no portão de
+coverage. O `StoreVectors` que o container monta para ele vai **sem inventory**
+de propósito: com um, ele reusaria exatamente as janelas de que o rebuild
+desconfia. Sem um, apaga o livro antes de reescrever.
+
 **Progresso no terminal:** `IngestBook` é o dono do ciclo de vida das 4 etapas;
 `StoreVectors` recebe o mesmo reporter e só chama `set_total`/`advance` por
 fragmento, sem nunca abrir etapa. Ver a seção "Progresso" abaixo para a regra
@@ -352,8 +387,20 @@ voltam.
   wired there, not scattered `if __name__ == "__main__"` instantiation.
 - New dependencies go in `requirements.txt`; `domain/` itself stays stdlib-only even
   as the rest of the tree isn't dependency-light anymore.
-- Fixed service versions: `postgres:16` and `qdrant/qdrant:v1.12.4` (see
+- Fixed service versions: `postgres:18.6` and `qdrant/qdrant:v1.19.0` (see
   `docker-compose.yml`). Note: both services are bind-mounted to
   `dados/{postgres,qdrant}/`, not named Docker volumes — `docker compose down
   -v` does **not** clear that data; `infrastructure/provisioning/lifecycle.wipe()`
   removes the directories explicitly for this reason.
+- **`qdrant-client` is pinned to the server's minor** (`>=1.19,<1.20`) in
+  `requirements.txt` **and in `pyproject.toml`**. Not a style preference: a client
+  several minors ahead of the server writes dense vectors that arrive as 1024
+  zeros, in whole `_UPSERT_BATCH` chunks, silently. It happened on 2026-08-03 with
+  1.18.0 against 1.12.4, and again on 2026-08-24 with 1.19.0 against the same
+  server — the second time because the pin lived only in `requirements.txt` while
+  `pip install -e .` resolves `pyproject.toml`. Both files, always.
+- `postgres:18` moved the image's default `PGDATA` to `/var/lib/postgresql/18/docker`
+  and the declared volume up to `/var/lib/postgresql`. `docker-compose.yml` sets
+  `PGDATA` back to `/var/lib/postgresql/data` explicitly so the bind mount keeps
+  holding the cluster. A major-version bump cannot read the previous `PGDATA`:
+  it needs `pg_dump`/`pg_restore`, never a straight image swap.
