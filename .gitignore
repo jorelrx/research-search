@@ -11,3 +11,5 @@ dados/
 *.egg-info/
 build/
 dist/
+
+.worktrees/
