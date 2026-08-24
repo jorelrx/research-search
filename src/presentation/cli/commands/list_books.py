@@ -9,7 +9,15 @@ from qdrant_client import models
 from infrastructure.config.settings import settings
 from infrastructure.persistence.postgres.connection import connect
 from infrastructure.persistence.qdrant.client import client
+from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
+    FragmentVectorRepository,
+)
 from presentation.progress.rich_reporter import RichProgress
+
+# Two failed upsert batches' worth. The corruption arrives in whole batches of
+# `_UPSERT_BATCH`, so a sample this size catches it without reading 1024 floats
+# per point for the whole acervo every time the table is drawn.
+_DENSE_SAMPLE = 64
 
 
 def add_parser(subparsers: "argparse._SubParsersAction[Any]") -> None:
@@ -46,6 +54,7 @@ def run(args: argparse.Namespace) -> int:
     # printed after: each book costs one Qdrant count, and printing rows into
     # a live region interleaves badly.
     lines = []
+    vectors = FragmentVectorRepository()
     with RichProgress() as progress:
         progress.begin_stage("counting fragments per book in Qdrant", total=len(rows))
         try:
@@ -58,18 +67,34 @@ def run(args: argparse.Namespace) -> int:
                     ]),
                 ).count
 
+                # A zeroed dense vector is invisible to every count above: the
+                # point is there, the payload is right, the total adds up.
+                # Only reading the vector shows it, and it has silently killed
+                # the index twice.
+                zeroed, inspected = vectors.zero_dense(book_id, limit=_DENSE_SAMPLE)
+                if not inspected:
+                    dense = "—"
+                elif zeroed == 0:
+                    dense = "ok"
+                elif zeroed == inspected:
+                    dense = "DEAD"
+                else:
+                    dense = f"{zeroed}/{inspected}"
+
                 displayed_stage = stage
                 if stage == "completed" and fragments_qd < indexable_pg:
                     displayed_stage = "partial"
+                if zeroed:
+                    displayed_stage = "corrupt"
                 lines.append(f" {book_id:>7}  {title[:40]:40s} {coverage or 0:>6.1%} "
-                              f"{fragments_pg:>6} {indexable_pg:>6} {fragments_qd:>6}"
-                              f"  {displayed_stage}")
+                              f"{fragments_pg:>6} {indexable_pg:>6} {fragments_qd:>6} "
+                              f"{dense:>7}  {displayed_stage}")
                 progress.advance()
         finally:
             progress.end_stage()
 
     print(f"\n {'id':>7}  {'title':40s} {'cov':>6s} {'pg':>6s} {'idx':>6s} "
-          f"{'qd':>6s}  stage")
+          f"{'qd':>6s} {'dense':>7s}  stage")
     for line in lines:
         print(line)
     print()

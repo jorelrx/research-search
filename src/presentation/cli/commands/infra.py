@@ -7,6 +7,9 @@ from typing import Any
 from infrastructure.config.settings import settings
 from infrastructure.persistence.postgres.connection import connect
 from infrastructure.persistence.qdrant.client import client
+from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
+    FragmentVectorRepository,
+)
 from infrastructure.provisioning import lifecycle
 from presentation.progress.rich_reporter import RichProgress
 
@@ -17,6 +20,11 @@ def add_parser(subparsers: "argparse._SubParsersAction[Any]") -> None:
                         help="start: brings up + provisions · stop: brings down · "
                              "status: health · reset: wipes everything")
     parser.set_defaults(func=run)
+
+
+# Enough points to catch corruption that arrives in whole upsert
+# batches, cheap enough to run on every health check.
+_DENSE_SAMPLE = 256
 
 
 def _status() -> int:
@@ -56,6 +64,21 @@ def _status() -> int:
 
         print(f"\n  acervo: {books} books · {fragments_pg} fragments "
               f"({indexable_pg} indexable)")
+
+        # The count above cannot see a zeroed dense vector: the point is
+        # there and it answers every query with a low score instead of an
+        # error. Sampling the vectors is the only way to notice, and the
+        # index has died that way twice.
+        zeroed, inspected = FragmentVectorRepository().zero_dense(
+            limit=_DENSE_SAMPLE)
+        if zeroed:
+            print(f"  ! {zeroed} of {inspected} sampled points carry a dense "
+                  "vector of zero norm - the semantic half of the search "
+                  "is dead")
+            print("    run:  acervo list   (per book), then  acervo reindex")
+        elif inspected:
+            print(f"  dense: ok in {inspected} sampled points")
+
         if fragments_qd < indexable_pg:
             print(f"  ! divergence between stores: postgres={fragments_pg} "
                   f"(indexable={indexable_pg}) qdrant={fragments_qd}")

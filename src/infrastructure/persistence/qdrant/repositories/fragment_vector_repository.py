@@ -16,9 +16,51 @@ _SCROLL_PAGE = 256
 class FragmentVectorRepository:
     """Fragment vector CRUD operations."""
 
-    def __init__(self, progress: ProgressReporter | None = None) -> None:
+    def __init__(self, progress: ProgressReporter | None = None,
+                 collection: str | None = None) -> None:
         # Reports batch-level detail inside the stage its caller opened.
         self.progress = progress or NullProgress()
+        # `collection` overrides the configured one — the same escape hatch
+        # DenseStrategy has, so a test can work on a throwaway index.
+        self._collection = collection
+
+    @property
+    def collection(self) -> str:
+        return self._collection or settings().fragments_collection
+
+    def zero_dense(self, book_id: int | None = None,
+                   limit: int | None = None) -> tuple[int, int]:
+        """(points whose dense vector has zero norm, points inspected).
+
+        The one check nothing else in the system can make. A zeroed vector
+        keeps its point, its payload and its place in every count; cosine
+        against it is a low score, never an error. Reading the vectors is the
+        only way to see it, which is why `limit` exists: `acervo list` samples,
+        a repair verifies in full. No `book_id` reads the whole collection.
+        """
+        book = None if book_id is None else models.Filter(must=[
+            models.FieldCondition(key="book_id",
+                                  match=models.MatchValue(value=book_id))
+        ])
+        zeroed = inspected = 0
+        offset = None
+        while True:
+            page = _SCROLL_PAGE if limit is None else min(_SCROLL_PAGE, limit - inspected)
+            points, offset = client().scroll(
+                collection_name=self.collection,
+                scroll_filter=book,
+                limit=page,
+                offset=offset,
+                with_payload=False,
+                with_vectors=["dense"],
+            )
+            for point in points:
+                vector = point.vector.get("dense") if isinstance(point.vector, dict) else None
+                inspected += 1
+                if not vector or not any(vector):
+                    zeroed += 1
+            if offset is None or (limit is not None and inspected >= limit):
+                return zeroed, inspected
 
     def upsert_fragments(self, fragments: list[dict]) -> int:
         """Upsert fragment vectors. Returns number of points upserted."""
@@ -77,7 +119,7 @@ class FragmentVectorRepository:
                 f"uploading batch {number}/{batches} to Qdrant "
                 f"({min(start + _UPSERT_BATCH, len(pontos))}/{len(pontos)} points)")
             qd.upsert(
-                collection_name=settings().fragments_collection,
+                collection_name=self.collection,
                 points=pontos[start:start + _UPSERT_BATCH],
                 wait=True
             )
@@ -88,7 +130,7 @@ class FragmentVectorRepository:
         """Delete all vectors for a book."""
         qd = client()
         qd.delete(
-            collection_name=settings().fragments_collection,
+            collection_name=self.collection,
             points_selector=models.FilterSelector(
                 filter=models.Filter(must=[
                     models.FieldCondition(
@@ -111,7 +153,7 @@ class FragmentVectorRepository:
         offset = None
         while True:
             points, offset = qd.scroll(
-                collection_name=settings().fragments_collection,
+                collection_name=self.collection,
                 scroll_filter=models.Filter(must=[
                     models.FieldCondition(
                         key="book_id",
@@ -144,7 +186,7 @@ class FragmentVectorRepository:
                for path, count in windows.items()
                for index in range(count)]
         client().delete(
-            collection_name=settings().fragments_collection,
+            collection_name=self.collection,
             points_selector=models.PointIdsList(points=ids),
             wait=True,
         )
