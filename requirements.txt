@@ -7,7 +7,7 @@ psycopg[binary]>=3.2
 # zeros — silently, a whole upsert batch at a time. Measured with 1.18.0: 1227
 # of 12528 points (9.8%) zeroed, in multiples of _UPSERT_BATCH. Raise both ends
 # together or not at all.
-qdrant-client>=1.12,<1.14
+qdrant-client>=1.19,<1.20
 FlagEmbedding>=1.3
 transformers>=4.40
 torch>=2.4
