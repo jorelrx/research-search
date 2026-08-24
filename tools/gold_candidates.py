@@ -73,6 +73,15 @@ def sentence_candidates(fragments: list[Fragment]) -> list[str]:
                 continue
             if _truncated_by_abbreviation(sentence):
                 continue
+            if "\n" in sentence:
+                # `split_sentences` only breaks on .!? followed by whitespace;
+                # a paragraph ending in closing punctuation (`."`, `!"`) skips
+                # that boundary, so its tail can fuse across the "\n\n" that
+                # `chunk_book.py` joins paragraphs with into the next
+                # paragraph's head. Reject rather than normalise: normalising
+                # the whitespace would stop the candidate being a literal
+                # substring of the fragment, which `books_containing` needs.
+                continue
             # Stripped of its full stop to match the hand-written style, and
             # still a literal substring of the fragment either way.
             candidates.append(sentence.rstrip(_SENTENCE_FINAL).strip())

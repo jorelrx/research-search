@@ -83,6 +83,17 @@ def test_a_sentence_ending_in_a_single_initial_is_rejected() -> None:
     assert not any(c.endswith(" W") for c in candidates)
 
 
+def test_a_candidate_spanning_a_paragraph_break_is_rejected() -> None:
+    """`chunk_book.py` joins paragraphs with '\\n\\n', and `split_sentences`
+    only breaks on .!? followed by whitespace — a paragraph ending in closing
+    punctuation ('."') skips that boundary, so its tail can fuse with the next
+    paragraph's head into one candidate carrying a literal newline."""
+    fused = "The organism died.\"\n\nThe next chapter opens on a Tuesday morning."
+    fragments = [_fragment(fused)]
+
+    assert gold_candidates.sentence_candidates(fragments) == []
+
+
 def test_candidates_keep_reading_order() -> None:
     fragments = [
         _fragment("The very first sentence of the whole book here.", order=0),

@@ -87,8 +87,8 @@ python tools/evaluate.py --refresh   # re-query the stores instead of the cache
 ```
 
 Gabarito: `tests/gold/books/<id>.json`, **um arquivo por livro**, carregado por
-`tools/gold.py` — o único módulo que sabe ler a pasta. Hoje 100 perguntas sobre
-5 livros (11, 1656, 2680, 22622, 55752), tagueadas `phrase`, `phrase_stopword`,
+`tools/gold.py` — o único módulo que sabe ler a pasta. Hoje 109 perguntas sobre
+6 livros (11, 1656, 2680, 22622, 55752, 34901), tagueadas `phrase`, `phrase_stopword`,
 `rare_term`, `spelling_drift`, `thematic_native` e `thematic_cross`. As duas
 últimas são sobre a *relação* entre o idioma da pergunta e o do livro-alvo,
 não sobre qual idioma é — com livros em dois idiomas é essa relação que

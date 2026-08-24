@@ -36,9 +36,11 @@ from domain.chunking.fragment import Fragment           # noqa: E402
 # questions sit at 0.13-0.33 and the plain ones at 0.44-0.57.
 STOPWORD_RATIO = 0.35
 
-# How many corpus lookups to spend before giving up on a kind. Each is one
-# trigram-indexed query; the cap keeps a book with poor candidates from
-# scanning its whole text.
+# How many corpus lookups to spend before giving up on a kind. Each is a full
+# sequential scan over the book's indexable fragments — `books_containing`
+# wraps the needle in `lower(translate(...))`, so the trigram index on the bare
+# `text` column cannot cover it. The cap keeps a book with poor candidates from
+# paying for that scan once per candidate in the whole text.
 _MAX_LOOKUPS = 60
 
 DEFAULTS = {"phrase": 4, "phrase_stopword": 3, "rare_term": 3}
@@ -79,12 +81,20 @@ def generate(book_id: int, corpus: verify_gold.Corpus, fragments: list[Fragment]
     stopword_phrases = gold_candidates.spread(
         stopword_pool, wanted.get("phrase_stopword", 0))
 
-    terms: list[str] = []
-    for term in gold_candidates.term_candidates(fragments)[:_MAX_LOOKUPS]:
-        if len(terms) >= wanted.get("rare_term", 0):
-            break
+    # `term_candidates` sorts by (count, term): rarity first, alphabetically
+    # within a tie. Hundreds of terms in a real book share count == 1, so a
+    # plain prefix walk that breaks at quota only ever reaches the
+    # alphabetically-first hapaxes — the same clustering the phrase/stopword
+    # pools above avoid by spreading rather than consuming. The rarity-ordered
+    # budget prefix stays (spreading the *whole* term list would trade rarity
+    # for coverage), but which of those _MAX_LOOKUPS terms gets tried, and
+    # which of the survivors is kept, are both spread instead of walked.
+    term_pool: list[str] = []
+    for term in gold_candidates.spread(
+            gold_candidates.term_candidates(fragments)[:_MAX_LOOKUPS], _MAX_LOOKUPS):
         if _unique_to(corpus, book_id, term):
-            terms.append(term)
+            term_pool.append(term)
+    terms = gold_candidates.spread(term_pool, wanted.get("rare_term", 0))
 
     return (
         [gold_file.entry("phrase", text, book_id) for text in phrases]
