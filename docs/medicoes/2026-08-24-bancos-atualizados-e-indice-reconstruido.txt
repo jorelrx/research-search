@@ -1,0 +1,236 @@
+BANCOS ATUALIZADOS E ÍNDICE DENSO RECONSTRUÍDO — 2026-08-24
+============================================================
+
+Primeira medição válida do acervo de 20 livros. As três anteriores sobre este
+corpus (2026-08-03 e 2026-08-19) foram tiradas com o índice denso corrompido;
+esta é a primeira em que `dense` mede alguma coisa.
+
+Corpus: 20 livros, 4075 fragmentos indexáveis, 14853 pontos.
+Gabarito: 100 perguntas em 5 livros (11=30, 1656=18, 22622=12, 55752=25,
+2680=15). 15 livros ingeridos seguem sem cobertura.
+
+Comando: `python tools/evaluate.py --refresh`.
+
+
+1. O QUE ESTAVA QUEBRADO
+-------------------------
+
+  Varredura dos 14853 pontos em 2026-08-24, antes do conserto:
+
+      pontos    denso não-nulo
+      ------    --------------
+       14853                 0
+
+  Cem por cento. Confirmado por HTTP cru (`POST /points/scroll`), fora do
+  cliente Python, para descartar artefato de leitura. O esparso do mesmo ponto
+  estava íntegro.
+
+  Pior que o registro de 2026-08-19, onde o livro 55201 ainda estava são: ele
+  também estava zerado agora, sem nenhuma reingestão no meio.
+
+  Sintoma de produção, medido antes do conserto:
+
+      pergunta:  "o que Marco Aurelio diz sobre ansiedade?"
+      resposta:  Alice's Adventures in Wonderland, dense 0.0
+
+  Nenhuma camada acusava: `acervo list` dizia `completed` para os 20 livros.
+
+
+2. CAUSA — A MESMA DE 2026-08-03, PELO MESMO MECANISMO
+-------------------------------------------------------
+
+  Aquele incidente isolou o contribuinte por medição controlada, mesmo livro,
+  mesmo código, só o cliente mudando:
+
+      Apology, qdrant-client 1.18.0    165 pontos,  32 zerados
+      Apology, qdrant-client 1.13.3    165 pontos,   0 zerados
+
+  E pinou `qdrant-client>=1.12,<1.14` no requirements.txt. O pino vazou:
+
+      pyproject.toml    "qdrant-client"        (sem teto)
+      requirements.txt  >=1.12,<1.14
+      instalado         1.19.0
+      servidor          v1.12.4
+
+  `pip install -e .` resolve o pyproject, não o requirements. Sete minors de
+  diferença contra o limite de 1 que o próprio cliente declara na saída.
+
+  Descartado por teste direto, no dia:
+
+      hipótese                          teste                        resultado
+      --------------------------------  ---------------------------  ---------
+      BGE-M3 devolve denso zerado       encode_documents, 2 textos   1024/1024 não-nulos
+      fp16/CUDA corrompe                _device()                    cpu, use_fp16=False
+      escritor/caso de uso errados      leitura do código            corretos
+
+  Um round-trip de 1 ponto com o cliente 1.19.0 passou limpo — esperado, e não
+  absolve: a assinatura de 2026-08-03 é por lote de `_UPSERT_BATCH = 32` sob
+  carga, não por ponto isolado.
+
+
+3. O CONSERTO
+--------------
+
+  Alinhado por cima, não por baixo — os servidores subiram até o cliente:
+
+      serviço          antes            agora
+      ---------------  ---------------  ---------------
+      Qdrant           v1.12.4          v1.19.0
+      Postgres         16               18.6
+      qdrant-client    1.19.0 (livre)   >=1.19,<1.20, nos DOIS arquivos
+
+  Postgres 18 move o `PGDATA` padrão da imagem para `/var/lib/postgresql/18/docker`
+  e o volume declarado para `/var/lib/postgresql`. O compose fixa `PGDATA` de
+  volta em `/var/lib/postgresql/data`, senão o cluster cai dentro do container e
+  o bind mount não segura nada. Um salto de major não lê o `PGDATA` anterior:
+  foi `pg_dump -Fc` / `pg_restore`, com as contagens conferidas dos dois lados
+  (book 20, author 14, book_author 24, division 1086, fragment 4103,
+  ingestion 20). O texto nunca esteve em risco — é a fonte da verdade.
+
+  Qdrant: `dados/qdrant` inteiro posto de lado, coleções recriadas por
+  `create_collections()`, e `acervo reindex` reconstruiu os 14853 vetores a
+  partir do Postgres. Sem rede, sem parser, sem portão de coverage. ~2,6 h de
+  CPU.
+
+  Verificação depois: 0 de 14853 pontos com denso de norma zero, varredura
+  completa, mais confirmação por HTTP cru.
+
+
+4. OVERALL — 100 PERGUNTAS
+---------------------------
+
+  config               top-1   top-3  recall@8     MRR
+  dense                  61%     72%       76%   0.665
+  sparse                 57%     66%       73%   0.624
+  lexical                51%     52%       52%   0.515
+  dense+sparse           62%     71%       79%   0.680
+  dense+lexical          74%     85%       90%   0.802     <- o que embarca
+  sparse+lexical         64%     72%       79%   0.685
+  all (no floor)         69%     78%       83%   0.744
+  all                    69%     78%       83%   0.744
+  all sparse w=.5        69%     81%       89%   0.758
+  all sparse w=.3        71%     82%       91%   0.779
+
+  Para comparação, a mesma tabela em 2026-08-19 com o índice morto:
+  `dense` media 0% em top-1, top-3 e recall@8, nas 100 perguntas, nos seis
+  kinds, nos cinco livros. `dense+lexical` era lexical sozinho afogado por 150
+  resultados arbitrários.
+
+  A CONFIGURAÇÃO QUE EMBARCA É A MELHOR EM TODAS AS QUATRO COLUNAS. Não era
+  assim que a decisão tinha sido tomada — `dense,lexical` foi escolhido por
+  medição sobre um índice que agora sabemos estar parcialmente podre desde
+  2026-08-03. A escolha sobrevive à remedição, o que é sorte e não método.
+
+  `sparse` continua fora do padrão, e o custo dele ficou legível de novo:
+  somar sparse a `dense+lexical` tira 5pp de top-1 e 7pp de top-3.
+
+
+5. POR TIPO DE PERGUNTA — TOP-1
+--------------------------------
+
+  config              phrase  ph_stopword  rare_term  spell_drift  th_cross  th_native
+  dense                13/21         5/13      10/15          2/5      9/17      22/29
+  sparse               16/21         9/13      13/15          3/5      1/17      15/29
+  lexical              21/21        13/13      13/15          0/5      0/17       4/29
+  dense+sparse         14/21         8/13      13/15          3/5      4/17      20/29
+  dense+lexical        19/21        11/13      13/15          1/5      8/17      22/29
+  sparse+lexical       20/21        11/13      14/15          2/5      1/17      16/29
+  all                  18/21        11/13      14/15          2/5      4/17      20/29
+  all sparse w=.3      18/21        11/13      14/15          2/5      5/17      21/29
+
+  `thematic_cross` saiu de 0/17 para 8/17 na configuração de produção — é a
+  metade semântica voltando, e é exatamente a classe de pergunta que qualquer
+  sondagem por tema gera.
+
+  Duas fraquezas continuam de pé, e nenhuma delas é efeito do índice morto:
+
+    - `spelling_drift` 1/5. `sparse` sozinho faz 3/5 e `dense` 2/5; a fusão
+      perde o que cada um acha. Cinco perguntas é ruído, mas é a única classe
+      onde a produção fica ABAIXO de duas de suas metades.
+    - `lexical` faz 4/29 em `thematic_native` e 0/17 em `thematic_cross`, como
+      esperado: não existe correspondência literal para uma pergunta temática.
+      Ele está lá pelas outras colunas, onde faz 21/21 e 13/13.
+
+
+6. DEGRADAÇÃO — O QUE UMA CONFIGURAÇÃO MAIOR PERDEU
+----------------------------------------------------
+
+  O padrão de sempre, e nítido: somar `sparse` ao denso derruba pergunta
+  cross-lingual.
+
+      dense -> dense+sparse   pt-tea-party    #1 -> não encontrado
+      dense -> dense+sparse   pt-cheshire     #1 -> não encontrado
+      dense -> dense+sparse   pt-death        #1 -> não encontrado
+      dense -> dense+sparse   pt-trial        #1 -> #5
+
+  Três das quatro saem inteiramente dos oito devolvidos. Uma pergunta em
+  português casa vocabulário português com confiança — no livro que por acaso
+  é português, que para uma pergunta sobre Alice é o livro errado. É o mesmo
+  mecanismo descrito em 2026-07-31 §3, agora reproduzido num índice são.
+
+  `dense+lexical` perde só duas contra `dense` (pt-2680-fama-postuma #1->#2,
+  sd-opera #1->#2), e ganha 13pp de top-1. É a troca que justifica o padrão.
+
+
+7. POR LIVRO — CONFIGURAÇÃO DE PRODUÇÃO
+----------------------------------------
+
+  book                       n      top-1      top-3      rec@8     MRR
+  11 Alice's Adventures     30   27 (90%)   29 (97%)   29 (97%)   0.933
+  1656 Apology              18   13 (72%)   14 (78%)   14 (78%)   0.750
+  2680 Meditations          15   10 (67%)   12 (80%)   14 (93%)   0.767
+  22622 Aves Migradoras     12    8 (67%)    9 (75%)   10 (83%)   0.722
+  55752 Dom Casmurro        25   16 (64%)   21 (84%)   23 (92%)   0.742
+
+  Em 2026-08-19 os mesmos cinco livros mediam 43%, 39%, 27%, 50% e 48%.
+
+  Nenhum livro quebrado. A dispersão (64%–90%) está dentro do que um n de
+  12–30 permite distinguir: por livro o erro padrão fica perto de 12pp, o que
+  separa um livro morto de um livro são e não separa 64% de 72%.
+
+  O 11 destoa para cima em todas as configurações, inclusive `dense` sozinho
+  (80%). Alice é o livro com mais perguntas e o mais idiossincrático em
+  vocabulário; não é evidência de que a busca vá melhor em inglês — o 1656
+  também é inglês e faz 72%.
+
+
+8. COMPARAÇÃO COM 2026-08-03 — POR QUE NÃO É REGRESSÃO
+-------------------------------------------------------
+
+  Aquela leitura registrou 79% de top-1 para `dense+lexical` sobre 19 livros.
+  Esta registra 74% sobre 20. NÃO são a mesma medida:
+
+    - gabarito diferente: 85 perguntas lá, 100 aqui (o 2680 entrou com 15, e
+      mede 67% — abaixo da média, o que sozinho explica a maior parte da
+      diferença);
+    - corpus maior: um livro a mais é mais distrator para toda pergunta;
+    - e, decisivo, aquele índice tinha 9,8% dos pontos zerados. O número de lá
+      não descreve um sistema são; o de cá descreve.
+
+  Nada aqui autoriza dizer que a busca piorou ou melhorou em relação a agosto.
+  Autoriza dizer que esta é a primeira linha de base confiável sobre 20 livros.
+
+
+9. O QUE MUDOU PARA A PRÓXIMA VEZ
+----------------------------------
+
+  A §5 do incidente de 2026-08-03 propôs conferir o que acabou de ser gravado,
+  e a proposta nunca virou código. Três semanas depois a mesma corrupção voltou
+  em escala dez vezes maior sem ninguém notar. Agora existe:
+
+    - escrita: `StoreVectors` recusa a etapa 4 se o embedder devolver norma
+      zero, nomeando fragmento e janela (`shared.exceptions.ZeroDenseVector`);
+    - leitura: `FragmentVectorRepository.zero_dense()`. `acervo list` amostra
+      64 pontos por livro numa coluna `dense` e marca o stage como `corrupt`;
+      `acervo infra status` amostra 256 na coleção;
+    - teste: `tests/test_dense_integrity_live.py` varre TODOS os pontos. Foi
+      amostragem que deixou 9,8% passar em agosto; o critério de aceite não
+      amostra;
+    - conserto: `acervo reindex`, que faz do Postgres o que antes era script
+      de mão.
+
+  E o alerta de método de 2026-08-03 vale reforçado: quando uma medição muda de
+  corpus, a primeira pergunta não é "o que o número diz", é "o índice está
+  íntegro". Desta vez a pergunta foi feita porque uma verificação de spec
+  esbarrou na busca devolvendo Alice para uma pergunta sobre Marco Aurélio —
+  não porque alguma checagem tenha disparado.
