@@ -103,12 +103,33 @@ def test_neighbours_maps_every_selected_column_to_its_own_field(self_describing_
     _assert_each_column_landed_in_its_own_field(fragments[0], self_describing_postgres[0])
 
 
-def test_both_read_paths_select_the_same_columns(self_describing_postgres):
-    """`get_many` and `neighbours` duplicate the projection; it must not diverge."""
+def test_for_book_maps_every_selected_column_to_its_own_field(self_describing_postgres):
+    fragments = FragmentRepository().for_book(11)
+
+    assert len(fragments) == 1
+    _assert_each_column_landed_in_its_own_field(fragments[0], self_describing_postgres[0])
+
+
+def test_every_read_path_selects_the_same_columns(self_describing_postgres):
+    """Three paths duplicate the projection; it must not diverge."""
     FragmentRepository().get_many(["11:1.f1"])
     FragmentRepository().neighbours(book_id=11, global_order=5, radius=2)
+    FragmentRepository().for_book(11)
 
     assert self_describing_postgres[0] == self_describing_postgres[1]
+    assert self_describing_postgres[1] == self_describing_postgres[2]
+
+
+def test_for_book_reads_in_reading_order(monkeypatch):
+    """`ReindexBook` writes windows in the order it gets fragments; a shuffled
+    read would still be correct, and impossible to compare between runs."""
+    seen: list[str] = []
+    _install(monkeypatch, lambda sql, params=None: seen.append(sql),
+             fetchall=list, fetchone=lambda: None)
+
+    FragmentRepository().for_book(11)
+
+    assert "ORDER BY global_order" in seen[0]
 
 
 def test_every_column_read_back_is_also_written(monkeypatch):

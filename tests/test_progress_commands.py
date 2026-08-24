@@ -53,4 +53,5 @@ def test_cli_has_no_enrich_or_consolidate_command() -> None:
     actions = [a for a in build_parser()._actions if a.dest == "command"]
     commands = set(actions[0].choices)
 
-    assert commands == {"infra", "parse", "discover", "ingest", "list", "remove", "search"}
+    assert commands == {"infra", "parse", "discover", "ingest", "list", "remove",
+                        "reindex", "search"}

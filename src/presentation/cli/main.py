@@ -9,6 +9,7 @@ from presentation.cli.commands import infra as infra_command
 from presentation.cli.commands import ingest as ingest_command
 from presentation.cli.commands import list_books as list_command
 from presentation.cli.commands import parse as parse_command
+from presentation.cli.commands import reindex as reindex_command
 from presentation.cli.commands import remove as remove_command
 from presentation.cli.commands import search as search_command
 
@@ -35,6 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_command.add_parser(subparsers)
     list_command.add_parser(subparsers)
     remove_command.add_parser(subparsers)
+    reindex_command.add_parser(subparsers)
     search_command.add_parser(subparsers)
     return parser
 

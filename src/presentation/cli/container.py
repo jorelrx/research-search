@@ -14,6 +14,7 @@ from application.retrieval.log_unanswered import LogUnanswered
 from application.retrieval.neighborhood import Neighborhood
 from application.retrieval.prepare_query import PrepareQuery
 from application.retrieval.search_acervo import SearchAcervo
+from application.vector_store.reindex_book import ReindexBook
 from application.vector_store.store_vectors import StoreVectors
 from domain.chunking.chunking_policy import ChunkingPolicy, WindowPolicy
 from shared.contracts.progress import NullProgress, ProgressReporter
@@ -49,6 +50,7 @@ class Container:
     discover_books: DiscoverBooks
     source: GutendexSource
     log_unanswered: LogUnanswered
+    reindex_book: ReindexBook
 
 
 def build(progress: ProgressReporter | None = None,
@@ -92,6 +94,19 @@ def build(progress: ProgressReporter | None = None,
         min_coverage=s.min_coverage, progress=progress,
     )
 
+    # A rebuild reads the text Postgres already holds and distrusts what
+    # Qdrant holds, so it gets its own StoreVectors without an inventory:
+    # with one, it would reuse exactly the windows it is meant to replace.
+    reindex_book = ReindexBook(
+        fragments=fragments,
+        store_vectors=StoreVectors(
+            vectors, embedding_model,
+            SliceWindows(WindowPolicy(
+                target=s.window_target, overlap_sentences=s.window_overlap_sentences)),
+            progress=progress),
+        progress=progress,
+    )
+
     search_acervo = SearchAcervo(
         strategies=build_strategies(parse_strategy_names(s.strategies)),
         prepare_query=PrepareQuery(embedding_model),
@@ -112,4 +127,5 @@ def build(progress: ProgressReporter | None = None,
         discover_books=DiscoverBooks(source=source),
         source=source,
         log_unanswered=LogUnanswered(FileUnansweredLog()),
+        reindex_book=reindex_book,
     )
