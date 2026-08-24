@@ -98,6 +98,17 @@ correspondência literal para cair de volta. As expectativas são `contains`
 (uma string literal verificada, copiada do corpus, nunca digitada),
 `division` (um capítulo, então re-fragmentar não invalida) ou `paths`.
 
+`python tools/generate_gold.py <id>` gera as perguntas dos três kinds
+puramente literais (`phrase`, `phrase_stopword`, `rare_term`) a partir do texto
+que o Postgres já guarda, e as anexa ao arquivo do livro com
+`"source": "generated"`. Todo candidato passa por
+`verify_gold.books_containing(c) == {id}` antes de ser escrito, então o
+verificador não consegue reprovar o que a geração produz — nem por âncora
+inexistente, nem por âncora ambígua. Os outros três kinds continuam à mão:
+`spelling_drift` exige conhecer duas ortografias, e os dois `thematic` exigem
+ter lido o livro. Ver
+`docs/superpowers/specs/2026-08-24-gabarito-gerado-design.md`.
+
 A cobertura é **derivada dos arquivos que existem**, não declarada: um livro
 ingerido sem arquivo aparece no relatório como `no gold coverage`, e um arquivo
 sem livro ingerido é erro no `verify_gold.py`. O acervo corre na frente do

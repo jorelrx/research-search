@@ -263,6 +263,20 @@ Duas ferramentas, ambas contra o conjunto-ouro de 100 perguntas
 o que medem é o caminho de produção, não uma cópia dele. Nenhuma escreve no
 acervo.
 
+### Gerar perguntas literais para um livro recém-ingerido
+
+```bash
+python tools/generate_gold.py <id>              # anexa ao gabarito do livro
+python tools/generate_gold.py <id> --dry-run    # só imprime
+python tools/generate_gold.py <id> --phrase 6 --rare-term 2
+```
+
+Cobre `phrase`, `phrase_stopword` e `rare_term` — os kinds onde a pergunta é uma
+string do próprio livro. Escreve direto em `tests/gold/books/<id>.json`, sempre
+de forma aditiva: nunca edita nem remove pergunta existente, e rodar duas vezes
+não duplica nada. A revisão acontece no `git diff` — a ferramenta garante que a
+âncora existe e discrimina o livro, não que a frase seja interessante.
+
 ```bash
 python tools/evaluate.py             # ablação: qual estratégia ajuda, qual atrapalha
 python tools/evaluate.py --rerank    # inclui as configurações com cross-encoder
