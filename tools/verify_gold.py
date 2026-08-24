@@ -39,6 +39,7 @@ class Corpus(Protocol):
 
     def books(self) -> set[int]: ...
     def books_containing(self, text: str) -> set[int]: ...
+    def lexeme_count(self, text: str, fts_config: str) -> int: ...
     def divisions_titled(self, book_id: int, title: str) -> int: ...
     def missing_paths(self, keys: list[str]) -> list[str]: ...
 
@@ -62,6 +63,24 @@ class PostgresCorpus:
             {"needle": text, "curly": _CURLY, "straight": _STRAIGHT},
         )
         return {row[0] for row in rows}
+
+    def lexeme_count(self, text: str, fts_config: str) -> int:
+        """How many lexemes survive the dictionary — the stopword measure.
+
+        `LexicalStrategy` searches `tsv`, built as
+        `to_tsvector(fts_config, unaccent(text))`. Asking the same question of a
+        candidate phrase says how much of it that half of the search can even
+        see: "If it be not fitting, do it not" keeps one lexeme out of eight
+        words, which is what makes it a `phrase_stopword`.
+        """
+        rows = self._query(
+            """
+            select coalesce(array_length(tsvector_to_array(
+                       to_tsvector(%(cfg)s::regconfig, unaccent(%(text)s))), 1), 0)
+            """,
+            {"cfg": fts_config, "text": text},
+        )
+        return int(rows[0][0])
 
     def divisions_titled(self, book_id: int, title: str) -> int:
         rows = self._query(
