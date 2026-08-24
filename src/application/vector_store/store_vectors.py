@@ -9,7 +9,24 @@ from domain.chunking.fragment import Fragment
 from domain.embeddings.ports import EmbeddingModel
 from domain.vector_store.ports import VectorInventory, VectorWriter
 from shared.contracts.progress import NullProgress, ProgressReporter
+from shared.exceptions import ZeroDenseVector
 
+def _reject_zero_vectors(path: str, dense_vectors: list[list[float]]) -> None:
+    """Refuse a dense vector of zero norm before anything is written.
+
+    Nothing downstream can tell one apart from a real vector: cosine against
+    zeros is a low score, not an error, so the search answers the wrong
+    passage with confidence and every count still adds up. The index died that
+    way twice — see ZeroDenseVector. Checking here costs one pass over what
+    the model just produced, next to nothing beside the forward pass itself.
+    """
+    for index, vector in enumerate(dense_vectors):
+        if not any(vector):
+            raise ZeroDenseVector(
+                f"{path} window {index}: the embedder returned a dense vector "
+                f"of zero norm ({len(vector)} dimensions). Refusing to write "
+                "it — stored, it would read as a low score and never as a "
+                "fault.")
 
 @dataclass
 class StoreVectors:
@@ -79,6 +96,7 @@ class StoreVectors:
                 f"{windows_total} encoded so far")
             dense_vectors, sparse_vectors = self.embedding_model.encode_documents(
                 window_texts)
+            _reject_zero_vectors(fragment.path, dense_vectors)
 
             prepared_fragments.append({
                 "book_id": fragment.book_id,

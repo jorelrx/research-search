@@ -14,10 +14,13 @@ the failure mode this is meant to remove.
 """
 from __future__ import annotations
 
+import pytest
+
 from application.chunking.slice_windows import SliceWindows
 from application.vector_store.store_vectors import StoreVectors
 from domain.chunking.chunking_policy import WindowPolicy
 from domain.chunking.fragment import Fragment
+from shared.exceptions import ZeroDenseVector
 
 BREADCRUMB = "Alice's Adventures in Wonderland › Who Stole the Tarts?"
 
@@ -41,10 +44,10 @@ class RecordingEmbedder:
 
     def encode_documents(self, texts: list[str]):
         self.seen.extend(texts)
-        return [[0.0] for _ in texts], [{} for _ in texts]
+        return [[1.0] for _ in texts], [{} for _ in texts]
 
     def encode_query(self, text: str):
-        return [0.0], {}
+        return [1.0], {}
 
 
 class RecordingWriter:
@@ -236,3 +239,53 @@ def test_what_ends_up_stored_is_exactly_what_the_parse_asks_for() -> None:
                 if (11, {path: count}) not in writer.deleted_windows}
     written = _stored_from(writer)
     assert survived | written == wanted
+
+
+class ZeroingEmbedder:
+    """An embedder that returns a dense vector of zero norm on `window`.
+
+    Not a hypothetical: this is what the index looked like on 2026-08-03 and
+    again on 2026-08-24, both times in whole upsert batches, both times
+    silently.
+    """
+
+    def __init__(self, window: int = 0) -> None:
+        self.window = window
+
+    def encode_documents(self, texts: list[str]):
+        dense = [[0.0] * 1024 if i == self.window else [1.0] * 1024
+                 for i in range(len(texts))]
+        return dense, [{} for _ in texts]
+
+    def encode_query(self, text: str):
+        return [1.0], {}
+
+
+def test_a_zero_dense_vector_stops_the_stage() -> None:
+    """A zeroed vector is not an error downstream — cosine against it is just a
+    low score. It has to be refused where it is still recognisable."""
+    writer = RecordingWriter()
+    store = StoreVectors(
+        vector_writer=writer, embedding_model=ZeroingEmbedder(),
+        slicer=SliceWindows(WindowPolicy(target=40, overlap_sentences=1)),
+    )
+
+    with pytest.raises(ZeroDenseVector) as raised:
+        store([_fragment()])
+
+    assert "11.f1" in str(raised.value), "the message must name the fragment"
+    assert writer.upserted == [], "nothing may reach Qdrant"
+
+
+def test_the_guard_names_the_window_that_is_zeroed() -> None:
+    """Whole batches came back zeroed, never the whole book — the index
+    matters for diagnosing which."""
+    store = StoreVectors(
+        vector_writer=RecordingWriter(), embedding_model=ZeroingEmbedder(window=2),
+        slicer=SliceWindows(WindowPolicy(target=40, overlap_sentences=1)),
+    )
+
+    with pytest.raises(ZeroDenseVector) as raised:
+        store([_fragment()])
+
+    assert "window 2" in str(raised.value)
