@@ -44,7 +44,7 @@ _MAX_LOOKUPS = 60
 DEFAULTS = {"phrase": 4, "phrase_stopword": 3, "rare_term": 3}
 
 
-def _unique_to(corpus, book_id: int, text: str) -> bool:
+def _unique_to(corpus: verify_gold.Corpus, book_id: int, text: str) -> bool:
     """The whole correctness argument, in one comparison.
 
     Empty would be the verifier's `literal not found`; more than one would be
@@ -54,30 +54,30 @@ def _unique_to(corpus, book_id: int, text: str) -> bool:
     return corpus.books_containing(text) == {book_id}
 
 
-def generate(book_id: int, corpus, fragments: list[Fragment],
+def generate(book_id: int, corpus: verify_gold.Corpus, fragments: list[Fragment],
              wanted: dict[str, int]) -> list[dict]:
     """The gold entries for one book, in file order: phrases then terms."""
     usable = gold_candidates.usable(fragments)
     config = next((f.fts_config for f in usable), "simple")
 
     sentences = gold_candidates.sentence_candidates(fragments)
-    phrases: list[str] = []
-    stopword_phrases: list[str] = []
-    # Spread the lookups across the book, so a run does not spend its whole
-    # budget on the opening pages.
+    phrase_pool: list[str] = []
+    stopword_pool: list[str] = []
+    # Evaluate every spread sample rather than stopping once a quota fills:
+    # `phrase` sentences (higher lexeme ratio) tend to qualify sooner than
+    # `phrase_stopword` ones, so breaking early left `phrase` filled entirely
+    # from whatever fraction of the book was scanned first. Both pools are
+    # built from the full spread, then each is spread again below to pick the
+    # final count — spreading twice is what actually spreads the output.
     for sentence in gold_candidates.spread(sentences, _MAX_LOOKUPS):
-        need_phrase = len(phrases) < wanted.get("phrase", 0)
-        need_stopword = len(stopword_phrases) < wanted.get("phrase_stopword", 0)
-        if not (need_phrase or need_stopword):
-            break
         ratio = corpus.lexeme_count(sentence, config) / len(sentence.split())
-        target = stopword_phrases if ratio <= STOPWORD_RATIO else phrases
-        limit = wanted.get(
-            "phrase_stopword" if ratio <= STOPWORD_RATIO else "phrase", 0)
-        if len(target) >= limit:
-            continue
+        pool = stopword_pool if ratio <= STOPWORD_RATIO else phrase_pool
         if _unique_to(corpus, book_id, sentence):
-            target.append(sentence)
+            pool.append(sentence)
+
+    phrases = gold_candidates.spread(phrase_pool, wanted.get("phrase", 0))
+    stopword_phrases = gold_candidates.spread(
+        stopword_pool, wanted.get("phrase_stopword", 0))
 
     terms: list[str] = []
     for term in gold_candidates.term_candidates(fragments)[:_MAX_LOOKUPS]:
