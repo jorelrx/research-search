@@ -138,6 +138,15 @@ class Settings:
         "dense": 1.0, "sparse": 1.0, "lexical": 1.2,
     })
 
+    # api
+    api_host: str = field(default_factory=lambda: _text("API_HOST", "127.0.0.1"))
+    api_port: int = field(default_factory=lambda: _integer("API_PORT", 8000))
+    # The cross-encoder is a second ~2GB model most requests never ask for, so
+    # it loads on the first `rerank=true` instead of at boot. Set this to pay
+    # the cost up front rather than on a user's first reranked search.
+    preload_reranker: bool = field(default_factory=lambda: _text(
+        "PRELOAD_RERANKER", "") not in ("", "0", "false", "False"))
+
     # paths
     data_dir: Path = field(default_factory=lambda: ROOT / "dados")
     gaps_file: Path = field(default_factory=lambda: ROOT / "dados" / "unanswered_questions.txt")

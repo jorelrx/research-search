@@ -10,7 +10,7 @@ import argparse
 from typing import Any
 
 from infrastructure.persistence.postgres.connection import connect
-from presentation.cli.container import build
+from presentation.container import build
 from presentation.progress.rich_reporter import RichProgress
 
 

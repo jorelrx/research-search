@@ -1,0 +1,71 @@
+"""The acervo over HTTP.
+
+One process holds one BGE-M3 and one worker thread. Handlers are `def`, not
+`async def`: Starlette offloads sync handlers to a threadpool on its own, and
+torch blocks regardless — an `async def` here would stall the event loop and
+take the SSE stream down with it.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from infrastructure.config.settings import settings
+from infrastructure.persistence.postgres.connection import close_pool
+from infrastructure.persistence.postgres.repositories.job_repository import (
+    JobRepository,
+)
+from presentation import container as composition
+from presentation.api.registry import JobRegistry
+from presentation.api.routers import health
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.container = composition.build()
+    app.state.jobs = JobRepository()
+    app.state.registry = JobRegistry()
+    app.state.encode_lock = threading.Lock()
+    app.state.reranker = None
+
+    if settings().preload_reranker:
+        from infrastructure.embeddings.bge_reranker import BgeReranker
+        app.state.reranker = BgeReranker()
+
+    from presentation.api.worker import JobWorker
+    from presentation.api.handlers import build_handlers
+
+    worker = JobWorker(app.state.jobs, app.state.registry,
+                       build_handlers(app.state.container, app.state.encode_lock))
+    # Whatever was running when the process died goes back in the queue before
+    # the loop starts, so a restart resumes rather than stranding work.
+    worker.recover()
+    worker.start()
+    app.state.worker = worker
+
+    try:
+        yield
+    finally:
+        worker.stop()
+        close_pool()
+
+
+app = FastAPI(
+    title="acervo",
+    summary="A semantic library of public-domain books. No LLM anywhere.",
+    version="3.0.0",
+    lifespan=lifespan,
+)
+
+app.include_router(health.router)
+
+
+def serve() -> None:
+    """Console script `acervo-api`. Binds 127.0.0.1 — there is no auth."""
+    import uvicorn
+    uvicorn.run(app, host=settings().api_host, port=settings().api_port)

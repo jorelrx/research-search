@@ -16,7 +16,7 @@ import presentation.cli.commands.ingest as ingest_command
 
 
 class _FakeContainer:
-    """Stands in for `presentation.cli.container.Container`: only
+    """Stands in for `presentation.container.Container`: only
     `ingest_book` is exercised by `ingest_command.run`."""
 
     def __init__(self, results: dict) -> None:

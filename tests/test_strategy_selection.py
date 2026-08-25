@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from presentation.cli.strategies import build_strategies, parse_strategy_names
+from presentation.strategies import build_strategies, parse_strategy_names
 
 
 def test_the_default_is_dense_plus_lexical():

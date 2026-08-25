@@ -42,7 +42,7 @@ from infrastructure.persistence.qdrant.repositories.book_vector_repository impor
 from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
     FragmentVectorRepository,
 )
-from presentation.cli.strategies import build_strategies, parse_strategy_names
+from presentation.strategies import build_strategies, parse_strategy_names
 
 
 @dataclass

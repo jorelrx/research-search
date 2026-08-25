@@ -1,0 +1,73 @@
+"""Is the acervo answerable right now, and is its index intact.
+
+The dense sample is here rather than in a separate endpoint because a zeroed
+index is exactly the failure that keeps every other check green: the points
+exist, the counts add up, and the search answers the wrong passage with
+confidence.
+"""
+from __future__ import annotations
+
+from fastapi import APIRouter, Request, Response
+
+from infrastructure.persistence.postgres.connection import available as postgres_available
+from infrastructure.persistence.qdrant.client import available as qdrant_available
+from infrastructure.persistence.qdrant.repositories.book_vector_repository import (
+    BookVectorRepository,
+)
+from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
+    FragmentVectorRepository,
+)
+
+router = APIRouter(tags=["health"])
+
+_SAMPLE = 256
+
+
+def _verdict(zeroed: int, inspected: int) -> str:
+    if inspected == 0:
+        return "empty"
+    if zeroed == 0:
+        return "ok"
+    if zeroed == inspected:
+        return "DEAD"
+    return f"{zeroed}/{inspected}"
+
+
+def _dense_sample() -> dict:
+    """Sampled, not swept — a sweep over both collections is a test's job
+    (`tests/test_dense_integrity_live.py`), not a health check's."""
+    try:
+        return {
+            "fragments": _verdict(*FragmentVectorRepository().zero_dense(limit=_SAMPLE)),
+            "books": _verdict(*BookVectorRepository().zero_dense(limit=_SAMPLE)),
+        }
+    except Exception as error:                                     # noqa: BLE001
+        return {"error": str(error)}
+
+
+@router.get("/health")
+def health(request: Request, response: Response) -> dict:
+    postgres_ok, postgres_detail = postgres_available()
+    qdrant_ok, qdrant_detail = qdrant_available()
+    if not (postgres_ok and qdrant_ok):
+        response.status_code = 503
+
+    # `getattr` rather than direct access: without the lifespan — which is how
+    # every fake-based test builds its client — app.state holds none of this,
+    # and a health check that raises is worse than one that says "not loaded".
+    state = request.app.state
+    embedder_loaded = getattr(state, "container", None) is not None
+    worker = getattr(state, "worker", None)
+
+    return {
+        "postgres": {"ok": postgres_ok, "detail": postgres_detail},
+        "qdrant": {"ok": qdrant_ok, "detail": qdrant_detail},
+        "models": {
+            "embedder": "loaded" if embedder_loaded else "not loaded",
+            # Deferred by design: it costs ~2GB most requests never use, so the
+            # first `rerank=true` pays for it.
+            "reranker": "loaded" if getattr(state, "reranker", None) else "deferred",
+        },
+        "worker": "running" if worker is not None else "not started",
+        "dense": _dense_sample() if (postgres_ok and qdrant_ok) else {},
+    }

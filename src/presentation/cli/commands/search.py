@@ -14,7 +14,7 @@ from application.retrieval.search_acervo import SearchAcervo
 from domain.retrieval.filters import Filters
 from infrastructure.config.settings import settings
 from infrastructure.persistence.postgres.connection import connect
-from presentation.cli import container
+from presentation import container
 from presentation.formatters.console import print_passages
 from presentation.formatters.json_output import as_json
 from presentation.progress.rich_reporter import RichProgress

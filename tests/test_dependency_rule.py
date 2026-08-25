@@ -17,12 +17,15 @@ FORBIDDEN = {
 THIRD_PARTY_BANNED_IN_DOMAIN = {
     "bs4", "psycopg", "qdrant_client", "neo4j", "FlagEmbedding",
     "torch", "requests", "openai", "dotenv", "spacy", "gliner", "glirel",
-    "rich",
+    "rich", "psycopg_pool",
 }
 
-# Rendering belongs to `presentation`. The `ProgressReporter` port exists so
-# that the ingestion use cases report progress without knowing about rich.
-RENDERING_BANNED_OUTSIDE_PRESENTATION = {"rich"}
+# Rendering and transport belong to `presentation`. The `ProgressReporter` port
+# exists so ingestion reports progress without knowing about rich; the same
+# argument bans HTTP — no use case may learn that a request is what called it.
+RENDERING_BANNED_OUTSIDE_PRESENTATION = {
+    "rich", "fastapi", "starlette", "pydantic", "uvicorn", "sse_starlette",
+}
 
 
 def _imported_roots(path: Path) -> set[str]:

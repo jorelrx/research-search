@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from typing import Any
 
-from presentation.cli.container import build
+from presentation.container import build
 from presentation.progress.rich_reporter import RichProgress
 
 
