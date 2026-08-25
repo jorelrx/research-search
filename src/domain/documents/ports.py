@@ -6,7 +6,7 @@ from typing import Protocol
 from domain.chunking.fragment import Fragment
 from domain.ingestion.ingestion_state import IngestionState
 
-from .book import Book
+from .book import Book, BookMetadata
 from .note import Note
 
 
@@ -47,3 +47,17 @@ class IngestionStateWriter(Protocol):
 
 class IngestionStateReader(Protocol):
     def state_of(self, book_id: int) -> IngestionState | None: ...
+
+
+class BookMetadataReader(Protocol):
+    """Reads the catalogue entry a book vector is built from.
+
+    A separate port from `BookWriter` because the three callers that need it —
+    ingestion, reindex and backfill — only read, and because reading it from
+    Postgres rather than from the parse means a rebuild never touches the
+    network.
+    """
+
+    def metadata_for(self, book_id: int) -> "BookMetadata | None": ...
+
+    def all_ids(self) -> list[int]: ...

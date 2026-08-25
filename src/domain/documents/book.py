@@ -61,3 +61,19 @@ class Book:
             coverage=structure.diagnostics.text_coverage,
             warnings=structure.diagnostics.warnings,
         )
+
+
+@dataclass
+class BookMetadata:
+    """The catalogue entry, flattened for embedding.
+
+    Separate from `Book` because `Book` carries parser diagnostics (strategy,
+    coverage, warnings) that have nothing to do with what a reader searches
+    for, and because authors live in another table — `Book` never held them.
+    """
+    id: int
+    title: str
+    subtitle: str
+    authors: list[str] = field(default_factory=list)
+    subjects: list[str] = field(default_factory=list)
+    languages: list[str] = field(default_factory=list)
