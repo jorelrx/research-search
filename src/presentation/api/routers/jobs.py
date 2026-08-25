@@ -66,6 +66,60 @@ def cancel_job(request: Request, job_id: str, response: Response) -> dict:
     return {"job_id": job_id, "state": job.state, "cancel_requested": True}
 
 
+def _stream_job_events(job_id: str, store, registry):
+    """One frame per state change, until the job reaches a terminal state.
+
+    Pulled out of `job_events` (rather than a nested closure) so a test can
+    drive it directly with `next()`/`close()` instead of going through a real
+    HTTP disconnect — the exact case this generator's cleanup has to get
+    right for.
+    """
+    # Already over: one frame from Postgres and out. Never hang a client on
+    # a job that will produce no further events.
+    current = store.get(job_id)
+    if current is not None and current.state in JobState.TERMINAL:
+        yield {"event": "state", "data": _to_out(current).model_dump_json()}
+        # Confirmed terminal: no more subscribers will ever need this
+        # snapshot. Safe to drop even though this generator never
+        # subscribed to the registry.
+        registry.drop(job_id)
+        return
+
+    listener = registry.subscribe(job_id)
+    try:
+        snapshot = registry.snapshot(job_id)
+        if snapshot is not None:
+            yield {"event": "progress", "data": json.dumps(snapshot)}
+        while True:
+            try:
+                frame = listener.get(timeout=_HEARTBEAT_SECONDS)
+            except queue.Empty:
+                # Proxies and browsers drop a silent stream. A comment
+                # frame keeps it open without pretending progress happened.
+                yield {"event": "heartbeat", "data": "{}"}
+                latest = store.get(job_id)
+                if latest is not None and latest.state in JobState.TERMINAL:
+                    yield {"event": "state",
+                           "data": _to_out(latest).model_dump_json()}
+                    registry.drop(job_id)
+                    return
+                continue
+
+            yield {"event": "progress", "data": json.dumps(frame)}
+            latest = store.get(job_id)
+            if latest is not None and latest.state in JobState.TERMINAL:
+                yield {"event": "state", "data": _to_out(latest).model_dump_json()}
+                registry.drop(job_id)
+                return
+    finally:
+        # Unsubscribing is always correct, no matter why the generator
+        # exited (client disconnect, terminal state, exception). Dropping
+        # the snapshot is NOT: another subscriber may still be watching a
+        # job that is still running, so `drop()` only happens above, on
+        # branches that have already confirmed terminal state.
+        registry.unsubscribe(job_id, listener)
+
+
 @router.get("/jobs/{job_id}/events")
 def job_events(request: Request, job_id: str):
     store, registry = _store(request), get_registry(request)
@@ -73,40 +127,4 @@ def job_events(request: Request, job_id: str):
     if job is None:
         raise HTTPException(status_code=404, detail=f"no job {job_id!r}")
 
-    def stream():
-        # Already over: one frame from Postgres and out. Never hang a client on
-        # a job that will produce no further events.
-        current = store.get(job_id)
-        if current is not None and current.state in JobState.TERMINAL:
-            yield {"event": "state", "data": _to_out(current).model_dump_json()}
-            return
-
-        listener = registry.subscribe(job_id)
-        try:
-            snapshot = registry.snapshot(job_id)
-            if snapshot is not None:
-                yield {"event": "progress", "data": json.dumps(snapshot)}
-            while True:
-                try:
-                    frame = listener.get(timeout=_HEARTBEAT_SECONDS)
-                except queue.Empty:
-                    # Proxies and browsers drop a silent stream. A comment
-                    # frame keeps it open without pretending progress happened.
-                    yield {"event": "heartbeat", "data": "{}"}
-                    latest = store.get(job_id)
-                    if latest is not None and latest.state in JobState.TERMINAL:
-                        yield {"event": "state",
-                               "data": _to_out(latest).model_dump_json()}
-                        return
-                    continue
-
-                yield {"event": "progress", "data": json.dumps(frame)}
-                latest = store.get(job_id)
-                if latest is not None and latest.state in JobState.TERMINAL:
-                    yield {"event": "state", "data": _to_out(latest).model_dump_json()}
-                    return
-        finally:
-            registry.unsubscribe(job_id, listener)
-            registry.drop(job_id)
-
-    return EventSourceResponse(stream())
+    return EventSourceResponse(_stream_job_events(job_id, store, registry))

@@ -102,3 +102,26 @@ def test_the_stream_of_a_finished_job_sends_one_frame_and_closes(
         assert response.status_code == 200
         body = "".join(response.iter_text())
     assert '"state": "completed"' in body or '"state":"completed"' in body
+
+
+def test_a_disconnecting_subscriber_does_not_wipe_the_snapshot_for_another() -> None:
+    """Two tabs watching the same still-running job: the first one closing its
+    stream must not blind the second to state the job is still producing.
+
+    `registry.drop()` is documented as forgetting a *finished* job's live
+    state. Wiring it into the generator's unconditional `finally` would fire
+    it on every disconnect, terminal or not — the first tab to leave would
+    erase the snapshot out from under a second tab still subscribed to a
+    job that is still `running`.
+    """
+    from presentation.api.routers.jobs import _stream_job_events
+
+    store = FakeStore([_job(state=JobState.RUNNING)])
+    registry = JobRegistry()
+    registry.put("j1", {"stage": "2/5 fragment", "done": 812})
+
+    first = _stream_job_events("j1", store, registry)
+    next(first)  # subscribes, then yields the initial snapshot as "progress"
+    first.close()  # the first tab disconnects mid-stream, on a job still running
+
+    assert registry.snapshot("j1") is not None
