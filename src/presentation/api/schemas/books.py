@@ -100,3 +100,29 @@ class DivisionMatch(BaseModel):
 class DivisionSearchOut(BaseModel):
     query: str
     divisions: list[DivisionMatch] = []
+
+
+class CandidateOut(BaseModel):
+    """A Gutendex result — outside the acervo until someone ingests it."""
+    id: int
+    title: str
+    authors: list[str] = []
+    languages: list[str] = []
+    subjects: list[str] = []
+    download_count: int | None = None
+    ingested: bool = False
+
+
+class DiscoverOut(BaseModel):
+    query: str
+    candidates: list[CandidateOut] = []
+
+
+class ParseOut(BaseModel):
+    book_id: int
+    title: str
+    strategy: str
+    confidence: float
+    coverage: float
+    warnings: list[str] = []
+    divisions: list[DivisionOut] = []
