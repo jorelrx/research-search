@@ -20,7 +20,9 @@ from infrastructure.persistence.postgres.repositories.job_repository import (
 )
 from presentation import container as composition
 from presentation.api.registry import JobRegistry
-from presentation.api.routers import books, discovery, fragments, gutendex, health, search
+from presentation.api.routers import (
+    books, discovery, fragments, gutendex, health, jobs, search,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +70,7 @@ app.include_router(discovery.router)
 app.include_router(gutendex.router)
 app.include_router(books.router)
 app.include_router(fragments.router)
+app.include_router(jobs.router)
 
 
 def serve() -> None:

@@ -1,0 +1,112 @@
+"""Job state, and the stream that follows it.
+
+The stream emits **state snapshots, not a log**: each frame is the whole job,
+so a slow client that misses frames loses nothing — only the latest matters.
+That is also why the registry can drop frames under backpressure without any
+recovery logic here.
+"""
+from __future__ import annotations
+
+import json
+import queue
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from sse_starlette.sse import EventSourceResponse
+
+from domain.jobs.job import Job, JobState
+from presentation.api.deps import get_jobs, get_registry
+from presentation.api.schemas.jobs import JobListOut, JobOut
+
+router = APIRouter(tags=["jobs"])
+
+_HEARTBEAT_SECONDS = 15.0
+
+
+def _store(request: Request):
+    return get_jobs(request)
+
+
+def _to_out(job: Job) -> JobOut:
+    return JobOut(**job.__dict__)
+
+
+@router.get("/jobs", response_model=JobListOut)
+def list_jobs(request: Request, limit: int = 50) -> JobListOut:
+    return JobListOut(jobs=[_to_out(job) for job in _store(request).list_jobs(limit)])
+
+
+@router.get("/jobs/{job_id}", response_model=JobOut)
+def get_job(request: Request, job_id: str) -> JobOut:
+    job = _store(request).get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"no job {job_id!r}")
+    return _to_out(job)
+
+
+@router.delete("/jobs/{job_id}")
+def cancel_job(request: Request, job_id: str, response: Response) -> dict:
+    """Queued: finished outright, nothing is running. Running: the flag goes up
+    and `JobProgress.advance` raises at the next fragment. Finished: 409 —
+    there is nothing to stop, and pretending otherwise hides a client bug."""
+    store = _store(request)
+    job = store.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"no job {job_id!r}")
+
+    if job.state in JobState.TERMINAL:
+        raise HTTPException(status_code=409,
+                            detail=f"job {job_id} already {job.state}")
+
+    if job.state == JobState.QUEUED:
+        store.finish(job_id, JobState.CANCELLED, error="cancelled before it started")
+        return {"job_id": job_id, "state": JobState.CANCELLED}
+
+    store.request_cancel(job_id)
+    response.status_code = 202
+    return {"job_id": job_id, "state": job.state, "cancel_requested": True}
+
+
+@router.get("/jobs/{job_id}/events")
+def job_events(request: Request, job_id: str):
+    store, registry = _store(request), get_registry(request)
+    job = store.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"no job {job_id!r}")
+
+    def stream():
+        # Already over: one frame from Postgres and out. Never hang a client on
+        # a job that will produce no further events.
+        current = store.get(job_id)
+        if current is not None and current.state in JobState.TERMINAL:
+            yield {"event": "state", "data": _to_out(current).model_dump_json()}
+            return
+
+        listener = registry.subscribe(job_id)
+        try:
+            snapshot = registry.snapshot(job_id)
+            if snapshot is not None:
+                yield {"event": "progress", "data": json.dumps(snapshot)}
+            while True:
+                try:
+                    frame = listener.get(timeout=_HEARTBEAT_SECONDS)
+                except queue.Empty:
+                    # Proxies and browsers drop a silent stream. A comment
+                    # frame keeps it open without pretending progress happened.
+                    yield {"event": "heartbeat", "data": "{}"}
+                    latest = store.get(job_id)
+                    if latest is not None and latest.state in JobState.TERMINAL:
+                        yield {"event": "state",
+                               "data": _to_out(latest).model_dump_json()}
+                        return
+                    continue
+
+                yield {"event": "progress", "data": json.dumps(frame)}
+                latest = store.get(job_id)
+                if latest is not None and latest.state in JobState.TERMINAL:
+                    yield {"event": "state", "data": _to_out(latest).model_dump_json()}
+                    return
+        finally:
+            registry.unsubscribe(job_id, listener)
+            registry.drop(job_id)
+
+    return EventSourceResponse(stream())

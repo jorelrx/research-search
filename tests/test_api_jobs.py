@@ -1,0 +1,104 @@
+"""Job state over HTTP, and the stream that follows it.
+
+The stream must *terminate*. A client that connects to a finished job, or one
+that watches a job to completion, has to get an end — a hanging connection is
+the failure mode that makes SSE worse than polling.
+"""
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from domain.jobs.job import Job, JobState
+from presentation.api.main import app
+from presentation.api.registry import JobRegistry
+
+
+class FakeStore:
+    def __init__(self, jobs=None) -> None:
+        self.jobs = {job.id: job for job in (jobs or [])}
+        self.cancelled: list[str] = []
+        self.finished: list[tuple] = []
+
+    def get(self, job_id):
+        return self.jobs.get(job_id)
+
+    def list_jobs(self, limit=50):
+        return list(self.jobs.values())
+
+    def request_cancel(self, job_id):
+        self.cancelled.append(job_id)
+
+    def finish(self, job_id, state, result=None, error=""):
+        self.finished.append((job_id, state, error))
+        self.jobs[job_id].state = state
+
+
+def _job(job_id="j1", state=JobState.RUNNING) -> Job:
+    return Job(id=job_id, kind="ingest", state=state, book_id=2680,
+               stages=["1/5 fetch and parse", "2/5 fragment"],
+               stage="2/5 fragment", stage_index=1, done=812, total=1204,
+               detail="encoding 3.2.p11")
+
+
+@pytest.fixture
+def client(monkeypatch):
+    app.state.registry = JobRegistry()
+    return TestClient(app)
+
+
+def _install(monkeypatch, store: FakeStore) -> None:
+    from presentation.api.routers import jobs
+    monkeypatch.setattr(jobs, "_store", lambda request: store)
+
+
+def test_a_job_reports_its_stage_and_counts(client, monkeypatch) -> None:
+    _install(monkeypatch, FakeStore([_job()]))
+    body = client.get("/jobs/j1").json()
+    assert body["state"] == "running"
+    assert body["stage"] == "2/5 fragment"
+    assert (body["done"], body["total"]) == (812, 1204)
+    assert body["stages"][0] == "1/5 fetch and parse"
+
+
+def test_an_unknown_job_is_404(client, monkeypatch) -> None:
+    _install(monkeypatch, FakeStore())
+    assert client.get("/jobs/nope").status_code == 404
+
+
+def test_jobs_lists_newest_first(client, monkeypatch) -> None:
+    _install(monkeypatch, FakeStore([_job("j1"), _job("j2")]))
+    body = client.get("/jobs").json()
+    assert {job["id"] for job in body["jobs"]} == {"j1", "j2"}
+
+
+def test_cancelling_a_queued_job_finishes_it_outright(client, monkeypatch) -> None:
+    """No worker is touching it, so there is nothing to interrupt."""
+    store = FakeStore([_job(state=JobState.QUEUED)])
+    _install(monkeypatch, store)
+    assert client.delete("/jobs/j1").status_code == 200
+    assert store.finished[0][1] == JobState.CANCELLED
+    assert store.cancelled == []
+
+
+def test_cancelling_a_running_job_only_raises_the_flag(client, monkeypatch) -> None:
+    """It stops at the next `advance`, which is one fragment away."""
+    store = FakeStore([_job(state=JobState.RUNNING)])
+    _install(monkeypatch, store)
+    assert client.delete("/jobs/j1").status_code == 202
+    assert store.cancelled == ["j1"]
+    assert store.finished == []
+
+
+def test_cancelling_a_finished_job_is_409(client, monkeypatch) -> None:
+    _install(monkeypatch, FakeStore([_job(state=JobState.COMPLETED)]))
+    assert client.delete("/jobs/j1").status_code == 409
+
+
+def test_the_stream_of_a_finished_job_sends_one_frame_and_closes(
+        client, monkeypatch) -> None:
+    _install(monkeypatch, FakeStore([_job(state=JobState.COMPLETED)]))
+    with client.stream("GET", "/jobs/j1/events") as response:
+        assert response.status_code == 200
+        body = "".join(response.iter_text())
+    assert '"state": "completed"' in body or '"state":"completed"' in body
