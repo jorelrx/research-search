@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable
 
 from application.chunking.chunk_book import ChunkBook
 from application.chunking.slice_windows import SliceWindows
@@ -59,6 +60,7 @@ class Container:
     store_book_vector: StoreBookVector
     book_vectors: BookVectorRepository
     embedding_model: EmbeddingModel
+    book_ids: Callable[[], list[int]]
 
 
 def build(progress: ProgressReporter | None = None,
@@ -145,4 +147,5 @@ def build(progress: ProgressReporter | None = None,
         store_book_vector=store_book_vector,
         book_vectors=book_vectors,
         embedding_model=embedding_model,
+        book_ids=books.all_ids,
     )

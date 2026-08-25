@@ -1,10 +1,94 @@
-"""Job handlers: what the worker runs for each `kind`.
+"""What the worker runs for each job kind.
 
-Filled in by the mutation endpoints (Task 15). Empty here so the lifespan can
-import it — a worker with no handlers fails a job cleanly rather than hanging.
+Each handler does two things and no more: rebind the use case to this job's
+reporter, and run it. The use cases themselves are untouched by the whole
+conversion — `IngestBook` still owns its five stage labels, `StoreVectors` still
+only counts inside whatever stage its caller opened.
+
+Every handler holds `encode_lock` for the duration. FlagEmbedding does not
+declare itself thread-safe, and a search handler on the threadpool can be
+encoding a query at the same moment.
 """
 from __future__ import annotations
 
+import copy
+
+from domain.jobs.job import Job, JobKind
+
+from .progress import JobProgress
+
 
 def build_handlers(container, encode_lock) -> dict:
-    return {}
+
+    def ingest(job: Job, progress: JobProgress) -> dict:
+        with encode_lock:
+            use_case = _with_progress(container.ingest_book, progress)
+            return use_case(job.book_id,
+                            reingest=bool(job.params.get("reingest", False)))
+
+    def reindex(job: Job, progress: JobProgress) -> dict:
+        with encode_lock:
+            use_case = _with_progress(container.reindex_book, progress)
+            return {"book_id": job.book_id, "vectors": use_case(job.book_id)}
+
+    def backfill(job: Job, progress: JobProgress) -> dict:
+        """One embed per book. Not a reindex: a reindex re-encodes thousands of
+        windows, and a missing catalogue vector costs one forward pass.
+
+        Owns its own single stage — unlike ingest/reindex, which delegate
+        entirely to a use case that already owns its stage numbering, nothing
+        else opens a stage for a pure backfill loop."""
+        store = container.store_book_vector
+        book_ids = (container.book_ids() if job.params.get("all")
+                    else store.missing())
+        progress.plan(["1/1 book vectors"])
+        progress.begin_stage("1/1 book vectors", total=len(book_ids))
+        written = 0
+        try:
+            with encode_lock:
+                for book_id in book_ids:
+                    progress.detail(f"encoding book {book_id}")
+                    if store(book_id):
+                        written += 1
+                    progress.advance()
+        finally:
+            progress.end_stage()
+        return {"books": written, "considered": len(book_ids)}
+
+    return {JobKind.INGEST: ingest, JobKind.REINDEX: reindex,
+            JobKind.BACKFILL: backfill}
+
+
+def _with_progress(use_case, progress):
+    """A copy of the use case reporting to this job.
+
+    The container built one instance at startup with a `NullProgress`; a job
+    needs its own reporter. `copy.copy` gives a shallow copy that shares every
+    expensive collaborator — the model, the repositories — and swaps only the
+    reporter.
+
+    Verified against the real dataclasses before writing this: `IngestBook`
+    has fields literally named `fetch_book` (a `FetchBook`) and `store_vectors`
+    (a `StoreVectors`), both of which declare their own `progress` field and
+    report inside whatever stage their caller opened. `ReindexBook` has
+    `store_vectors` but no `fetch_book`. `store_book_vector` — nested in both
+    — has no `progress` field at all (it does one encode, not a loop worth
+    reporting on), so the `hasattr` guard below correctly leaves it alone.
+
+    `copy.copy` rather than `dataclasses.replace`: both give the same shallow
+    copy for the real (non-frozen) dataclasses this runs against in
+    production, but `replace` refuses anything that is not itself a
+    dataclass, and `tests/test_job_handlers.py` rebinds progress onto plain
+    Recorder doubles that are not dataclasses at all.
+    """
+    def _rebind(obj):
+        clone = copy.copy(obj)
+        clone.progress = progress
+        return clone
+
+    clone = _rebind(use_case)
+    for name in ("store_vectors", "fetch_book"):
+        inner = getattr(clone, name, None)
+        if inner is not None and hasattr(inner, "progress"):
+            setattr(clone, name, _rebind(inner))
+    return clone
