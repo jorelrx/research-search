@@ -1,6 +1,7 @@
 """PostgreSQL connection. Connects, nothing else."""
 from __future__ import annotations
 
+import threading
 from contextlib import contextmanager
 from typing import Iterator
 
@@ -10,6 +11,7 @@ from psycopg_pool import ConnectionPool
 from infrastructure.config.settings import settings
 
 _pool: ConnectionPool | None = None
+_pool_lock = threading.Lock()
 
 
 def pool() -> ConnectionPool:
@@ -21,9 +23,11 @@ def pool() -> ConnectionPool:
     """
     global _pool
     if _pool is None:
-        _pool = ConnectionPool(settings().postgres_dsn, min_size=1,
-                               max_size=settings().postgres_pool_size,
-                               open=True)
+        with _pool_lock:
+            if _pool is None:
+                _pool = ConnectionPool(settings().postgres_dsn, min_size=1,
+                                       max_size=settings().postgres_pool_size,
+                                       open=True)
     return _pool
 
 

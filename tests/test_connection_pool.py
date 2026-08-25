@@ -6,6 +6,8 @@ and none of them should learn that a pool appeared underneath.
 from __future__ import annotations
 
 import inspect
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from infrastructure.persistence.postgres import connection
 
@@ -19,6 +21,29 @@ def test_pool_is_created_once() -> None:
     first = connection.pool()
     second = connection.pool()
     assert first is second
+
+
+def test_pool_is_thread_safe() -> None:
+    """Concurrent threads all get the same pool instance (no leak on cold start)."""
+    connection.close_pool()
+    pools: list[object] = []
+    lock = threading.Lock()
+
+    def get_pool() -> None:
+        p = connection.pool()
+        with lock:
+            pools.append(p)
+
+    # Spin up multiple threads that all call pool() concurrently
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        futures = [executor.submit(get_pool) for _ in range(8)]
+        for future in futures:
+            future.result()
+
+    # All threads should have gotten the same pool instance
+    assert len(pools) == 8
+    first_pool = pools[0]
+    assert all(p is first_pool for p in pools), "All threads must get the same pool instance"
 
 
 def test_available_does_not_use_the_pool() -> None:
