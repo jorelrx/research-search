@@ -1,0 +1,103 @@
+{
+  "book": 55201,
+  "title": "The Republic of Plato",
+  "language": "en",
+  "queries": [
+    {
+      "id": "ph-55201-to-be-sure-we",
+      "kind": "phrase",
+      "question": "To be sure we shall, he replied",
+      "expect": {
+        "contains": "To be sure we shall, he replied"
+      },
+      "anchor_books": [
+        55201
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "ph-55201-certainly-he-said-what",
+      "kind": "phrase",
+      "question": "Certainly, he said, what you say is true",
+      "expect": {
+        "contains": "Certainly, he said, what you say is true"
+      },
+      "anchor_books": [
+        55201
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "st-55201-that-is-not-to",
+      "kind": "phrase_stopword",
+      "question": "That is not to be denied",
+      "expect": {
+        "contains": "That is not to be denied"
+      },
+      "anchor_books": [
+        55201
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "st-55201-as-being-the-same",
+      "kind": "phrase_stopword",
+      "question": "As being the same with knowledge, or another faculty",
+      "expect": {
+        "contains": "As being the same with knowledge, or another faculty"
+      },
+      "anchor_books": [
+        55201
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "st-55201-but-then-they-never",
+      "kind": "phrase_stopword",
+      "question": "But then they never knew this to be the greatest of pleasures until they were ill",
+      "expect": {
+        "contains": "But then they never knew this to be the greatest of pleasures until they were ill"
+      },
+      "anchor_books": [
+        55201
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-55201-allegory",
+      "kind": "rare_term",
+      "question": "Allegory",
+      "expect": {
+        "contains": "Allegory"
+      },
+      "anchor_books": [
+        55201
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-55201-asclepiads",
+      "kind": "rare_term",
+      "question": "Asclepiads",
+      "expect": {
+        "contains": "Asclepiads"
+      },
+      "anchor_books": [
+        55201
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-55201-atreus",
+      "kind": "rare_term",
+      "question": "Atreus",
+      "expect": {
+        "contains": "Atreus"
+      },
+      "anchor_books": [
+        55201
+      ],
+      "source": "generated"
+    }
+  ]
+}
