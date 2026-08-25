@@ -28,12 +28,20 @@ class FakeParse:
         return structure
 
 
+class FakeBooks:
+    """Nothing ingested — the default, so existing assertions of
+    `ingested is False` stay meaningful without touching a real database."""
+    def all_ids(self):
+        return []
+
+
 @pytest.fixture
 def client(monkeypatch):
     from presentation.api.routers import gutendex
     monkeypatch.setattr(gutendex, "_discover", lambda request: FakeDiscover())
     monkeypatch.setattr(gutendex, "_parse", lambda request: FakeParse())
     monkeypatch.setattr(gutendex, "_tree_of", lambda structure: [])
+    monkeypatch.setattr(gutendex, "_books", lambda request: FakeBooks())
     return TestClient(app)
 
 
@@ -63,3 +71,31 @@ def test_a_book_gutenberg_does_not_have_is_404(client, monkeypatch) -> None:
 
     monkeypatch.setattr(gutendex, "_parse", lambda request: Missing())
     assert client.get("/books/999999/parse").status_code == 404
+
+
+def test_discover_reports_real_ingestion_status(client, monkeypatch) -> None:
+    """`ingested` must come from the acervo's own catalogue, not from a key
+    Gutendex never sends — a candidate already in the acervo reports `True`,
+    one that isn't reports `False`, both from the same response."""
+    from presentation.api.routers import gutendex
+
+    class TwoCandidates:
+        def __call__(self, term, limit=5):
+            return [
+                {"id": 2680, "title": "Meditations"},
+                {"id": 1656, "title": "Mother Night"},
+            ]
+
+    class OneIngested:
+        def get(self, book_id):
+            return object() if book_id == 2680 else None
+
+        def all_ids(self):
+            return [2680]
+
+    monkeypatch.setattr(gutendex, "_discover", lambda request: TwoCandidates())
+    monkeypatch.setattr(gutendex, "_books", lambda request: OneIngested())
+
+    body = client.get("/discover", params={"q": "stoicism"}).json()
+    by_id = {c["id"]: c["ingested"] for c in body["candidates"]}
+    assert by_id == {2680: True, 1656: False}

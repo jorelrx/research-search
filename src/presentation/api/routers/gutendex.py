@@ -26,14 +26,25 @@ def _parse(request: Request):
     return get_container(request).parse_document
 
 
-def _candidate_of(row: dict) -> CandidateOut:
+def _books(request: Request):
+    """`Container` has no `books` field — `books.py` reaches straight for the
+    repository the same way, inline, rather than adding one for a single
+    caller."""
+    from infrastructure.persistence.postgres.repositories.book_repository import (
+        BookRepository,
+    )
+    return BookRepository()
+
+
+def _candidate_of(row: dict, ingested_ids: set[int]) -> CandidateOut:
     """`DiscoverBooks` hands back raw Gutendex API results, not a shape tailored
     to this endpoint: `authors` there is a list of `{"name": ..., ...}` objects
     (Gutendex's own contributor records), and there is no `ingested` flag —
-    Gutendex has no idea what this acervo has ingested. Flatten the former,
-    default the latter (`CandidateOut.ingested` already defaults to `False`).
-    A test double that hands back an already-flat `authors: [str, ...]` list
-    passes through unchanged.
+    Gutendex has no idea what this acervo has ingested. Flatten the former;
+    the latter is decided against the acervo's own catalogue (`ingested_ids`),
+    never trusted from the row itself — nothing in the Gutendex response could
+    tell it apart from a hardcoded default. A test double that hands back an
+    already-flat `authors: [str, ...]` list passes through unchanged.
     """
     authors = row.get("authors", [])
     if authors and isinstance(authors[0], dict):
@@ -42,7 +53,7 @@ def _candidate_of(row: dict) -> CandidateOut:
         id=row["id"], title=row.get("title", ""), authors=authors,
         languages=row.get("languages", []), subjects=row.get("subjects", []),
         download_count=row.get("download_count"),
-        ingested=row.get("ingested", False),
+        ingested=row["id"] in ingested_ids,
     )
 
 
@@ -88,7 +99,11 @@ def _tree_of(structure) -> list[dict]:
 def discover(request: Request, q: str = Query(min_length=1),
              limit: int = Query(default=10, ge=1, le=50)) -> DiscoverOut:
     results = _discover(request)(q, limit=limit)
-    return DiscoverOut(query=q, candidates=[_candidate_of(row) for row in results])
+    ingested_ids = set(_books(request).all_ids())
+    return DiscoverOut(
+        query=q,
+        candidates=[_candidate_of(row, ingested_ids) for row in results],
+    )
 
 
 @router.get("/books/{book_id}/parse", response_model=ParseOut)
