@@ -1,0 +1,71 @@
+"""Catalogue shapes. Deliberately flat: an agent pasting these into a draft
+wants title, author and a citable path, not a nested object graph."""
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class BookSummary(BaseModel):
+    id: int
+    title: str
+    authors: list[str] = []
+    languages: list[str] = []
+    subjects: list[str] = []
+    fragments: int | None = None
+    stage: str = ""
+    dense: str = Field(default="", description="ok, DEAD, or n/total sampled.")
+
+
+class BookListOut(BaseModel):
+    total: int
+    books: list[BookSummary]
+
+
+class BookDetail(BookSummary):
+    subtitle: str = ""
+    publication_year: int | None = None
+    coverage: float | None = None
+    parse_strategy: str = ""
+    confidence: float | None = None
+    warnings: list[str] = []
+    url: str = ""
+
+
+class DivisionOut(BaseModel):
+    path: str
+    title: str
+    label: str = ""
+    depth: int
+    type: str = ""
+    role: str = ""
+    voice: str = ""
+    synthetic: bool = False
+    confidence: float | None = None
+    fragment_count: int
+    word_count: int
+    children: list["DivisionOut"] = []
+
+
+class DivisionTreeOut(BaseModel):
+    book_id: int
+    divisions: list[DivisionOut]
+
+
+class FragmentOut(BaseModel):
+    book_id: int
+    path: str
+    breadcrumb: str
+    text: str
+    role: str
+    voice: str
+    language: str
+    word_count: int
+    anchor: str = ""
+    neighbours: list[str] | None = None
+
+
+class FragmentPageOut(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[FragmentOut]

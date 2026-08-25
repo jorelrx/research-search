@@ -1,0 +1,128 @@
+"""The catalogue: what is in the acervo, and what is in each book."""
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Query, Request
+
+from infrastructure.persistence.postgres.repositories.division_repository import (
+    DivisionRepository,
+)
+from infrastructure.persistence.postgres.repositories.ingestion_repository import (
+    IngestionStateRepository,
+)
+from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
+    FragmentVectorRepository,
+)
+from presentation.api.schemas.books import (
+    BookDetail, BookListOut, BookSummary, DivisionTreeOut, FragmentOut,
+)
+
+router = APIRouter(tags=["catalogue"])
+
+_DENSE_SAMPLE = 64
+
+
+def _books(request: Request):
+    from infrastructure.persistence.postgres.repositories.book_repository import (
+        BookRepository,
+    )
+    return BookRepository()
+
+
+def _fragments(request: Request):
+    from infrastructure.persistence.postgres.repositories.fragment_repository import (
+        FragmentRepository,
+    )
+    return FragmentRepository()
+
+
+def _divisions(request: Request):
+    return DivisionRepository()
+
+
+def _authors_of(books_repository, book_id: int) -> list[str]:
+    """`metadata_for` is a `BookRepository` method, not part of the minimal
+    fake a unit test wires in place of it — read it defensively so a fake
+    that only covers `list_all`/`get` still works."""
+    metadata_for = getattr(books_repository, "metadata_for", None)
+    if metadata_for is None:
+        return []
+    metadata = metadata_for(book_id)
+    return list(metadata.authors) if metadata else []
+
+
+def _stage_of(book_id: int) -> str:
+    state = IngestionStateRepository().state_of(book_id)
+    return state.stage if state else ""
+
+
+def _dense_of(book_id: int) -> str:
+    """Sampled per book, the same 64 the CLI's `list` used.
+
+    A sample is not proof — sampling is what let the index die twice — but the
+    sweep belongs to `tests/test_dense_integrity_live.py`, not to a listing.
+    """
+    try:
+        zeroed, inspected = FragmentVectorRepository().zero_dense(
+            book_id=book_id, limit=_DENSE_SAMPLE)
+    except Exception:                                              # noqa: BLE001
+        return "unknown"
+    if inspected == 0:
+        return "empty"
+    if zeroed == 0:
+        return "ok"
+    return "DEAD" if zeroed == inspected else f"{zeroed}/{inspected}"
+
+
+@router.get("/books", response_model=BookListOut)
+def list_books(request: Request) -> BookListOut:
+    books = _books(request).list_all()
+    return BookListOut(total=len(books), books=[
+        BookSummary(id=b.id, title=b.title, languages=b.languages,
+                    subjects=b.subjects, stage=_stage_of(b.id),
+                    dense=_dense_of(b.id))
+        for b in books
+    ])
+
+
+@router.get("/books/{book_id}", response_model=BookDetail)
+def get_book(request: Request, book_id: int) -> BookDetail:
+    books_repository = _books(request)
+    book = books_repository.get(book_id)
+    if book is None:
+        raise HTTPException(status_code=404, detail=f"book {book_id} not ingested")
+    return BookDetail(
+        id=book.id, title=book.title, subtitle=book.subtitle,
+        authors=_authors_of(books_repository, book_id),
+        languages=book.languages, subjects=book.subjects,
+        publication_year=book.publication_year, coverage=book.coverage,
+        parse_strategy=book.strategy, confidence=book.confidence,
+        warnings=list(book.warnings or []), url=book.gutenberg_url,
+        stage=_stage_of(book_id), dense=_dense_of(book_id),
+    )
+
+
+@router.get("/books/{book_id}/divisions", response_model=DivisionTreeOut)
+def book_divisions(request: Request, book_id: int) -> DivisionTreeOut:
+    if _books(request).get(book_id) is None:
+        raise HTTPException(status_code=404, detail=f"book {book_id} not ingested")
+    return DivisionTreeOut(book_id=book_id,
+                           divisions=_divisions(request).tree(book_id))
+
+
+@router.get("/books/{book_id}/fragments/{path}", response_model=FragmentOut)
+def get_fragment(request: Request, book_id: int, path: str,
+                 radius: int = Query(default=1, ge=0, le=5)) -> FragmentOut:
+    """One passage by canonical path — the citation endpoint."""
+    repository = _fragments(request)
+    fragment = repository.one(book_id, path)
+    if fragment is None:
+        raise HTTPException(status_code=404,
+                            detail=f"no fragment {path!r} in book {book_id}")
+    around = repository.neighbours(book_id, fragment.global_order, radius) if radius else []
+    return FragmentOut(
+        book_id=fragment.book_id, path=fragment.path,
+        breadcrumb=fragment.breadcrumb, text=fragment.text, role=fragment.role,
+        voice=fragment.voice, language=fragment.language,
+        word_count=fragment.word_count, anchor=fragment.anchor,
+        neighbours=[f.text for f in around],
+    )
