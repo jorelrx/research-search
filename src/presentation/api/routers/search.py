@@ -1,0 +1,128 @@
+"""`GET /search` — question plus filters, ranked. Read-only except for the
+unanswered-question log.
+
+Two things happen here that do not happen in `SearchAcervo`:
+
+1. the strategy set becomes a per-request choice rather than process-wide
+   configuration, which is what `STRATEGIES` as an environment variable could
+   never be;
+2. a search where *every* strategy failed becomes a 503. `SearchAcervo` returns
+   an empty list either way, and in a terminal that reads as "nothing found".
+   To an agent it reads as "the acervo does not cover this", which is a lie
+   when the truth is that Qdrant is down.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import replace
+
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+
+from application.retrieval.search_acervo import SearchAcervo
+from domain.retrieval.filters import Filters
+from presentation.api.deps import get_container, get_reranker
+from presentation.api.schemas.search import PassageOut, SearchOut
+from presentation.strategies import KNOWN, build_strategies, parse_strategy_names
+from shared.utils.text import truncate_words
+
+router = APIRouter(tags=["search"])
+
+
+def _search_for(request: Request, names: list[str] | None) -> SearchAcervo:
+    """The wired SearchAcervo, with the requested strategies swapped in.
+
+    Everything expensive is shared: the embedding model, the hydrator and the
+    neighbourhood come from the container built once at startup. Only the
+    strategy list is per-request, and building it is cheap — the adapters hold
+    no state beyond a collection name.
+    """
+    base = get_container(request).search_acervo
+    if not names:
+        return base
+    return replace_strategies(base, build_strategies(names))
+
+
+def replace_strategies(search: SearchAcervo, strategies) -> SearchAcervo:
+    return replace(search, strategies=strategies)
+
+
+@router.get("/search", response_model=SearchOut)
+def search(
+    request: Request,
+    response: Response,
+    q: str = Query(min_length=1, description="The question. Required."),
+    strategy: str | None = Query(
+        default=None,
+        description=f"Comma-separated subset of {', '.join(KNOWN)}. "
+                    "`lexical` reads Postgres only; `dense`/`sparse` read "
+                    "Qdrant only. Defaults to the configured set."),
+    book: list[int] = Query(default=[]),
+    author: list[str] = Query(default=[]),
+    language: str | None = None,
+    role: str | None = None,
+    voice: str | None = None,
+    top: int | None = None,
+    excerpt: int = Query(default=120, ge=0,
+                         description="Words per passage. 0 returns the whole text."),
+    rerank: bool = False,
+    explain: bool = False,
+    neighbours: bool = False,
+) -> SearchOut:
+    try:
+        names = parse_strategy_names(strategy) if strategy else None
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+    search_acervo = _search_for(request, names)
+    if rerank:
+        search_acervo = replace_reranker(search_acervo, get_reranker(request))
+
+    filters = Filters(books=list(book), authors=list(author), language=language,
+                      role=role, voice=voice)
+
+    started = time.perf_counter()
+    passages, candidates, warnings = search_acervo(q, filters, top=top)
+    took_ms = int((time.perf_counter() - started) * 1000)
+
+    # Every strategy warned and nothing came back: this is a broken acervo, not
+    # an unanswered question, so it must not be logged as one either.
+    if not passages and len(warnings) >= len(search_acervo.strategies) and warnings:
+        response.status_code = 503
+        return SearchOut(question=q, took_ms=took_ms, candidates=candidates,
+                         warnings=warnings, passages=[])
+
+    if not passages:
+        # `getattr` rather than `get_container` directly: a test that fakes
+        # `_search_for` and never runs the lifespan has no container to log
+        # to, and "nothing matched" must still answer 200 without one.
+        container = getattr(request.app.state, "container", None)
+        if container is not None:
+            container.log_unanswered(q)
+
+    return SearchOut(
+        question=q, took_ms=took_ms, candidates=candidates, warnings=warnings,
+        passages=[_to_out(passage, excerpt, explain, neighbours)
+                  for passage in passages],
+    )
+
+
+def replace_reranker(search: SearchAcervo, reranker) -> SearchAcervo:
+    return replace(search, reranker=reranker)
+
+
+def _to_out(passage, excerpt: int, explain: bool, neighbours: bool) -> PassageOut:
+    fragment = passage.fragment
+    return PassageOut(
+        path=fragment.path,
+        book_id=fragment.book_id,
+        book_title=passage.book_title,
+        authors=list(passage.author_names),
+        breadcrumb=fragment.breadcrumb,
+        text=fragment.text if excerpt == 0 else truncate_words(fragment.text, excerpt),
+        url=passage.url,
+        score=passage.score,
+        rerank_score=getattr(passage, "rerank_score", None),
+        strategies=passage.scores_by_strategy if explain else None,
+        neighbours=[n.text for n in getattr(passage, "neighbours", [])]
+                   if neighbours else None,
+    )

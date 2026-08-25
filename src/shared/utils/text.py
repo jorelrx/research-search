@@ -24,3 +24,11 @@ def slug(text: str) -> str:
             c if c.isalnum() else " " for c in clean
         ).split()
     )
+
+
+def truncate_words(text: str, limit: int) -> str:
+    """First `limit` words, with an ellipsis when anything was cut."""
+    words = text.split()
+    if len(words) <= limit:
+        return text
+    return " ".join(words[:limit]) + " …"

@@ -20,7 +20,7 @@ from infrastructure.persistence.postgres.repositories.job_repository import (
 )
 from presentation import container as composition
 from presentation.api.registry import JobRegistry
-from presentation.api.routers import health
+from presentation.api.routers import health, search
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +63,7 @@ app = FastAPI(
 )
 
 app.include_router(health.router)
+app.include_router(search.router)
 
 
 def serve() -> None:
