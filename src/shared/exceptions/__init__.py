@@ -23,3 +23,14 @@ class ZeroDenseVector(AcervoError):
     points on 2026-08-03, 100% of them on 2026-08-24. See
     `docs/medicoes/2026-08-03-incidente-vetores-zerados.txt`.
     """
+
+
+class JobCancelled(AcervoError):
+    """A running job was asked to stop.
+
+    Raised from inside `ProgressReporter.advance`, the one call every long loop
+    already makes. That is why cancellation needed no cancel token threaded
+    through the use cases: every stage of `IngestBook` closes under
+    `except BaseException` and re-raises, so this propagates cleanly and leaves
+    no stage half-open.
+    """
