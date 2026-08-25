@@ -15,6 +15,7 @@ from application.retrieval.neighborhood import Neighborhood
 from application.retrieval.prepare_query import PrepareQuery
 from application.retrieval.search_acervo import SearchAcervo
 from application.vector_store.reindex_book import ReindexBook
+from application.vector_store.store_book_vector import StoreBookVector
 from application.vector_store.store_vectors import StoreVectors
 from domain.chunking.chunking_policy import ChunkingPolicy, WindowPolicy
 from shared.contracts.progress import NullProgress, ProgressReporter
@@ -35,6 +36,9 @@ from infrastructure.persistence.postgres.repositories.note_repository import Not
 from infrastructure.persistence.postgres.repositories.passage_hydration_repository import (
     PassageHydrationRepository,
 )
+from infrastructure.persistence.qdrant.repositories.book_vector_repository import (
+    BookVectorRepository,
+)
 from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
     FragmentVectorRepository,
 )
@@ -51,6 +55,7 @@ class Container:
     source: GutendexSource
     log_unanswered: LogUnanswered
     reindex_book: ReindexBook
+    store_book_vector: StoreBookVector
 
 
 def build(progress: ProgressReporter | None = None,
@@ -75,6 +80,10 @@ def build(progress: ProgressReporter | None = None,
     vectors = FragmentVectorRepository(progress=progress)
     state = IngestionStateRepository()
 
+    book_vectors = BookVectorRepository()
+    store_book_vector = StoreBookVector(
+        metadata=books, vectors=book_vectors, embedding_model=embedding_model)
+
     remove_book = RemoveBook(
         vectors=FragmentVectorRepository(), fragments=fragments, books=books,
     )
@@ -89,6 +98,7 @@ def build(progress: ProgressReporter | None = None,
             SliceWindows(WindowPolicy(
                 target=s.window_target, overlap_sentences=s.window_overlap_sentences)),
             progress=progress, inventory=vectors),
+        store_book_vector=store_book_vector,
         state=state, state_reader=state, remove_book=remove_book,
         chunker_version=s.chunker_version, model_version=s.embedding_model,
         min_coverage=s.min_coverage, progress=progress,
@@ -104,6 +114,7 @@ def build(progress: ProgressReporter | None = None,
             SliceWindows(WindowPolicy(
                 target=s.window_target, overlap_sentences=s.window_overlap_sentences)),
             progress=progress),
+        store_book_vector=store_book_vector,
         progress=progress,
     )
 
@@ -128,4 +139,5 @@ def build(progress: ProgressReporter | None = None,
         source=source,
         log_unanswered=LogUnanswered(FileUnansweredLog()),
         reindex_book=reindex_book,
+        store_book_vector=store_book_vector,
     )

@@ -7,6 +7,7 @@ from typing import Literal, Protocol
 
 from application.chunking.chunk_book import ChunkBook
 from application.documents.fetch_book import FetchBook
+from application.vector_store.store_book_vector import StoreBookVector
 from application.vector_store.store_vectors import StoreVectors
 from domain.chunking.fragment import Fragment
 from domain.documents.ports import (
@@ -18,12 +19,13 @@ from shared.contracts.progress import NullProgress, ProgressReporter
 from shared.exceptions import InsufficientCoverage
 
 # Kept short on purpose: a long label squeezes the bar's own columns, and the
-# panel shows all four at once.
+# panel shows all five at once.
 _STAGE_LABELS = (
-    "1/4 fetch and parse",
-    "2/4 fragment",
-    "3/4 text to Postgres",
-    "4/4 vectors to Qdrant",
+    "1/5 fetch and parse",
+    "2/5 fragment",
+    "3/5 text to Postgres",
+    "4/5 vectors to Qdrant",
+    "5/5 book vector",
 )
 
 class BookStructureWriter(Protocol):
@@ -45,6 +47,9 @@ class IngestBook:
     structure_writer: BookStructureWriter
     fragments: FragmentWriter
     store_vectors: StoreVectors
+    # Runs after stage 3 has written the book and its authors: it reads the
+    # catalogue entry back out of Postgres rather than from the parse.
+    store_book_vector: StoreBookVector
     state: IngestionStateWriter
     state_reader: IngestionStateReader
     remove_book: BookRemover
@@ -127,6 +132,14 @@ class IngestBook:
             self.progress.end_stage()
             raise
         self.progress.end_stage(f"{sent} vectors")
+
+        self.progress.begin_stage(_STAGE_LABELS[4])
+        try:
+            self.store_book_vector(book_id)
+        except BaseException:
+            self.progress.end_stage()
+            raise
+        self.progress.end_stage()
 
         self.state.mark_stage(book_id, stage.COMPLETED, stage.OK)
         self.progress.note(f"done: {saved} fragments · {sent} vectors")

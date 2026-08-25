@@ -62,7 +62,7 @@ def _fragment(number: int, indexable: bool = True):
     )
 
 
-def _ingest_book(progress, fragments, store_vectors=None):
+def _ingest_book(progress, fragments, store_vectors=None, store_book_vector=None):
     return IngestBook(
         fetch_book=lambda book_id: (SimpleNamespace(id=book_id), _structure()),
         chunk_book=lambda structure: fragments,
@@ -70,6 +70,7 @@ def _ingest_book(progress, fragments, store_vectors=None):
         structure_writer=SimpleNamespace(save_structure=lambda s, f: None),
         fragments=SimpleNamespace(save_many=lambda f: len(f)),
         store_vectors=store_vectors or (lambda f: len(f)),
+        store_book_vector=store_book_vector or (lambda book_id: True),
         state=SimpleNamespace(mark_stage=lambda *a, **k: None),
         state_reader=SimpleNamespace(state_of=lambda book_id: None),
         remove_book=lambda book_id: None,
@@ -80,14 +81,14 @@ def _ingest_book(progress, fragments, store_vectors=None):
     )
 
 
-def test_ingest_opens_and_closes_all_four_stages() -> None:
+def test_ingest_opens_and_closes_all_five_stages() -> None:
     progress = SpyProgress()
     _ingest_book(progress, [_fragment(1), _fragment(2)])(book_id=1342)
 
     labels = [call[1] for call in progress.calls if call[0] == "begin_stage"]
-    assert len(labels) == 4
-    assert labels[0].startswith("1/4") and labels[3].startswith("4/4")
-    assert progress.names().count("end_stage") == 4
+    assert len(labels) == 5
+    assert labels[0].startswith("1/5") and labels[4].startswith("5/5")
+    assert progress.names().count("end_stage") == 5
 
 
 def test_ingest_below_coverage_still_closes_the_stage_it_opened() -> None:
@@ -112,6 +113,7 @@ def test_ingest_reports_no_progress_by_default() -> None:
         structure_writer=SimpleNamespace(save_structure=lambda s, f: None),
         fragments=SimpleNamespace(save_many=lambda f: len(f)),
         store_vectors=lambda f: 1,
+        store_book_vector=lambda book_id: True,
         state=SimpleNamespace(mark_stage=lambda *a, **k: None),
         state_reader=SimpleNamespace(state_of=lambda book_id: None),
         remove_book=lambda book_id: None,
@@ -265,13 +267,13 @@ def test_rich_progress_survives_an_exception_inside_a_stage() -> None:
             raise ValueError("qdrant down")
 
 
-def test_ingest_announces_all_four_stages_before_the_first_one_runs() -> None:
+def test_ingest_announces_all_five_stages_before_the_first_one_runs() -> None:
     progress = SpyProgress()
     _ingest_book(progress, [_fragment(1)])(book_id=1342)
 
     planned = [call for call in progress.calls if call[0] == "plan"]
     assert len(planned) == 1
-    assert len(planned[0][1]) == 4
+    assert len(planned[0][1]) == 5
     assert progress.calls.index(planned[0]) < progress.names().index("begin_stage")
 
 

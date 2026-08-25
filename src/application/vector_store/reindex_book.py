@@ -13,11 +13,13 @@ from dataclasses import dataclass, field
 from domain.documents.ports import FragmentReader
 from shared.contracts.progress import NullProgress, ProgressReporter
 from shared.exceptions import SourceNotFound
+from .store_book_vector import StoreBookVector
 from .store_vectors import StoreVectors
 
 _STAGE_LABELS = (
-    "1/2 fragments from Postgres",
-    "2/2 vectors to Qdrant",
+    "1/3 fragments from Postgres",
+    "2/3 vectors to Qdrant",
+    "3/3 book vector",
 )
 
 
@@ -28,6 +30,10 @@ class ReindexBook:
     # windows already in Qdrant, which is precisely what a rebuild distrusts.
     # Without one it wipes the book first, so no orphan survives the rewrite.
     store_vectors: StoreVectors
+    # A rebuild distrusts what Qdrant holds, and the catalogue vector is in
+    # Qdrant too — so it is rewritten unconditionally, exactly like the
+    # fragment windows.
+    store_book_vector: StoreBookVector
     # This use case knows the stage names and their numbering, so it opens and
     # closes them; StoreVectors only counts fragments inside stage 2.
     progress: ProgressReporter = field(default_factory=NullProgress)
@@ -57,6 +63,12 @@ class ReindexBook:
         self.progress.begin_stage(_STAGE_LABELS[1])
         try:
             written = self.store_vectors(fragments)
+        finally:
+            self.progress.end_stage()
+
+        self.progress.begin_stage(_STAGE_LABELS[2])
+        try:
+            self.store_book_vector(book_id)
         finally:
             self.progress.end_stage()
 

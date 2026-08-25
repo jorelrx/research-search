@@ -43,6 +43,7 @@ class Spy:
         self.fetched: list[int] = []
         self.removed: list[int] = []
         self.vectorised = 0
+        self.book_vectorised: list[int] = []
         self.marked: list[tuple[int, str, str]] = []
 
     # IngestionStateReader
@@ -71,6 +72,11 @@ class Spy:
     def store(self, fragments: list[Fragment]) -> int:
         self.vectorised += 1
         return 4
+
+    # StoreBookVector
+    def store_book_vector(self, book_id: int) -> bool:
+        self.book_vectorised.append(book_id)
+        return True
 
     # BookWriter / BookStructureWriter / FragmentWriter
     def save(self, book) -> None: ...
@@ -108,6 +114,7 @@ def _use_case(spy: Spy, progress: SpyProgress | None = None) -> IngestBook:
     kwargs = dict(
         fetch_book=spy.fetch, chunk_book=spy.chunk, books=spy,
         structure_writer=spy, fragments=spy, store_vectors=spy.store,
+        store_book_vector=spy.store_book_vector,
         state=spy, state_reader=spy, remove_book=spy.remove,
         chunker_version=CHUNKER, model_version=MODEL, min_coverage=0.90,
     )
