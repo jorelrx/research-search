@@ -1,17 +1,16 @@
-"""acervo — single entrypoint for the semantic library."""
+"""`acervo` — the two databases' lifecycle, and nothing else.
+
+Everything that touches the acervo itself moved to the HTTP API
+(`acervo-api`): search, catalogue, ingestion, removal, reindexing. What is left
+here needs a local shell — starting containers, wiping bind-mounted data — and
+would be strange over a network.
+"""
 from __future__ import annotations
 
 import argparse
 import sys
 
-from presentation.cli.commands import discover as discover_command
 from presentation.cli.commands import infra as infra_command
-from presentation.cli.commands import ingest as ingest_command
-from presentation.cli.commands import list_books as list_command
-from presentation.cli.commands import parse as parse_command
-from presentation.cli.commands import reindex as reindex_command
-from presentation.cli.commands import remove as remove_command
-from presentation.cli.commands import search as search_command
 
 
 def _force_utf8() -> None:
@@ -31,13 +30,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     infra_command.add_parser(subparsers)
-    parse_command.add_parser(subparsers)
-    discover_command.add_parser(subparsers)
-    ingest_command.add_parser(subparsers)
-    list_command.add_parser(subparsers)
-    remove_command.add_parser(subparsers)
-    reindex_command.add_parser(subparsers)
-    search_command.add_parser(subparsers)
     return parser
 
 

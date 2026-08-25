@@ -123,7 +123,7 @@ class FragmentRepository:
     def for_book(self, book_id: int) -> list[Fragment]:
         """Every fragment of a book, in reading order.
 
-        The read path behind `acervo reindex`: Postgres holds the text, so
+        The read path behind `POST /books/{id}/reindex`: Postgres holds the text, so
         rebuilding the vectors never has to touch the network or the parser.
         """
         with connect() as connection:

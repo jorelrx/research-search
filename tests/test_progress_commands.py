@@ -47,11 +47,14 @@ def test_status_reports_two_services(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_cli_has_no_enrich_or_consolidate_command() -> None:
-    """The LLM enrichment path is gone — the parser must not offer it."""
+    """The LLM enrichment path is gone — the parser must not offer it.
+
+    Everything except `infra` later moved to the HTTP API (see
+    `tests/test_cli_surface.py`), so the enrichment/consolidation commands
+    this test was written to rule out are doubly absent now."""
     from presentation.cli.main import build_parser
 
     actions = [a for a in build_parser()._actions if a.dest == "command"]
     commands = set(actions[0].choices)
 
-    assert commands == {"infra", "parse", "discover", "ingest", "list", "remove",
-                        "reindex", "search"}
+    assert commands == {"infra"}

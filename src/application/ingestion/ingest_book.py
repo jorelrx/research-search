@@ -93,7 +93,7 @@ class IngestBook:
                 self.progress.note(f"warning: {warning}")
             raise InsufficientCoverage(
                 f"coverage {coverage:.1%} below {self.min_coverage:.0%}. "
-                f"use --reingest to ignore."
+                'Send {"reingest": true} to ingest it anyway.'
             )
 
         # Committed only once fetch and the coverage gate have both

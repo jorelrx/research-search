@@ -25,6 +25,7 @@ dependencies = [
 
 [project.scripts]
 acervo = "presentation.cli.main:main"
+acervo-api = "presentation.api.main:serve"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

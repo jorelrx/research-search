@@ -54,8 +54,7 @@ class ReindexBook:
             # book that is not there.
             raise SourceNotFound(
                 f"book {book_id} has no fragment in Postgres — nothing to "
-                "reindex. Ingest it first:  acervo ingest "
-                f"{book_id}")
+                f"reindex. Ingest it first:  POST /books/{book_id}/ingest")
 
         indexable = sum(1 for fragment in fragments if fragment.indexable)
         self.progress.note(f"{len(fragments)} fragments · {indexable} indexable")

@@ -18,7 +18,7 @@ class ZeroDenseVector(AcervoError):
     """The embedder produced a dense vector of zero norm.
 
     Downstream, a zeroed vector is not an error: cosine against it is a low
-    score, the point count stays right, and `acervo list` reports the book as
+    score, the point count stays right, and `GET /books` reports the book as
     completed. That is how the whole index died twice in silence — 9.8% of the
     points on 2026-08-03, 100% of them on 2026-08-24. See
     `docs/medicoes/2026-08-03-incidente-vetores-zerados.txt`.

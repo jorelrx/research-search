@@ -35,7 +35,7 @@ class FragmentVectorRepository:
         The one check nothing else in the system can make. A zeroed vector
         keeps its point, its payload and its place in every count; cosine
         against it is a low score, never an error. Reading the vectors is the
-        only way to see it, which is why `limit` exists: `acervo list` samples,
+        only way to see it, which is why `limit` exists: `GET /books` samples,
         a repair verifies in full. No `book_id` reads the whole collection.
         """
         book = None if book_id is None else models.Filter(must=[

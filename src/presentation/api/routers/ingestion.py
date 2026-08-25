@@ -18,8 +18,7 @@ router = APIRouter(tags=["ingestion"])
 
 class IngestIn(BaseModel):
     reingest: bool = False
-    """Ignore the coverage gate and wipe what is already stored. The CLI spelled
-    this `--reingest`."""
+    """Ignore the coverage gate and wipe what is already stored."""
 
 
 def _store(request: Request):
