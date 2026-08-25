@@ -18,6 +18,7 @@ from application.vector_store.reindex_book import ReindexBook
 from application.vector_store.store_book_vector import StoreBookVector
 from application.vector_store.store_vectors import StoreVectors
 from domain.chunking.chunking_policy import ChunkingPolicy, WindowPolicy
+from domain.embeddings.ports import EmbeddingModel
 from shared.contracts.progress import NullProgress, ProgressReporter
 from infrastructure.config.settings import settings
 from infrastructure.embeddings.bge_m3 import BgeM3
@@ -56,6 +57,8 @@ class Container:
     log_unanswered: LogUnanswered
     reindex_book: ReindexBook
     store_book_vector: StoreBookVector
+    book_vectors: BookVectorRepository
+    embedding_model: EmbeddingModel
 
 
 def build(progress: ProgressReporter | None = None,
@@ -140,4 +143,6 @@ def build(progress: ProgressReporter | None = None,
         log_unanswered=LogUnanswered(FileUnansweredLog()),
         reindex_book=reindex_book,
         store_book_vector=store_book_vector,
+        book_vectors=book_vectors,
+        embedding_model=embedding_model,
     )

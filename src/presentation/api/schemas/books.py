@@ -69,3 +69,34 @@ class FragmentPageOut(BaseModel):
     limit: int
     offset: int
     items: list[FragmentOut]
+
+
+class BookMatch(BaseModel):
+    book_id: int
+    title: str
+    subtitle: str = ""
+    authors: list[str] = []
+    languages: list[str] = []
+    subjects: list[str] = Field(
+        default=[], description="Why it matched: this endpoint scores the "
+                                "catalogue entry, not the book's text.")
+    score: float
+    url: str = ""
+
+
+class BookSearchOut(BaseModel):
+    query: str
+    books: list[BookMatch] = []
+
+
+class DivisionMatch(BaseModel):
+    book_id: int
+    book_title: str
+    path: str
+    title: str
+    rank: float
+
+
+class DivisionSearchOut(BaseModel):
+    query: str
+    divisions: list[DivisionMatch] = []
