@@ -10,7 +10,7 @@ dependencies = [
     "requests",
     "beautifulsoup4",
     "lxml",
-    "psycopg[binary]",
+    "psycopg[binary,pool]",
     "qdrant-client>=1.19,<1.20",
     "FlagEmbedding",
     "transformers",

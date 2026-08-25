@@ -55,6 +55,11 @@ class Settings:
     # databases
     postgres_dsn: str = field(default_factory=lambda: _text(
         "POSTGRES_DSN", "postgresql://acervo:acervo@localhost:5432/acervo"))
+    # A search fans out three strategies plus hydration plus neighbours, so one
+    # request can hold four connections at once. Postgres' own default ceiling
+    # is 100.
+    postgres_pool_size: int = field(default_factory=lambda: _integer(
+        "POSTGRES_POOL_SIZE", 16))
     qdrant_url: str = field(default_factory=lambda: _text(
         "QDRANT_URL", "http://localhost:6333"))
 

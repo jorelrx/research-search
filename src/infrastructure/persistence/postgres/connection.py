@@ -5,22 +5,47 @@ from contextlib import contextmanager
 from typing import Iterator
 
 import psycopg
+from psycopg_pool import ConnectionPool
 
 from infrastructure.config.settings import settings
+
+_pool: ConnectionPool | None = None
+
+
+def pool() -> ConnectionPool:
+    """One pool per process, opened on first use.
+
+    The CLI pays for a pool of two it barely uses; the API would otherwise pay
+    a TCP handshake and an auth round trip on every strategy, every hydration
+    and every neighbour lookup.
+    """
+    global _pool
+    if _pool is None:
+        _pool = ConnectionPool(settings().postgres_dsn, min_size=1,
+                               max_size=settings().postgres_pool_size,
+                               open=True)
+    return _pool
+
+
+def close_pool() -> None:
+    """Shut the pool down. Called from the API's lifespan and by tests."""
+    global _pool
+    if _pool is not None:
+        _pool.close()
+        _pool = None
 
 
 @contextmanager
 def connect() -> Iterator[psycopg.Connection]:
-    """Opens a transactional connection. Commit on success, rollback on error."""
-    connection = psycopg.connect(settings().postgres_dsn)
-    try:
-        yield connection
-        connection.commit()
-    except Exception:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
+    """Opens a transactional connection. Commit on success, rollback on error.
+
+    Signature unchanged from the unpooled version on purpose: the callers do
+    not know, and must not know, that a pool is underneath. `pool.connection()`
+    already commits on a clean exit and rolls back on an exception, which is
+    exactly the contract this function had before.
+    """
+    with pool().connection() as conn:
+        yield conn
 
 
 def available() -> tuple[bool, str]:

@@ -1,7 +1,7 @@
 requests
 beautifulsoup4
 lxml
-psycopg[binary]>=3.2
+psycopg[binary,pool]>=3.2
 # Upper bound is not cosmetic: docker-compose pins the server to v1.12.4, and a
 # client more than one minor ahead writes dense vectors the server stores as
 # zeros — silently, a whole upsert batch at a time. Measured with 1.18.0: 1227
