@@ -118,8 +118,34 @@ CREATE TABLE IF NOT EXISTS ingestion (
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Long work the API cannot answer inside a request: ingest and reindex take
+-- minutes. `book_id` carries no foreign key because a job for a book never
+-- seen is enqueued before any row in `book` exists, and is nullable because a
+-- backfill job is not about one book.
+CREATE TABLE IF NOT EXISTS job (
+  id            TEXT PRIMARY KEY,
+  kind          TEXT NOT NULL,
+  book_id       INTEGER,
+  params        JSONB NOT NULL DEFAULT '{}',
+  state         TEXT NOT NULL,
+  stages        JSONB,
+  stage         TEXT,
+  stage_index   INTEGER,
+  done          INTEGER NOT NULL DEFAULT 0,
+  total         INTEGER,
+  detail        TEXT,
+  notes         JSONB NOT NULL DEFAULT '[]',
+  result        JSONB,
+  error         TEXT,
+  cancel_requested BOOLEAN NOT NULL DEFAULT false,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  started_at    TIMESTAMPTZ,
+  finished_at   TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS job_queue ON job (state, created_at);
+
 CREATE TABLE IF NOT EXISTS schema_version (
   version     TEXT PRIMARY KEY,
   applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-INSERT INTO schema_version (version) VALUES ('3.0') ON CONFLICT DO NOTHING;
+INSERT INTO schema_version (version) VALUES ('4.0') ON CONFLICT DO NOTHING;
