@@ -36,12 +36,24 @@ def create_collections() -> list[str]:
             qd.create_payload_index(settings().fragments_collection, field, field_schema=field_type)
         created.append(settings().fragments_collection)
 
-    divisions = settings().divisions_collection
-    if divisions not in existing:
-        qd.create_collection(collection_name=divisions, vectors_config={"dense": _DENSE})
-        qd.create_payload_index(
-            divisions, "book_id", field_schema=models.PayloadSchemaType.INTEGER
+    books = settings().books_collection
+    if books not in existing:
+        # Mirrors `fragments`: half this collection's job is proper names
+        # ("plato"), which is sparse work, and half is themes ("estoicismo"),
+        # which is dense work. IDF over twenty documents is thin — the sparse
+        # half only starts paying as the acervo grows.
+        qd.create_collection(
+            collection_name=books,
+            vectors_config={"dense": _DENSE},
+            sparse_vectors_config={
+                "sparse": models.SparseVectorParams(modifier=models.Modifier.IDF)
+            },
         )
-        created.append(divisions)
+        for field, field_type in [
+            ("language", models.PayloadSchemaType.KEYWORD),
+            ("authors", models.PayloadSchemaType.KEYWORD),
+        ]:
+            qd.create_payload_index(books, field, field_schema=field_type)
+        created.append(books)
 
     return created

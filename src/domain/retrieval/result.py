@@ -14,3 +14,11 @@ class Result:
     @property
     def key(self) -> str:
         return f"{self.book_id}:{self.path}"
+
+
+@dataclass(frozen=True)
+class BookHit:
+    """A book-level match. No path, because there is no passage — this comes
+    from the catalogue vector, not from the text."""
+    book_id: int
+    score: float

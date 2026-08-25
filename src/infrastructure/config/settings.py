@@ -144,7 +144,7 @@ class Settings:
 
     # Qdrant collections
     fragments_collection: str = "fragments"
-    divisions_collection: str = "divisions"
+    books_collection: str = "books"
 
 
 @lru_cache(maxsize=1)

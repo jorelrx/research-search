@@ -5,7 +5,7 @@ import json
 
 from infrastructure.persistence.postgres.connection import connect
 
-from domain.documents.book import Book
+from domain.documents.book import Book, BookMetadata
 from domain.chunking.fragment import Fragment
 from domain.parsing.book_structure import BookStructure, Division
 from shared.utils.text import slug
@@ -218,3 +218,39 @@ class BookRepository:
                         warnings=row[13] if row[13] else [],
                     ))
                 return books
+
+    def metadata_for(self, book_id: int) -> BookMetadata | None:
+        """Implements domain.documents.ports.BookMetadataReader.
+
+        Authors come from `book_author` joined to `author`, ordered so the
+        embedded text is stable across rebuilds — an unordered join would
+        change the vector without the book changing.
+        """
+        with connect() as connection:
+            row = connection.execute(
+                """
+                SELECT b.id, b.title, b.subtitle, b.subjects, b.languages,
+                       coalesce(array_agg(a.name ORDER BY a.name)
+                                FILTER (WHERE a.name IS NOT NULL), '{}') AS authors
+                  FROM book b
+                  LEFT JOIN book_author ba
+                         ON ba.book_id = b.id AND ba.contribution = 'author'
+                  LEFT JOIN author a ON a.slug = ba.slug
+                 WHERE b.id = %(book_id)s
+                 GROUP BY b.id, b.title, b.subtitle, b.subjects, b.languages
+                """,
+                {"book_id": book_id},
+            ).fetchone()
+        if row is None:
+            return None
+        return BookMetadata(
+            id=row[0], title=row[1], subtitle=row[2] or "",
+            subjects=list(row[3] or []), languages=list(row[4] or []),
+            authors=list(row[5] or []),
+        )
+
+    def all_ids(self) -> list[int]:
+        """Implements domain.documents.ports.BookMetadataReader."""
+        with connect() as connection:
+            rows = connection.execute("SELECT id FROM book ORDER BY id").fetchall()
+        return [row[0] for row in rows]
