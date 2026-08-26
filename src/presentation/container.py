@@ -91,6 +91,7 @@ def build(progress: ProgressReporter | None = None,
 
     remove_book = RemoveBook(
         vectors=FragmentVectorRepository(), fragments=fragments, books=books,
+        book_vectors=book_vectors,
     )
 
     ingest_book = IngestBook(
