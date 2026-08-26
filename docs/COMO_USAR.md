@@ -1,9 +1,9 @@
 # Como usar o acervo semântico
 
-Guia passo a passo, do zero até a primeira busca. Para a lista completa de comandos e
-flags, veja [`COMANDOS.md`](COMANDOS.md). Todos os comandos abaixo rodam a partir da
-raiz do repositório (`c:\dev\research`), com `acervo` como console script
-(`pip install -e .`) ou `PYTHONPATH=src python -m presentation.cli.main`.
+Guia passo a passo, do zero até a primeira resposta. Para a referência completa
+de endpoints e flags, veja [`COMANDOS.md`](COMANDOS.md). A CLI (`acervo`) só
+cuida do ciclo de vida dos dois bancos; tudo que toca o acervo em si é a API
+HTTP (`acervo-api`), servida em `127.0.0.1:8000` **sem autenticação**.
 
 ## 1. Pré-requisitos
 
@@ -18,15 +18,15 @@ raiz do repositório (`c:\dev\research`), com `acervo` como console script
 
 ```bash
 pip install -r requirements.txt
-pip install -e .                # console script `acervo`
+pip install -e .                # console scripts `acervo` e `acervo-api`
 copy .env.example .env          # Linux/macOS: cp .env.example .env
 ```
 
 `requirements.txt` traz `requests`/`beautifulsoup4`/`lxml` (parsing),
 `psycopg[binary]` (Postgres), `qdrant-client` (Qdrant), `FlagEmbedding` + `torch`
-(o modelo de embedding BGE-M3), `rich` (o painel de progresso da CLI) e
-`python-dotenv` (leitura do `.env`). Não há dependência de LLM: nenhum comando do
-acervo chama um modelo de linguagem.
+(o modelo de embedding BGE-M3), `fastapi`/`uvicorn`/`sse-starlette` (a API) e
+`rich` (o painel de progresso da CLI). Não há dependência de LLM: nenhum
+endpoint chama um modelo de linguagem.
 
 O `.env` copiado já traz valores padrão que funcionam com o `docker-compose.yml` do
 repositório — não é preciso editar nada para rodar localmente.
@@ -47,7 +47,7 @@ starting the containers…
   qdrant: ready
 applying the Postgres schema…
 creating the Qdrant collections…
-  created: fragments, divisions
+  created: fragments, books
 infrastructure ready.
 ```
 
@@ -60,204 +60,206 @@ O que cada linha significa:
 - `applying the Postgres schema…` — roda
   `src/infrastructure/persistence/postgres/schema.sql` (`CREATE TABLE IF NOT EXISTS
   …`), então é seguro rodar de novo.
-- `creating the Qdrant collections…` / `created: …` — cria as coleções `fragments` e
-  `divisions` se ainda não existirem. Numa segunda execução aparece
-  `created: none (already existed)`.
+- `creating the Qdrant collections…` / `created: …` — cria as coleções
+  `fragments` (janelas de texto) e `books` (um vetor de catálogo por livro) se
+  ainda não existirem. Numa segunda execução aparece `created: none (already
+  existed)`.
 - `infrastructure ready.` — os dois bancos estão no ar e provisionados.
 
 `acervo infra start` é **idempotente**: rodar de novo com os containers já no ar
 não apaga nada, só confirma que está tudo pronto.
 
-## 4. Conferir
+## 4. Subir a API
 
 ```bash
-acervo infra status
+acervo-api
+```
+
+Sobe `uvicorn` em `127.0.0.1:8000`, carrega o BGE-M3 e recupera qualquer job
+que estivesse `running` quando o processo anterior morreu. Para os passos
+seguintes, deixe rodando num terminal e use outro para os `curl` (ou
+`acervo-api &` num shell Unix).
+
+```
+INFO:     Started server process [...]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000
+```
+
+## 5. Conferir
+
+```bash
+curl -s localhost:8000/health
 ```
 
 Saída esperada com tudo no ar e o acervo ainda vazio:
 
+```json
+{"postgres":{"ok":true,"detail":"PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on x86_64-pc-linux-gnu"},
+ "qdrant":{"ok":true,"detail":"2 collections"},
+ "models":{"embedder":"loaded","reranker":"deferred"},
+ "worker":"running","dense":{}}
 ```
-  ok    postgres   PostgreSQL 16.14 (Debian 16.14-1.pgdg13+1) on x86_64-pc-linux-gnu
-  ok    qdrant     2 collections
 
-  acervo: 0 books · 0 fragments (0 indexable)
-```
+`postgres.ok`/`qdrant.ok` reportam a saúde de cada banco (`503` no código HTTP
+se algum estiver fora). `dense` fica vazio até os dois bancos responderem, e
+depois amostra 256 pontos por coleção — cresce conforme livros são ingeridos.
+`acervo infra status`, no outro terminal, mostra a mesma saúde de um jeito mais
+resumido, sem precisar da API no ar.
 
-Cada linha `ok`/`DOWN` reporta a saúde de um banco. A última linha só aparece quando
-os dois estão `ok`, e cresce conforme livros são ingeridos (ex.: `acervo: 1 books ·
-503 fragments (502 indexable)`).
-
-## 5. Encontrar livros
+## 6. Encontrar livros
 
 ```bash
-acervo discover "<termo>"
+curl -s "localhost:8000/discover?q=plato&limit=5"
 ```
 
-Exemplo: `acervo discover "plato"`
-
-```
-      id  title                                         author                       lang   downloads
-    1656  Apology                                       Plato                        en       25,641
-    1658  Phaedo                                        Plato                        en       22,798
-   55201  The Republic of Plato                         Plato                        en       22,538
-   ...
-
- ingest:  acervo ingest 1656 1658 55201 1600 1636
+```json
+{"query":"plato","candidates":[
+  {"id":55201,"title":"The Republic of Plato","authors":["Plato"],"languages":["en"],
+   "subjects":["Justice -- Early works to 1800","Political science -- Early works to 1800"],
+   "download_count":34962,"ingested":true},
+  {"id":1636,"title":"Phaedrus","authors":["Plato"],"languages":["en"],
+   "subjects":["..."],"download_count":30436,"ingested":false}
+]}
 ```
 
-`discover` consulta o Gutendex em **duas frentes** e funde os resultados por id:
-`search` (casa **título** e **autor**) e `topic` (casa **assunto/estante**). Por isso
-um termo temático como `"filosofia estoica"` pode trazer livros que não têm essas
-palavras no título — eles aparecem só pela busca por assunto. O resultado é ordenado
-por `download_count` (popularidade), e a última linha já sugere o comando de ingestão
-com os 5 primeiros ids.
+`/discover` consulta o Gutendex em **duas frentes** e funde os resultados por id:
+casamento de **título/autor** e de **assunto/estante**. Por isso um termo
+temático como `"filosofia estoica"` pode trazer livros que não têm essas
+palavras no título — eles aparecem só pela busca por assunto. O resultado é
+ordenado por `download_count` (popularidade); `ingested` é decidido contra o
+catálogo do próprio acervo, nunca contra o Gutendex.
 
-Flags: `--language <xx>` filtra por idioma (ex. `pt`, `en`); `--limit N` muda quantos
-resultados vêm da API (padrão 10); `--ingest-all` ingere automaticamente todo
-resultado encontrado (combine com `--reingest` se algum tiver cobertura baixa).
+Flags: `language` filtra por idioma (ex. `pt`, `en`); `limit` muda quantos
+resultados vêm da API (padrão 10, máx 50).
 
-## 6. Ingerir
+Quer ver a estrutura de um livro antes de se comprometer com ele, sem gravar
+nada?
 
 ```bash
-acervo ingest <id> [<id> ...]
+curl -s "localhost:8000/books/1656/parse?tree=false"
 ```
 
-Exemplo — `acervo ingest 1497` (*The Republic*), com a saída redirecionada; num
-terminal as mesmas quatro etapas viram um painel ao vivo, com barra de progresso:
+## 7. Ingerir
 
-```
-loading models
-  24.8s
-  · 1/4 fetch and parse
-  · 2/4 fragment
-  · 3/4 text to Postgres
-  · 4/4 vectors to Qdrant
-  book 1497
-1/4 fetch and parse
-  coverage 100.0% · 9.7s
-  The Republic · strategy headings · confidence 0.98
-2/4 fragment
-  503 fragments (502 indexable) · 0.4s
-3/4 text to Postgres
-  503 fragments · 2.2s
-4/4 vectors to Qdrant
-  2136 vectors · 341.6s
-  done: 503 fragments · 2136 vectors
-balance: 1 ingested · 0 skipped · 0 failed
+Ingestão demora minutos, então o endpoint devolve `202` e um **job** na hora —
+o corpo do trabalho acontece no worker, em segundo plano.
+
+```bash
+curl -s -X POST localhost:8000/books/2680/ingest -H 'content-type: application/json' -d '{}'
 ```
 
-As quatro etapas:
+```json
+{"job_id":"908745b82703","state":"queued","events":"/jobs/908745b82703/events"}
+```
+
+Acompanhe pelo id do job — por polling (`GET /jobs/{id}`) ou, melhor, por
+streaming (SSE, `GET /jobs/{id}/events`), que empurra um evento a cada mudança
+de estado até o job terminar:
+
+```bash
+curl -N localhost:8000/jobs/908745b82703/events
+```
+
+```
+event: state
+data: {"id":"908745b82703","kind":"ingest","state":"completed","book_id":2680,
+       "stages":[],"stage":"","notes":["book 2680 already ingested · skipped"],
+       "result":{"skipped":true,"vectors":0,"fragments":0,"took_seconds":0.0},
+       "error":"","cancel_requested":false, ...}
+```
+
+(O livro do exemplo já estava no acervo, por isso o job termina em
+milissegundos e `skipped: true`. Um livro novo emite vários `event: progress`
+primeiro — um por fragmento/etapa — antes do `event: state` final.)
+
+As cinco etapas de um ingest que roda de verdade, na ordem de `stages`:
 
 1. **fetch and parse** — baixa o livro do Gutendex/Project Gutenberg e parseia
-   com o parser em `infrastructure/parsing` (contrato V5, `divisions[]` recursivo).
-   Imprime a **cobertura de texto** (fração do texto visível que o parser capturou),
-   o título, a estratégia de segmentação escolhida e a confiança do parser.
+   com o parser em `infrastructure/parsing` (contrato V5, árvore de divisões
+   recursiva). Reporta a **cobertura de texto** (fração do texto visível que o
+   parser capturou), o título, a estratégia de segmentação escolhida e a
+   confiança do parser.
 2. **fragment** — agrupa parágrafos em fragmentos (`FRAGMENT_TARGET`/`_CEILING`
    palavras) prontos para indexação.
 3. **text to Postgres** — grava livro, autores, divisões, fragmentos e
    notas nas tabelas relacionais (o texto é a fonte de verdade).
 4. **vectors to Qdrant** — codifica cada fragmento **indexável** com
    BGE-M3 (denso + esparso, mesmo forward pass) e grava na coleção `fragments`. Na
-   primeira execução do processo baixa o modelo (~4,3 GB) — as barras de progresso
-   `Fetching … files` e `Inference Embeddings` são esse download + a codificação.
-
-A etapa `loading models` que aparece antes das quatro é o carregamento do BGE-M3,
-feito uma vez por execução do comando.
+   primeira execução do processo baixa o modelo (~4,3 GB).
+5. **book vector** — monta o texto de catálogo (título, autores, assuntos) a
+   partir do que a etapa 3 acabou de gravar, codifica um vetor e escreve na
+   coleção `books` — o que faz `GET /books/search` funcionar para este livro.
 
 **Porta de cobertura de 90%:** se `text_coverage < MIN_COVERAGE` (padrão 0.90,
-configurável em `.env`), a ingestão **para na etapa 1** e nada é gravado —
-`InsufficientCoverage` é levantada, os 5 primeiros avisos do parser são impressos, e
-a mensagem sugere `--reingest` para ingerir mesmo assim (útil para livros cuja estrutura
-HTML é difícil, mas cujo texto ainda vale a pena ter no acervo). Vários ids na mesma
-chamada são processados um a um; a linha final `balance: N ingested · M skipped · K failed`
-resume o resultado — um livro `completed` com as mesmas versões conta como `skipped`,
-nunca como `ingested` — e `K > 0` faz o comando sair com código de erro.
+configurável em `.env`), o job **para na etapa 1** e nada é gravado — o job
+termina `failed`, com o erro pedindo `{"reingest": true}` no corpo para
+ingerir mesmo assim (útil para livros cuja estrutura HTML é difícil, mas cujo
+texto ainda vale a pena ter no acervo). Um livro `completed` com as mesmas
+versões (`chunker_version`/`embedding_model`) é pulado sem tocar a rede
+(`skipped: true` no resultado) — é o que aconteceu no exemplo acima.
 
-## 7. Primeira busca
+Mudou de ideia no meio de um job? `DELETE /jobs/{job_id}` — `200` se ainda
+estava `queued` (encerrado na hora), `202` se já estava `running` (a flag sobe
+agora, o job para no próximo fragmento), `409` se já tinha terminado.
 
-```bash
-acervo search "<pergunta>"
-```
-
-Exemplo — `acervo search "what is justice?"` (acervo com só *The Republic*):
-
-```
-"what is justice?"          8 passages · 178 candidates · 11740 ms
-
-┌ 1 ─ score 0.039 ─ dense+sparse ────────────────────────────
-│ The Republic › INTRODUCTION AND ANALYSIS
-│ The Republic · Plato
-│ path 2.f15 · voice translator · confidence 1.00
-│
-│ The description of old age is finished, and Plato, as his manner is,
-│ has touched the key-note of the whole work in asking for the
-│ definition of justice…
-│ 2 neighbouring fragment(s) — see --json
-└ https://www.gutenberg.org/ebooks/1497#link2H_INTR
-```
-
-O cabeçalho (`"<pergunta>" N passages · M candidates · T ms`): `N passages` é
-quanto foi de fato mostrado (`--top`, padrão 8); `M candidates` é quanto as
-estratégias de busca recuperaram antes da fusão e do corte; `T ms` é o tempo total da
-busca (a maior parte é o carregamento/execução do modelo BGE-M3 em CPU).
-
-Cada bloco `┌ … └` é uma passagem:
-
-- **`┌ N ─ score … ─ estratégias`** — posição no ranking, score final (fusão RRF —
-  Reciprocal Rank Fusion — das estratégias que a encontraram) e quais estratégias a
-  encontraram: `dense` (vetor semântico) e `sparse` (vetor lexical), as duas do
-  acervo. Enquanto a busca roda, o painel mostra
-  `searching (dense + sparse + lexical)` — e `+ rerank` quando `--rerank` é usado.
-- **`Obra › Divisão`** — a trilha até o fragmento (título do livro, título da divisão).
-- **`Título · Autor(es)`** — bibliografia.
-- **`path …`** — o endereço `{book_id}:{path}` do fragmento (ex. `3.f18` = divisão 3,
-  fragmento 18); `page …` aparece quando o fragmento tem uma marca de página impressa
-  (Stephanus/folio); `voice …` é quem "fala" ali (`author`, `translator`, `editor`…);
-  `confidence …` é a confiança do parser para essa divisão; `synthetic title` aparece
-  quando o parser inventou o título da divisão.
-- **texto** — o trecho do fragmento, cortado em `--excerpt` palavras (padrão 120; `0`
-  = fragmento inteiro).
-- **`└ URL`** — link direto para o ponto no livro no site do Project Gutenberg.
-
-Flags úteis: `--book <id>` (repetível), `--author <nome>` (repetível), `--language
-<xx>`, `--role <papel>`, `--voice <voz>` filtram por metadado; `--top N` muda quantas
-passagens vêm; `--explain` mostra o score bruto de cada estratégia por passagem;
-`--json` imprime o contrato JSON estável em vez do texto formatado.
-
-## 8. Modo interativo
+## 8. Primeira busca
 
 ```bash
-acervo search --interactive
+curl -s "localhost:8000/search?q=what+is+justice%3F&book=55201&top=1"
 ```
 
-O modelo BGE-M3 leva **15–25 s para carregar em CPU** (mais o tempo de download na
-primeira vez). Numa chamada isolada (`acervo search "<pergunta>"`) esse custo é
-pago **a cada execução**. `--interactive` carrega o modelo **uma vez** e depois
-aceita perguntas repetidas na mesma sessão:
-
-```
-interactive mode — Ctrl+C to exit
-
-question> what is justice?
-...
-question> the nature of the soul
-...
+```json
+{"question":"what is justice?","took_ms":214,"candidates":159,"warnings":[],
+ "passages":[{"path":"3.f15","book_id":55201,"book_title":"The Republic of Plato",
+   "authors":["Plato"],"breadcrumb":"The Republic of Plato › INTRODUCTION AND ANALYSIS",
+   "text":"The description of old age is finished, and Plato, as his manner is, has touched the key-note of the whole work in asking for the definition of justice...",
+   "url":"https://www.gutenberg.org/ebooks/55201#intro","score":0.0352,
+   "rerank_score":null,"strategies":null,"neighbours":null}]}
 ```
 
-Use-o sempre que for fazer mais de uma pergunta seguida.
+`took_ms` é o tempo total da busca (a maior parte é o carregamento/execução do
+modelo BGE-M3 em CPU); `candidates` é quanto as estratégias recuperaram antes
+da fusão e do corte; `passages` é o que de fato voltou (`top`, padrão 8).
+
+Cada passagem: `path` é o endereço `{book_id}:{path}` do fragmento — guarde-o
+para reler a passagem exata depois via `GET
+/books/{book_id}/fragments/{path}`; `score` é o resultado da fusão RRF
+(Reciprocal Rank Fusion) das estratégias que a encontraram; `url` aponta direto
+para o ponto no livro no site do Project Gutenberg.
+
+Flags úteis: `book`/`author` (repetíveis), `language`, `role`, `voice`
+filtram por metadado; `strategy=dense,sparse,lexical` troca o conjunto de
+estratégias só para esta chamada; `top` muda quantas passagens vêm;
+`explain=true` inclui o score bruto de cada estratégia por passagem;
+`neighbours=true` inclui os fragmentos vizinhos; `rerank=true` reordena com o
+cross-encoder (mais lento, opcional).
+
+Não sabe em qual livro procurar? Ache-o pela catalogação primeiro:
+
+```bash
+curl -s "localhost:8000/books/search?q=estoicismo"
+```
 
 ## 9. Perguntas sem resposta
 
-Quando uma busca não encontra nenhuma passagem, `search` registra a pergunta em
-`dados/unanswered_questions.txt` — **o único arquivo que `search` escreve** (a
-camada de busca nunca escreve no acervo em si). Cada pergunta aparece uma única vez
-(sem duplicatas), uma por linha. Esse arquivo é o ponto de partida para saber quais
-buscas o acervo atual não cobre e o que ingerir a seguir (`acervo discover
-"<termo>"`).
+Quando uma busca não encontra nenhuma passagem **e nenhuma estratégia
+falhou**, `GET /search` registra a pergunta em `dados/unanswered_questions.txt`
+— **o único arquivo que `search` escreve**. Cada pergunta aparece uma única vez
+(sem duplicatas), uma por linha. Esse arquivo é o ponto de partida para saber
+quais buscas o acervo atual não cobre e o que ingerir a seguir
+(`GET /discover?q=<termo>`).
+
+Se, em vez disso, **toda** estratégia configurada falhar (Qdrant fora do ar,
+por exemplo), a resposta é `503`, não `200` com lista vazia — e essa pergunta
+**não** é gravada, porque o problema é o acervo estar quebrado, não uma lacuna
+de cobertura.
 
 ## 10. Solução de problemas
 
-**Banco fora do ar** — `acervo infra status` mostra `DOWN` em vez de `ok`:
+**Banco fora do ar** — `acervo infra status` mostra `DOWN` em vez de `ok` (e
+`GET /health`, se a API estiver de pé, responde `503`):
 
 ```
   DOWN  postgres   connection timeout expired
@@ -275,46 +277,49 @@ já no ar). Se persistir, confira se o Docker Desktop está rodando e se as port
 > `acervo infra status`/`start` travar só no `qdrant`, tente
 > `QDRANT_URL=http://127.0.0.1:6333` em vez de `http://localhost:6333` no `.env`.
 
-**Modelo baixando** — na primeira ingestão ou busca do processo, `ingest`/`search`
-imprimem `loading BAAI/bge-m3 on cpu…` seguido de barras de progresso
-(`Fetching … files`, `Loading weights`, `Inference Embeddings`); isso baixa ~4,3 GB do
-Hugging Face Hub e fica cacheado em `dados/modelos/` (`MODELS_DIR` no `.env`) —
-execuções seguintes não baixam de novo, só carregam do disco (15–25 s em CPU). É o
-único modelo que o acervo baixa.
+**Modelo baixando** — na primeira ingestão ou busca do processo, os logs de
+`acervo-api` imprimem `loading BAAI/bge-m3 on cpu…` seguido de barras de
+progresso (`Fetching … files`, `Loading weights`, `Inference Embeddings`); isso
+baixa ~4,3 GB do Hugging Face Hub e fica cacheado em `dados/modelos/`
+(`MODELS_DIR` no `.env`) — execuções seguintes não baixam de novo, só carregam
+do disco (15–25 s em CPU). É o único modelo que o acervo baixa por padrão (o
+reranker, opt-in via `rerank=true`, é o segundo, carregado só na primeira
+chamada que pede rerank).
 
 **Busca respondendo o livro errado, com confiança** — o sintoma de índice denso
-morto. Confirme em `acervo list`, coluna `dense`:
+morto. Confirme em `GET /books`, campo `dense`:
 
-```
-      id  title                                       cov     pg    idx     qd   dense  stage
-      11  Alice's Adventures in Wonderland          99.6%     92     91    269    DEAD  corrupt
+```json
+{"id":11,"title":"Alice's Adventures in Wonderland","dense":"DEAD","stage":"corrupt", "..."}
 ```
 
 `ok` é o esperado; `DEAD` é o livro inteiro zerado; `3/64` é corrupção parcial. Um
 vetor de 1024 zeros não levanta erro em lugar nenhum — cosseno contra zero é só um
-score baixo —, então contagem, payload e stage continuam parecendo certos enquanto a
+score baixo —, então contagem, payload e `stage` continuam parecendo certos enquanto a
 metade semântica da busca está morta. Já aconteceu duas vezes (2026-08-03 e
 2026-08-24), nas duas por `qdrant-client` vários minors à frente do servidor.
 
 Conserto de um livro:
 
 ```bash
-acervo reindex 11
+curl -s -X POST localhost:8000/books/11/reindex
 ```
 
 Conserto da coleção inteira (quando `acervo infra status` acusa a amostra toda
 zerada): confira antes que o `qdrant-client` instalado bate com a imagem do
-`docker-compose.yml`, depois dropar a coleção, recriar e reconstruir:
+`docker-compose.yml`, depois dropar a coleção, recriar e reconstruir livro por
+livro — não há um "reindex de tudo" na API:
 
 ```bash
 python -c "import sys; sys.path.insert(0,'src'); from infrastructure.persistence.qdrant.client import client; client().delete_collection('fragments')"
 acervo infra start      # recria as coleções
-acervo reindex          # todos os livros completed
+curl -s localhost:8000/books                      # pega os ids
+curl -s -X POST localhost:8000/books/<id>/reindex  # um por um
 ```
 
-Nada disso toca a rede nem o Postgres: o texto é a fonte da verdade e só os vetores
-são refeitos. **Não** use `acervo infra reset` — ele apaga o Postgres junto, e aí o
-acervo inteiro precisa ser rebaixado e reparseado.
+Nada disso toca a rede nem o Postgres: o texto é a fonte da verdade e só os
+vetores são refeitos. **Não** use `acervo infra reset` — ele apaga o Postgres
+junto, e aí o acervo inteiro precisa ser rebaixado e reparseado.
 
 **Disco cheio** — os candidatos mais prováveis são o cache do modelo
 (`dados/modelos/`, ~4,3 GB) e os bind mounts dos dois bancos em

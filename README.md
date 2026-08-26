@@ -1,32 +1,41 @@
-## Começando (5 comandos)
+## Começando
 
 Pré-requisitos: Docker Desktop rodando, Python 3.11+.
 
 ```bash
 pip install -r requirements.txt
-pip install -e .                # console script `acervo`
+pip install -e .                # console scripts `acervo` e `acervo-api`
 copy .env.example .env          # Linux/macOS: cp .env.example .env
 
-acervo infra start                       # 1. sobe os bancos (Postgres/Qdrant)
-acervo discover "plato"                  # 2. procura livros
-acervo ingest 1497                       # 3. ingere um deles
-acervo search "what is justice?"         # 4. pergunta
-acervo list                              # 5. confere o estado do acervo
+acervo infra start               # 1. sobe os bancos (Postgres/Qdrant)
+acervo-api &                     # 2. sobe a API em 127.0.0.1:8000, sem auth
+
+curl -s "localhost:8000/discover?q=plato"                                                      # 3. procura livros
+curl -s -X POST localhost:8000/books/55201/ingest -H 'content-type: application/json' -d '{}'  # 4. ingere (202 + job)
+curl -N localhost:8000/jobs/<job_id>/events                                                    # 5. acompanha o job
+curl -s "localhost:8000/search?q=what+is+justice%3F&book=55201"                                # 6. pergunta
 ```
 
-Todos os comandos rodam a partir da raiz do repositório.
+Todos os comandos rodam a partir da raiz do repositório. A CLI (`acervo`) só
+cuida do ciclo de vida dos dois bancos; tudo que toca o acervo em si é a API.
 
-`acervo list` mostra o estado do acervo por livro (`pg`/`idx`/`qd`):
+`GET /books` mostra o estado do acervo por livro:
 
+```bash
+curl -s localhost:8000/books
 ```
-      id  title                                       cov     pg    idx     qd  stage
-    1497  The Republic                             100.0%    503    502   2136  completed
+
+```json
+{"total":1,"books":[
+  {"id":55201,"title":"The Republic of Plato","authors":["Plato"],"languages":["en"],
+   "subjects":["Justice -- Early works to 1800","..."],"stage":"completed","dense":"ok"}
+]}
 ```
 
-> A coluna `qd` (pontos no Qdrant) é maior que `idx` (fragmentos indexáveis) por
-> construção: o índice guarda um ponto por **window** de ~150 palavras, e um
-> fragmento tem vários. Ver
-> `docs/superpowers/specs/2026-07-28-recuperacao-small-to-big-design.md`.
+> `dense` amostra pontos do Qdrant e não confia nas contagens: um vetor de
+> 1024 zeros mantém o ponto e a contagem, só o score cai — ver
+> `docs/superpowers/specs/2026-07-28-recuperacao-small-to-big-design.md` e
+> `CLAUDE.md` §"Vetor denso zerado".
 
 Detalhes: [docs/COMO_USAR.md](docs/COMO_USAR.md) · [docs/COMANDOS.md](docs/COMANDOS.md)
 
@@ -55,7 +64,7 @@ Fragment[] ──────┬───────────────┐
                  │               │
                  └───────┬───────┘
                          │
-    acervo search (RRF sobre as 2 estratégias)
+    GET /search (RRF sobre as estratégias configuradas)
 ```
 
 Arquitetura completa (camadas, regra de dependência, glossário): [`CLAUDE.md`](CLAUDE.md).
@@ -69,7 +78,7 @@ Design e plano de implementação do refactor para Clean Architecture:
 | `domain/` | Contratos (dataclasses), funções puras, portas (`Protocol`). Só stdlib. |
 | `application/` | Casos de uso — orquestram `domain` + portas. Nunca importam infraestrutura concreta. |
 | `infrastructure/` | Adaptadores concretos: parsing HTML, Postgres/Qdrant, embedding, config. |
-| `presentation/` | CLI `acervo` — `presentation/cli/container.py` é o único composition root. |
+| `presentation/` | API HTTP `acervo-api` + CLI `acervo` (`infra` apenas) — `presentation/container.py` é o único composition root. |
 | `shared/` | Exceções, tipos, utilitários de texto — importável por todas as camadas. |
 
 `tests/test_dependency_rule.py` garante a regra de dependência (`domain` não importa
@@ -91,32 +100,44 @@ sidenotes, números de página preservados).
 - 🔗 **Notas reinseríveis** — cada nota liga de volta ao ponto exato onde é chamada.
 - 🧪 **Regressão por snapshot** — rede de segurança 100% offline sobre 8 livros reais (`tools/snapshot.py`).
 
-Rodar o parser isoladamente, sem ingerir no acervo:
+Rodar o parser isoladamente, sem gravar nada no acervo:
 
 ```bash
-acervo parse 11 --tree                    # Alice's Adventures in Wonderland
-acervo parse 55201 --tree --samples 2     # The Republic, 2 parágrafos de amostra por nó
-acervo parse "dom casmurro" --language pt --json saida.json
+curl -s "localhost:8000/books/11/parse"              # Alice's Adventures in Wonderland, com árvore
+curl -s "localhost:8000/books/55201/parse?tree=false"  # The Republic, só título/estratégia/cobertura
 ```
 
-Anatomia da árvore impressa (`acervo parse 55201 --tree`):
+Sem um id de Gutendex em mãos? Ache-o primeiro: `curl -s
+"localhost:8000/discover?q=dom+casmurro"`.
 
-```text
-The Republic of Plato
-  [strategy: headings | confidence: 0.81 | coverage: 94%]
-  1 • Preamble  (11p)                  [division, title_page, synthetic]     conf=0.60
-  2 • PREFACE  (4p)                    [division, preface, ✓toc]             conf=0.90
-  3 • INTRODUCTION AND ANALYSIS  (375p) [division, introduction, ✓toc]       conf=0.90
-  4 • THE REPUBLIC                      [division]                          conf=0.85
-    4.1 • BOOK I  (497p)                [book, ✓toc]                        conf=0.80
-    4.2 • BOOK II  (364p)               [book, ✓toc]                        conf=0.80
-    ...
+Anatomia da árvore (`GET /books/55201/parse`, execução real, recortada):
+
+```json
+{"book_id": 55201, "title": "The Republic of Plato",
+ "strategy": "headings", "confidence": 0.81, "coverage": 0.943,
+ "divisions": [
+   {"path": "1", "title": "Front matter", "type": "chapter",
+    "role": "title_page", "synthetic": true, "confidence": 0.60, "children": []},
+   {"path": "2", "title": "PREFACE", "type": "chapter",
+    "role": "preface", "synthetic": false, "confidence": 0.90, "children": []},
+   {"path": "3", "title": "INTRODUCTION AND ANALYSIS", "type": "chapter",
+    "role": "introduction", "synthetic": false, "confidence": 0.90, "children": []},
+   {"path": "4", "title": "THE REPUBLIC", "type": "chapter",
+    "role": "content", "synthetic": false, "confidence": 0.85, "children": [
+      {"path": "4.1", "title": "BOOK I", "type": "book",
+       "role": "content", "confidence": 0.80, "word_count": 12372, "children": []},
+      {"path": "4.2", "title": "BOOK II", "type": "book",
+       "role": "content", "confidence": 0.80, "word_count": 11537, "children": []}
+    ]}
+ ]}
 ```
 
 `type` é inferido do rótulo (`BOOK`→`book`) quando confiável; a profundidade da árvore
-nunca depende disso — vem só da posição real no HTML. `role` (`content`/`preface`/
-`introduction`/`title_page`/…) mais a posição decidem o que é pré-textual, corpo e
-pós-textual. `confidence` é por nó.
+(`path`, pontilhado por nível) nunca depende disso — vem só da posição real no HTML.
+`role` (`content`/`preface`/`introduction`/`title_page`/…) mais a posição decidem o
+que é pré-textual, corpo e pós-textual. `confidence` é por nó; `synthetic` marca um
+título que o parser inventou (aqui, "Front matter" — não havia título de fato na
+fonte).
 
 ### Pipeline (resumo — detalhes em `CLAUDE.md`)
 

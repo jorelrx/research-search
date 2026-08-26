@@ -8,9 +8,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 [Gutendex API](https://gutendex.com/books) + Project Gutenberg, parses them into a
 standardized structure, fragments them, and stores them across two databases
 (Postgres for text — the source of truth — and Qdrant for dense+sparse vectors)
-behind a single CLI, `acervo`. **No LLM is involved anywhere**: neither ingestion
-nor search calls a generative model. The only models are the BGE-M3 embedder and,
-behind the opt-in `acervo search --rerank`, the `bge-reranker-v2-m3` cross-encoder
+behind an HTTP API, `acervo-api`, plus a small CLI, `acervo`, that is left with
+only the two databases' own lifecycle — everything that touches the acervo
+itself (search, catalogue, ingestion, removal, reindexing) moved to HTTP.
+**No LLM is involved anywhere**: neither ingestion nor search calls a
+generative model. The only models are the BGE-M3 embedder and, behind the
+opt-in `rerank=true` on `GET /search`, the `bge-reranker-v2-m3` cross-encoder
 — both local scorers, neither of them generates text.
 
 The project also went through a **Clean Architecture refactor** (see
@@ -38,9 +41,12 @@ application/     — use cases: orchestrate domain + ports. No bs4/psycopg/qdran
                    torch/requests imports — those are infrastructure's job.
 infrastructure/  — concrete adapters: HTTP clients, HTML parsing, Postgres/Qdrant
                    repositories, the embedding model, config, logging.
-presentation/    — the `acervo` CLI: argument parsing, formatters, and
-                   `presentation/cli/container.py`, the **composition root** — the only
-                   place that instantiates concrete adapters and wires use cases together.
+presentation/    — the `acervo-api` HTTP API (routers, schemas, the job worker) and
+                   the `acervo` CLI (`infra` only). `presentation/container.py` is
+                   the **composition root** — the only place that instantiates
+                   concrete adapters and wires use cases together, built once in
+                   the API's lifespan and read off `app.state` by every router
+                   (`presentation/api/deps.py`).
 shared/          — exceptions, type aliases, text utilities. Importable by every layer,
                    imports nothing from any of them.
 ```
@@ -50,32 +56,29 @@ stdlib; `application` imports `domain` + `shared` only (never `infrastructure` o
 `presentation`); `shared` imports nothing from the other four. `infrastructure`
 implements the `Protocol`s declared in each domain module's `ports.py`.
 `presentation` is unrestricted — it's where concrete adapters get instantiated (in
-`container.py`, and inline in `presentation/cli/commands/parse.py` for the one command
-that predates the container).
+`container.py`, and inline in a few routers — `books.py`, `fragments.py`,
+`discovery.py` — that reach straight for a repository the container has no field
+for, rather than growing the container for a single caller).
 
 Each domain sub-package (`domain/parsing`, `domain/chunking`, `domain/documents`,
 `domain/embeddings`, `domain/vector_store`, `domain/retrieval`, `domain/ingestion`)
 owns its own `ports.py` — read that file first when wiring a new adapter or use case
 for that concept.
 
-## Commands
+## Comandos
+
+Duas frentes. A CLI cuida das máquinas; a API cuida do acervo.
 
 ```bash
 pip install -r requirements.txt
-pip install -e .                                    # console script `acervo`
+pip install -e .                                    # console scripts `acervo` e `acervo-api`
 
-acervo infra {start|stop|status|reset}               # the two databases' lifecycle
-acervo discover "<term>"                              # search Gutendex
-acervo ingest <id> [<id> ...] [--reingest]           # parse -> fragment -> write everywhere
-acervo list                                           # per-book status across the 2 stores
-acervo remove <id> [<id> ...]                         # delete a book everywhere
-acervo reindex [<id> ...]                             # rebuild vectors from Postgres, no network
-acervo search "<question>" [--json] [--explain] [--rerank]   # read-only
-acervo parse <id> --tree                              # parse only, print/save the structure
+acervo infra {start|stop|status|reset}               # ciclo de vida dos dois bancos
+acervo-api                                            # serve em 127.0.0.1:8000, sem auth
 ```
 
-Full flag reference: `docs/COMANDOS.md`. Walkthrough with example output:
-`docs/COMO_USAR.md`.
+Referência completa dos endpoints: `docs/COMANDOS.md`. Walkthrough com exemplos
+de `curl`: `docs/COMO_USAR.md`.
 
 **Retrieval evaluation harness** (needs the acervo up with the books the gold set
 names — currently 11, 1656, 2680, 22622 and 55752):
@@ -199,12 +202,13 @@ never fails.
   canonical citation), sidenotes.
 - **`diagnostics.text_coverage`** = captured words / body words, after boilerplate +
   TOC removal. Below ~0.9 the parser warns; below `MIN_COVERAGE` (default 0.90)
-  `acervo ingest` refuses the book unless `--reingest` is passed.
+  `POST /books/{id}/ingest` refuses the book unless the body sends
+  `{"reingest": true}`.
 
-## The pipeline behind `acervo ingest` (four stages)
+## The pipeline behind `POST /books/{id}/ingest` (five stages)
 
 `IngestBook` (`application/ingestion/ingest_book.py`), assembled by
-`presentation/cli/container.py`:
+`presentation/container.py`:
 
 1. **fetch + parse** — `FetchBook` (`application/documents`) calls the parser above;
    gate on `text_coverage`.
@@ -219,8 +223,15 @@ never fails.
    (`infrastructure/embeddings/bge_m3.py`), writes to Qdrant
    (`FragmentVectorRepository`, batched — a single unbatched upsert can exceed
    Qdrant's request-size limit on a long book).
-The stage labels the CLI prints are `1/4 fetch and parse`, `2/4 fragment`,
-`3/4 text to Postgres`, `4/4 vectors to Qdrant` — the numbering lives in
+5. **book vector** — `StoreBookVector` monta o texto de catálogo
+   (`domain/documents/book_embedding_input.py`), encoda um vetor e escreve na
+   coleção `books`. Um embed, sub-segundo. Lê o metadado do Postgres, não do
+   parse, e é por isso que ingestão, reindex e backfill compartilham o mesmo
+   caminho.
+
+The stage labels reported through the job (`GET /jobs/{id}`, or streamed live by
+`GET /jobs/{id}/events`) are `1/5 fetch and parse`, `2/5 fragment`, `3/5 text to
+Postgres`, `4/5 vectors to Qdrant`, `5/5 book vector` — the numbering lives in
 `_STAGE_LABELS` in `ingest_book.py` and nowhere else.
 
 `IngestBook` reads `ingestion` before doing anything: a book recorded as
@@ -236,41 +247,121 @@ what to remove.
 Duas vezes o índice denso morreu em silêncio (2026-08-03, 9,8% dos pontos;
 2026-08-24, 100% deles). Um vetor de 1024 zeros mantém o ponto, o payload e
 todas as contagens; cosseno contra zero é score baixo, nunca erro. A busca
-responde a passagem errada com confiança e `acervo list` diz `completed`.
+responde a passagem errada com confiança e `GET /books` diz `completed`.
 
 Três defesas, todas de 2026-08-24:
 
 - **Escrita:** `StoreVectors._reject_zero_vectors` recusa a etapa 4 assim que o
   embedder devolve norma zero, nomeando fragmento e janela
   (`shared.exceptions.ZeroDenseVector`). Custa uma passada sobre o que o modelo
-  acabou de produzir.
-- **Leitura:** `FragmentVectorRepository.zero_dense(book_id=None, limit=None)`
-  devolve `(zerados, inspecionados)`. `acervo list` amostra 64 pontos por livro
-  e mostra a coluna `dense` (`ok` / `3/64` / `DEAD`), marcando o stage como
-  `corrupt`; `acervo infra status` amostra 256 na coleção inteira.
+  acabou de produzir. `StoreBookVector` aplica a mesma guarda ao vetor de
+  catálogo (etapa 5 / a etapa única do backfill).
+- **Leitura:** `FragmentVectorRepository.zero_dense(book_id=None, limit=None)` e
+  `BookVectorRepository.zero_dense(...)` devolvem `(zerados, inspecionados)`.
+  `GET /books` e `GET /books/{id}` amostram 64 pontos por livro no campo
+  `dense` (`ok` / `3/64` / `DEAD`), marcando `stage` como `corrupt`; `acervo
+  infra status` e `GET /health` amostram 256 pontos na coleção inteira — `GET
+  /health` reporta as duas coleções (`fragments` e `books`) separadamente.
 - **Teste:** `tests/test_dense_integrity_live.py` varre **todos** os pontos e
   falha se algum for zero — amostrar foi o que deixou a corrupção passar duas
   vezes.
 
 O conserto, quando acontecer de novo: dropar `fragments`, recriar por
-`create_collections()`, `acervo reindex`. Nunca `acervo infra reset`, que leva o
-Postgres junto.
+`create_collections()`, depois `POST /books/{id}/reindex` livro por livro — não
+há mais um "reindex de tudo" na API, cada chamada enfileira um job de um
+`book_id` (ver "Jobs" abaixo). Nunca `acervo infra reset`, que leva o Postgres
+junto.
 
-### `acervo reindex` — reconstruir vetores sem rede
+### `POST /books/{id}/reindex` — reconstruir vetores sem rede
 
-`ReindexBook` (`application/vector_store/reindex_book.py`) lê os fragmentos por
-`FragmentReader.for_book` e chama `StoreVectors`. O texto já é a fonte da
-verdade, então um rebuild não toca em Gutendex, no parser nem no portão de
-coverage. O `StoreVectors` que o container monta para ele vai **sem inventory**
-de propósito: com um, ele reusaria exatamente as janelas de que o rebuild
-desconfia. Sem um, apaga o livro antes de reescrever.
+Devolve 202 e um job, como `ingest` — reconstruir um livro médio é minutos, não
+segundos. `ReindexBook` (`application/vector_store/reindex_book.py`) lê os
+fragmentos por `FragmentReader.for_book`, chama `StoreVectors` e depois
+`StoreBookVector` — **três** etapas (`1/3 fragments from Postgres`, `2/3
+vectors to Qdrant`, `3/3 book vector`), não duas: o vetor de catálogo é
+reescrito incondicionalmente, pela mesma desconfiança que motiva o resto do
+rebuild. O texto já é a fonte da verdade, então nada aqui toca em Gutendex, no
+parser nem no portão de coverage. O `StoreVectors` que o container monta para
+ele vai **sem inventory** de propósito: com um, ele reusaria exatamente as
+janelas de que o rebuild desconfia. Sem um, apaga o livro antes de reescrever.
 
-**Progresso no terminal:** `IngestBook` é o dono do ciclo de vida das 4 etapas;
-`StoreVectors` recebe o mesmo reporter e só chama `set_total`/`advance` por
-fragmento, sem nunca abrir etapa. Ver a seção "Progresso" abaixo para a regra
-geral.
+Não existe um "reindex de tudo" na API — cada chamada é um job de um único
+`book_id`. Reconstruir o acervo inteiro depois de recriar uma coleção é um loop
+no lado do cliente sobre os ids de `GET /books`, um `POST .../reindex` por vez
+(o worker processa um job por vez de qualquer forma).
 
-## `acervo search` (read-only)
+**Progresso de um job:** `IngestBook`/`ReindexBook` são donos do ciclo de vida
+das próprias etapas; `StoreVectors` recebe o mesmo `ProgressReporter` e só chama
+`set_total`/`advance` por fragmento, sem nunca abrir etapa — isso não mudou com
+a API, só o renderer mudou: de um painel `rich` no terminal para
+`presentation/api/progress.py` (`JobProgress`), que grava o mesmo estado num
+registro de job em vez de desenhar. Ver "Jobs" logo abaixo para o que
+`JobProgress` grava e onde, e "Progresso" mais adiante para a regra geral de
+propriedade de etapa.
+
+## Jobs (`domain/jobs` + `presentation/api/{worker,progress,registry}.py`)
+
+`ingest`, `reindex` e `backfill` rodam num único `JobWorker`, uma thread, um job
+por vez — ele compartilha o mesmo BGE-M3 com os handlers de busca
+(`encode_lock` em `presentation/api/handlers.py`), e o FlagEmbedding não se
+declara thread-safe. `POST /books/{id}/ingest` e `.../reindex` enfileiram e
+devolvem 202 na hora; o job em si é rastreado em dois lugares que respondem
+perguntas diferentes:
+
+- **Postgres (tabela `job`)** é a metade durável. `JobRepository` escreve no
+  enqueue, no claim (`FOR UPDATE SKIP LOCKED` — o que deixaria um segundo
+  worker se juntar sem mudar código), a cada troca de etapa, numa **janela de
+  um segundo** enquanto uma etapa está correndo, e uma última vez no fim. Um
+  restart devolve à fila o que estava `running` (`requeue_running`) — seguro
+  porque o trabalho é retomável: `IngestBook._decide` pula um livro já
+  `completed`, e a etapa 4 recodifica só as janelas que faltam no Qdrant.
+- **`JobRegistry`, em memória**, é a metade viva — toda mudança de estado em
+  resolução total, enquanto o processo existir, e nada além disso. Existe
+  porque `GET /jobs/{id}/events` (SSE) precisa reagir a *este* fragmento
+  terminando, não ao que o Postgres tinha um segundo atrás. Cada frame do SSE é
+  um **snapshot inteiro, não um delta**: um cliente lento que perde frames não
+  perde nada, e uma fila de assinante cheia derruba um frame em vez de travar o
+  worker (`JobRegistry.put`).
+
+`JobProgress` (`presentation/api/progress.py`) é a implementação de
+`ProgressReporter` por trás dos dois — o renderer que a API põe no lugar de
+`RichProgress`, sem que `IngestBook`, `StoreVectors` ou `ReindexBook` tenham
+mudado uma linha para isso (ver "Progresso" abaixo). `advance()` é onde um loop
+de fragmentos de fato para por cancelamento: ele lê
+`store.cancel_requested(job_id)` e levanta `JobCancelled` antes de gravar o
+próximo fragmento — é também o único ponto onde um `DELETE /jobs/{id}` num job
+**running** surte efeito (a flag sobe na hora, 202, `cancel_requested: true`; o
+loop só percebe no próximo fragmento). `DELETE` num job **queued** o encerra na
+hora, sem flag (200, `state: cancelled`, nada chegou a rodar); num job já
+`JobState.TERMINAL` é 409 — não há mais o que parar.
+
+## The `books` collection
+
+Uma segunda coleção no Qdrant, `books` (`settings().books_collection`,
+`infrastructure/persistence/qdrant/collections.py`), ao lado de `fragments`. Um
+ponto por livro, codificado por `StoreBookVector`
+(`application/vector_store/store_book_vector.py`) a partir de
+`book_embedding_text(title, subtitle, authors, subjects)`
+(`domain/documents/book_embedding_input.py`) — título, autores e assuntos, uma
+linha cada, **nunca o texto do livro**. É uma troca deliberada, não um
+esquecimento: `GET /books/search?q=estoicismo` casa como o livro está
+**catalogado**, não o que ele discute — um livro que fala de estoicismo à
+exaustão mas está catalogado só como "Ética" não aparece ali. O fluxo pensado é
+duas chamadas: `GET /books/search` para achar o livro, `GET
+/search?book=<id>` para ler o conteúdo de fato.
+
+Escrita pelos três jobs longos (etapa 5 do ingest, etapa 3 do reindex, e o
+dedicado `POST /admin/book-vectors/backfill`, que codifica só os livros que
+`StoreBookVector.missing()` acha ausentes, a menos que `all=true` peça para
+recodificar todos). Lida só por `/books/search` — `GET /search` nunca toca essa
+coleção. `create_collections()` não cria mais uma coleção `divisions` no
+Qdrant — nada mais indexa título de divisão como vetor, `GET /divisions/search`
+lê `division_tsv`, um índice GIN do Postgres, em vez disso. Como as três
+tabelas do Postgres em "Persisted data" abaixo, não há migração: um Qdrant
+provisionado antes da troca mantém a coleção `divisions` antiga, órfã e não
+lida, até um `acervo infra reset`.
+
+## `GET /search` (read-only)
 
 `SearchAcervo` (`application/retrieval/search_acervo.py`) fans out the configured
 strategies in parallel — `DenseStrategy` and `SparseStrategy` over Qdrant,
@@ -279,22 +370,27 @@ graceful degradation
 (a strategy that times out or errors returns empty, not a crash), fuses with RRF
 (`domain/retrieval/rrf.py`, pure function, weights/k passed in, no config coupling),
 hydrates from Postgres (`PassageHydrationRepository`), optionally reranks
-(below), and expands the top-3 with neighbours + cited notes (`Neighborhood`). The
-progress label is built from the wired strategy names, so it cannot drift from the
-configuration. The only write permission anywhere in `search` is logging an unanswered
-question to `dados/unanswered_questions.txt`
-(`infrastructure/logging/unanswered_log.py`) — never to the acervo itself.
+(below), and expands passages with neighbours + cited notes (`Neighborhood`,
+opt-in via `neighbours=true`). The only write permission anywhere in `search` is
+logging an unanswered question to `dados/unanswered_questions.txt`
+(`infrastructure/logging/unanswered_log.py`) — never to the acervo itself, and
+only for one of the two ways a search can come back empty (see "The 503
+contract" below).
 
-**The strategy set is configuration, not a constant.** `STRATEGIES`
+**The strategy set is configuration, with a per-request override.** `STRATEGIES`
 (`settings.strategies`, default `dense,lexical`) is resolved by
-`presentation/cli/strategies.py`, the one place that maps a name to an adapter.
-`sparse` is **out of the default**, and the bilingual corpus made the case
-stronger rather than weaker: adding it to `dense,lexical` costs four cross-lingual
-hits, two of which fall out of the returned eight entirely. A Portuguese question
-now matches Portuguese *vocabulary* with high confidence — in whichever book
-happens to be Portuguese, which for a question about *Alice* is the wrong book.
-`presentation/cli/container.py` is the only composition root — `search.py` calls
-`container.build()` instead of assembling its own.
+`presentation/strategies.py`, the one place that maps a name to an adapter, and
+is what a fresh `acervo-api` process starts with. `GET
+/search?strategy=dense,sparse,lexical` overrides it for one request without
+restarting the process — the query param, not the environment variable, is what
+callers reach for now. `sparse` is **out of the default**, and the bilingual
+corpus made the case stronger rather than weaker: adding it to `dense,lexical`
+costs four cross-lingual hits, two of which fall out of the returned eight
+entirely. A Portuguese question now matches Portuguese *vocabulary* with high
+confidence — in whichever book happens to be Portuguese, which for a question
+about *Alice* is the wrong book. `presentation/container.py` is the only
+composition root — `presentation/api/main.py` builds it once in the lifespan and
+every router reads it off `app.state` (`presentation/api/deps.py`).
 
 **Two noise floors, and one of them no longer fires.** RRF reads positions, never
 scores, so a ranking of near-zero scores votes as loudly as a good one.
@@ -309,33 +405,73 @@ confident wrong-book one, and no score threshold separates those — `all` and
 and genuinely noisy rankings; it is no longer the defence against cross-lingual
 drift. See `docs/medicoes/2026-07-31-ablacao-4-livros.txt` §3.
 
-**Rerank (`--rerank`, opt-in).** `BgeReranker`
+**Rerank (`rerank=true`, opt-in).** `BgeReranker`
 (`infrastructure/embeddings/bge_reranker.py`) scores `rerank_candidates` (16)
 hydrated passages **before** the cut to `top`, so it can promote what fusion
 buried. It drives `transformers` directly rather than FlagEmbedding's
 `FlagReranker`, which calls `tokenizer.prepare_for_model` — removed in
-transformers 5.x. It stays opt-in because it **ties on top-1** (81% either way)
-at ~3x the latency — a reader who only looks at the first result gains nothing.
-It is not, however, harmful: on top of the *current* default it improves top-3
-(89% → 92%), recall@8 (93% → 95%) and MRR (0.854 → 0.864), and it is the only
+transformers 5.x. Deferred by design (`presentation/api/deps.get_reranker`):
+loading it costs ~2GB most requests never touch, so the first `rerank=true`
+request pays ~20s to load it and every request after reuses the cached
+instance, guarded by a lock so two concurrent first requests can't load it
+twice — set `PRELOAD_RERANKER=true` to pay that cost once in the lifespan
+instead. It stays opt-in because it **ties on top-1** (81% either way) at ~3x
+the latency — a reader who only looks at the first result gains nothing. It is
+not, however, harmful: on top of the *current* default it improves top-3 (89% →
+92%), recall@8 (93% → 95%) and MRR (0.854 → 0.864), and it is the only
 configuration that recovers old-orthography questions (1/5 → 3/5). The earlier
 verdict that it "makes results worse" was measured on top of `dense+sparse+lexical`
 and did not survive being re-measured on top of what actually ships.
+
+### The 503 contract
+
+`SearchAcervo` returns the very same empty passage list whether nothing in the
+acervo matches a question or every strategy just failed (Qdrant unreachable,
+Postgres timed out) — from inside the search those two are indistinguishable,
+and a terminal reads both as "nothing found". Over HTTP they are not the same
+fact: "nothing found" says something about the acervo's *coverage*; "every
+strategy failed" says something about its *health*, and only one of the two
+should make an agent stop asking. `GET /search` tells them apart itself, in the
+handler (`presentation/api/routers/search.py`), not in `SearchAcervo`:
+
+- **Every configured strategy warned, and nothing came back**
+  (`len(warnings) >= len(strategies) and warnings`) → **503**, `passages: []`,
+  `warnings` populated. Not logged as unanswered — a broken acervo is not a gap
+  in coverage.
+- **No warnings, just nothing matched** → **200**, `passages: []`. This is the
+  one case that gets appended to `dados/unanswered_questions.txt`
+  (`container.log_unanswered`).
 
 ## Persisted data
 
 Postgres schema and column names are **English**, and so are the enumerated data
 values (`book_author.contribution` is `author`/`translator`) — `schema_version` is
-now `'3.0'`, and the eight tables in
+now `'4.0'`, and the nine tables in
 `infrastructure/persistence/postgres/schema.sql` are `book`, `author`,
-`book_author`, `division`, `fragment`, `note`, `ingestion` and `schema_version`.
-The `assertion`, `enrichment` and `enrichment_batch` tables went away with the
-graph, along with the Portuguese-keyed JSONB blobs they held. The only Portuguese
-left in the stores is the book text itself, when the book is in Portuguese.
+`book_author`, `division`, `fragment`, `note`, `ingestion`, `job` and
+`schema_version`. `job` is the newest: the queue and history behind
+`presentation/api/routers/jobs.py` (see "Jobs" above). The `assertion`,
+`enrichment` and `enrichment_batch` tables went away with the graph, along with
+the Portuguese-keyed JSONB blobs they held. The only Portuguese left in the
+stores is the book text itself, when the book is in Portuguese.
 
 **There is deliberately no migration.** A database provisioned before the removal
 keeps those three tables sitting there, orphaned and unread; nothing writes to them
 and nothing breaks. `acervo infra reset` is the way to get a clean schema.
+
+### The pool
+
+`connect()` (`infrastructure/persistence/postgres/connection.py`) is pooled —
+one `psycopg_pool.ConnectionPool` per process, opened on first use,
+`POSTGRES_POOL_SIZE` connections wide (default 16). Under the old CLI this
+bought almost nothing (one process, one command, done); under the API it is
+what keeps a strategy, a hydration and a neighbour lookup from each paying a TCP
+handshake and an auth round trip on every request — one search alone can hold
+several connections at once. `available()` — used by `acervo infra status` and
+`GET /health` — deliberately does **not** go through the pool: it opens its own
+short-lived `psycopg.connect(..., connect_timeout=3)`, so a health check
+reports the database's own reachability rather than whether the pool happens to
+have a spare connection sitting idle.
 
 ## Progresso (`shared/contracts/progress.py`)
 
@@ -357,22 +493,27 @@ carregamento do BGE-M3).
 
 **Regra de propriedade da etapa:** quem conhece o *nome e a numeração* da etapa
 chama `begin_stage`/`end_stage`; o que roda dentro dela só reporta a própria
-contagem (`set_total`/`advance`). Por isso `IngestBook` abre as 4 etapas e
-`StoreVectors` nunca abre nenhuma — é chamado por comandos diferentes e não sabe
-que número é. `lifecycle._wait_ready` é a exceção legítima: ele é dono da própria
-etapa **e** já sabe o total (um por serviço), então passa
-`begin_stage(total=len(pending))`.
+contagem (`set_total`/`advance`). Por isso `IngestBook` abre as 5 etapas
+(`ReindexBook` as suas 3) e `StoreVectors` nunca abre nenhuma — é chamado por
+casos de uso diferentes e não sabe que número é. `lifecycle._wait_ready` é a
+exceção legítima: ele é dono da própria etapa **e** já sabe o total (um por
+serviço), então passa `begin_stage(total=len(pending))`.
 
 O default em todo lugar é `NullProgress`, então testes e scripts não passam
-nada. Só a CLI injeta `presentation/progress/rich_reporter.RichProgress`, que
-desenha um **painel persistente**: todas as etapas planejadas, marcadas
-concluída/atual/pendente, a atual com barra, linha de detalhe e tempo
-decorrido. A região `Live` fica ligada da primeira etapa até o reporter
-fechar — por isso `paused()` existe. Fora de terminal (saída redirecionada, CI)
-o renderer imprime linhas simples e **descarta os `detail`**: uma linha por
-fragmento viraria centenas de linhas de ruído no log. `rich` só pode ser
-importado em `presentation`, verificado por
-`tests/test_dependency_rule.py::test_rendering_stays_in_presentation`.
+nada. Há dois renderers concretos, escolhidos por quem chama, não pelo
+`ProgressReporter` em si: a CLI (`acervo infra`) injeta
+`presentation/progress/rich_reporter.RichProgress`, que desenha um **painel
+persistente** — todas as etapas planejadas, marcadas concluída/atual/pendente,
+a atual com barra, linha de detalhe e tempo decorrido; a região `Live` fica
+ligada da primeira etapa até o reporter fechar, por isso `paused()` existe. Fora
+de terminal (saída redirecionada, CI) o renderer imprime linhas simples e
+**descarta os `detail`**: uma linha por fragmento viraria centenas de linhas de
+ruído no log. `rich` só pode ser importado em `presentation`, verificado por
+`tests/test_dependency_rule.py::test_rendering_stays_in_presentation`. A API
+injeta `presentation/api/progress.JobProgress` em vez disso — sem terminal
+nenhum para desenhar, ela grava o mesmo estado (`stages`/`stage`/`done`/`total`/
+`detail`/`notes`) num registro de job (ver "Jobs" acima), e é onde `advance()`
+lê o pedido de cancelamento.
 
 **Barras de terceiros:** o FlagEmbedding desenha `pre tokenize` e
 `Inference Embeddings` por cima do painel sempre que um fragmento tem 8+
@@ -394,7 +535,7 @@ voltam.
   `FlagEmbedding`, `torch`, `requests`, `openai`, `dotenv`, `spacy`, `gliner`,
   `glirel`, `rich`) inside `domain/`. `tests/test_stores.py` guards the same line for
   the whole of `src/`.
-- `presentation/cli/container.py` is the single composition root — new use cases get
+- `presentation/container.py` is the single composition root — new use cases get
   wired there, not scattered `if __name__ == "__main__"` instantiation.
 - New dependencies go in `requirements.txt`; `domain/` itself stays stdlib-only even
   as the rest of the tree isn't dependency-light anymore.

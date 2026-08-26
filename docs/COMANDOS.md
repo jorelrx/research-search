@@ -1,16 +1,26 @@
 # Referência de comandos
 
-Uma linha por comando e por flag, do CLI único do acervo semântico. Forma geral:
+Duas frentes. A CLI (`acervo`) só cuida do ciclo de vida dos dois bancos —
+subir, derrubar, inspecionar, apagar. Tudo que toca o acervo em si (buscar,
+catalogar, ingerir, remover, reindexar) é a API HTTP (`acervo-api`), servida em
+`127.0.0.1:8000` **sem autenticação** — não exponha essa porta fora de uma
+máquina de confiança.
 
+```bash
+pip install -r requirements.txt
+pip install -e .                # console scripts `acervo` e `acervo-api`
+copy .env.example .env          # Linux/macOS: cp .env.example .env
+
+acervo infra start              # sobe Postgres/Qdrant
+acervo-api                      # sobe a API em 127.0.0.1:8000
 ```
-acervo <comando> [args] [flags]
-```
 
-Todos os comandos rodam a partir da raiz do repositório (`PYTHONPATH=src`, ou
-`pip install -e .` para o console script `acervo`). Para o passo a passo com
-explicação de cada saída, veja [`COMO_USAR.md`](COMO_USAR.md).
+Para o passo a passo com `curl` e explicação de cada resposta, veja
+[`COMO_USAR.md`](COMO_USAR.md). Com a API no ar, `http://127.0.0.1:8000/docs`
+serve a mesma referência interativa (Swagger UI), gerada do código — o que
+segue aqui é a mesma verdade, em prosa.
 
-## `infra` — sobe/derruba/inspeciona os dois bancos
+## `acervo infra` — sobe/derruba/inspeciona os dois bancos
 
 | Comando/flag | O que faz |
 |---|---|
@@ -32,26 +42,36 @@ starting the containers…
   postgres: ready
 applying the Postgres schema…
 creating the Qdrant collections…
-  created: fragments, divisions
+  created: fragments, books
 infrastructure ready.
 ```
 
-Exemplo de saída — `acervo infra status` (acervo com livros ingeridos):
+Exemplo de saída — `acervo infra status` (acervo com livros ingeridos, execução
+real):
 
 ```
   ok    postgres   PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on x86_64-pc-linux-gnu
-  ok    qdrant     2 collections
+  ok    qdrant     3 collections
 
-  acervo: 1 books · 503 fragments (502 indexable)
+  acervo: 20 books · 4103 fragments (4075 indexable)
   dense: ok in 256 sampled points
 ```
 
-Quando a amostra encontra vetor zerado, a linha vira um alarme — a metade semântica
-da busca está morta e nenhuma outra contagem enxerga isso:
+Quando a amostra encontra vetor zerado, a linha vira um alarme — a metade
+semântica da busca está morta e nenhuma outra contagem enxerga isso. As duas
+ações sugeridas já apontam para a API, não para um comando de CLI que não
+existe mais:
 
 ```
   ! 256 of 256 sampled points carry a dense vector of zero norm - the semantic half of the search is dead
-    run:  acervo list   (per book), then  acervo reindex
+    run:  GET /books   (per book), then  POST /books/{id}/reindex
+```
+
+E quando as duas contagens dos bancos não fecham:
+
+```
+  ! divergence between stores: postgres=503 (indexable=502) qdrant=480
+    run:  GET /books   (shows per book)
 ```
 
 Exemplo de saída — `acervo infra status` com os containers derrubados:
@@ -63,205 +83,495 @@ Exemplo de saída — `acervo infra status` com os containers derrubados:
   2 service(s) down. run:  acervo infra start
 ```
 
-## Comandos que escrevem no acervo (`discover`, `ingest`, `remove`)
+## Os 19 endpoints, gerados a partir de `app.routes`
 
-| Comando | Args | Flags | O que faz |
-|---|---|---|---|
-| `discover` | `term` (obrigatório) | | Consulta o Gutendex por `term` em duas frentes — busca de título/autor **e** de assunto/estante — e funde os resultados por id, ordenados por popularidade (`download_count`). Imprime uma tabela e sugere o comando de ingestão dos 5 primeiros. |
-| | | `--language XX` | Filtra os resultados por código de idioma (ex. `pt`, `en`). |
-| | | `--limit N` | Quantos resultados trazer da API (padrão `10`). |
-| | | `--ingest-all` | Depois de listar, ingere automaticamente todos os resultados encontrados. |
-| | | `--reingest` | Combinado com `--ingest-all`, apaga e reingere cada livro do zero, ignorando a porta de cobertura mínima. |
-| `ingest` | `ids` (um ou mais, obrigatório) | | Para cada id, roda os 4 passos: obtém e parseia o livro (contrato V5), fragmenta, grava texto no Postgres e vetoriza+grava no Qdrant. Para na etapa 1 se a cobertura de texto ficar abaixo de `MIN_COVERAGE` (padrão 90%). Imprime `balance: N ingested · M skipped · K failed` ao final; sai com código `1` se `K > 0`. Antes de tudo, lê a tabela `ingestion`: livro `completed` com o mesmo `chunker_version` e o mesmo `embedding_model` é pulado sem tocar na rede (conta como `skipped`, não como `ingested`); versões diferentes disparam reingestão automática. |
-| | | `--reingest` | Apaga o livro dos dois bancos e reingere do zero, ignorando a porta de cobertura mínima. Sem ela, um livro já completo é pulado e um livro pela metade retoma de onde parou. |
-| `list` | | | Lista os livros já no acervo: id, título, cobertura, contagem de fragmentos nos dois bancos e etapa da ingestão (`completed`, `text`, `vectors` ou `no ingestion`). Mostra `partial` quando as contagens não fecham. |
-| `remove` | `ids` (um ou mais, obrigatório) | | Remove um ou mais livros do acervo — Qdrant primeiro, depois Postgres (ordem inversa da escrita, para nunca sobrar órfão). |
+Tabela gerada rodando o próprio processo, não escrita à mão. Nesta versão do
+FastAPI (0.141) `app.routes` guarda cada `include_router` como um
+`_IncludedRouter` não expandido — é preciso descer em `.original_router.routes`
+para chegar nas rotas de verdade; num FastAPI mais antigo o `sorted(app.routes,
+...)` direto já bastaria.
 
-Exemplo de saída — `acervo discover "plato"`:
+```bash
+python - <<'PY'
+from presentation.api.main import app
 
-```
-      id  title                                         author                       lang   downloads
-    1656  Apology                                       Plato                        en       25,641
-    1658  Phaedo                                        Plato                        en       22,798
-   55201  The Republic of Plato                         Plato                        en       22,538
-    1600  Symposium                                     Plato                        en       20,996
-    1636  Phaedrus                                      Plato                        en       19,348
-   ...
+def flatten(routes):
+    for route in routes:
+        if type(route).__name__ == "_IncludedRouter":
+            yield from flatten(route.original_router.routes)
+        else:
+            yield route
 
- ingest:  acervo ingest 1656 1658 55201 1600 1636
-```
+_BUILTIN = {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
 
-Exemplo de saída — `acervo ingest 1497` (com a saída redirecionada; num terminal as
-mesmas quatro etapas viram um painel ao vivo, com barra de progresso):
-
-```
-loading models
-  24.8s
-  · 1/4 fetch and parse
-  · 2/4 fragment
-  · 3/4 text to Postgres
-  · 4/4 vectors to Qdrant
-  book 1497
-1/4 fetch and parse
-  coverage 100.0% · 9.7s
-  The Republic · strategy headings · confidence 0.98
-2/4 fragment
-  503 fragments (502 indexable) · 0.4s
-3/4 text to Postgres
-  503 fragments · 2.2s
-4/4 vectors to Qdrant
-  2136 vectors · 341.6s
-  done: 503 fragments · 2136 vectors
-balance: 1 ingested · 0 skipped · 0 failed
+for route in sorted(flatten(app.routes), key=lambda r: getattr(r, "path", "")):
+    methods = getattr(route, "methods", None)
+    if methods and route.path not in _BUILTIN:  # Swagger/ReDoc, not the acervo
+        print(f"{','.join(sorted(methods - {'HEAD', 'OPTIONS'})):8} {route.path}")
+PY
 ```
 
-Quando a cobertura fica abaixo de `MIN_COVERAGE` e `--reingest` não foi passado, a
-etapa 1 imprime até 5 avisos do parser e levanta `InsufficientCoverage`; `acervo
-ingest` captura isso como qualquer outra falha e imprime `FAILED: coverage NN.N%
-below 90%. use --reingest to ignore.` antes do `balance:` final, contando esse id
-entre os falhos.
-
-Exemplo de saída — `acervo list` (execução real):
+Saída real:
 
 ```
-      id  title                                       cov     pg    idx     qd   dense  stage
-    1497  The Republic                             100.0%    503    502   2136      ok  completed
+POST     /admin/book-vectors/backfill
+GET      /books
+GET      /books/search
+GET      /books/{book_id}
+DELETE   /books/{book_id}
+GET      /books/{book_id}/divisions
+GET      /books/{book_id}/fragments/{path}
+POST     /books/{book_id}/ingest
+GET      /books/{book_id}/parse
+POST     /books/{book_id}/reindex
+GET      /discover
+GET      /divisions/search
+GET      /fragments
+GET      /health
+GET      /jobs
+GET      /jobs/{job_id}
+DELETE   /jobs/{job_id}
+GET      /jobs/{job_id}/events
+GET      /search
 ```
 
-As três contagens são o teste de consistência entre os dois bancos: `pg` é o total de
-fragmentos no Postgres, `idx` são só os **indexáveis** e `qd` são os pontos no Qdrant.
+(`GET /docs`, `GET /redoc` e `GET /openapi.json` também existem — são o
+Swagger/ReDoc do FastAPI, não endpoints do acervo, e não entram na tabela
+acima.)
 
-> A coluna `qd` (pontos no Qdrant) é maior que `idx` (fragmentos indexáveis) por
-> construção: o índice guarda um ponto por **window** de ~150 palavras, e um
-> fragmento tem vários. Ver `docs/superpowers/specs/2026-07-28-recuperacao-small-to-big-design.md`.
+## `GET /health` — o acervo está respondível agora?
 
-O esperado é `qd >= idx` — o Qdrant só recebe fragmentos indexáveis (e vários pontos
-por fragmento). Quando a etapa está `completed` mas `qd < idx`, a coluna vira
-`partial`; reingerir o livro (`acervo ingest <id> --reingest`) costuma resolver.
+Sem parâmetros. `503` quando Postgres ou Qdrant não respondem; `200` caso
+contrário, mesmo que a amostra densa acuse corrupção — a corrupção é um
+sintoma a mais no corpo da resposta, não um motivo para o próprio healthcheck
+falhar.
 
-A coluna `dense` é a única que enxerga um vetor **zerado**: 64 pontos do livro são
-amostrados e lidos de verdade. `ok` é o esperado, `3/64` é corrupção parcial e `DEAD`
-é o índice do livro morto — nos dois últimos casos o stage vira `corrupt`. Não é
-cosmético: um vetor de 1024 zeros mantém contagem, payload e stage `completed`, e a
-busca passa a responder a passagem errada com confiança. Conserto: `acervo reindex
-<id>`. Se for a coleção inteira, dropar `fragments`, recriar (`acervo infra start`) e
-`acervo reindex` sem argumento.
-
-## `reindex` — reconstrói os vetores a partir do texto no Postgres
-
-| Comando/argumento | Flags | O que faz |
-|---|---|---|
-| `acervo reindex` | | Reconstrói os vetores de **todos** os livros com `stage = completed`. |
-| `acervo reindex <id> [<id> ...]` | | Só os livros pedidos. |
-
-Para quando o Qdrant está errado e o Postgres não: índice corrompido, coleção
-recriada do zero, mudança na política de janelas. Não toca na rede, no parser nem no
-portão de coverage — o texto já é a fonte da verdade. Cada livro é apagado do Qdrant
-e reescrito inteiro; não há retomada parcial, porque um rebuild desconfia exatamente
-das janelas que uma retomada reusaria.
-
-Custo: é o mesmo trabalho da etapa 4 de uma ingestão. Cerca de 100 s por 165 pontos
-em CPU — o acervo de 20 livros (14853 pontos) leva algumas horas.
-
+```bash
+curl -s localhost:8000/health
 ```
-    1656     165 vectors
-
- 1 book(s) · 165 vectors
-```
-
-## `search` — só lê do acervo, nunca escreve (exceto o registro de lacunas)
-
-| Comando/argumento | Flags | O que faz |
-|---|---|---|
-| `acervo search "<pergunta>"` | | Roda a busca e imprime as passagens encontradas. Obrigatório, a menos que `--interactive` seja usado. |
-| | `--interactive` | Carrega o modelo BGE-M3 uma vez (15–25 s em CPU) e aceita várias perguntas seguidas em loop (`Ctrl+C` para sair). Evita pagar o carregamento a cada pergunta. |
-| | `--book N` (repetível) | Filtra por id de livro. |
-| | `--author NOME` (repetível) | Filtra por nome de autor. |
-| | `--language XX` | Filtra por idioma. |
-| | `--role PAPEL` | Filtra pelo `role` semântico da divisão (`content`, `preface`, `introduction`, …). |
-| | `--voice VOZ` | Filtra por quem "fala" no fragmento (`author`, `translator`, `editor`…). |
-| | `--top N` | Quantas passagens retornar (padrão: `DEFAULT_TOP` do `.env`, `8`). |
-| | `--excerpt N` | Palavras exibidas por passagem (padrão `120`; `0` = texto do fragmento inteiro). |
-| | *(via `.env`)* `STRATEGIES` | Quais estratégias entram no fan-out, separadas por vírgula. Padrão `dense,lexical`. `sparse` está fora do padrão por medição (ver `docs/busca_semantica.md` §6); use `STRATEGIES=dense,sparse,lexical` num acervo cujos livros compartilhem o idioma das perguntas. |
-| | `--rerank` | Reordena os candidatos do topo com o cross-encoder `bge-reranker-v2-m3`, que lê pergunta e passagem juntas. **~3x mais lento** (carrega um segundo modelo). Opcional porque **empata em top-1** — quem lê só o primeiro resultado não ganha nada. Vale quando você lê a lista: sobre o padrão atual melhora top-3 (89%→92%), recall@8 (93%→95%) e MRR, e é a única configuração que alcança perguntas em grafia moderna contra livros de 1899. Ver `docs/medicoes/2026-07-31-ablacao-4-livros.txt`. |
-| | `--explain` | Mostra, por passagem, o score bruto de cada estratégia que a encontrou (e o score do rerank, quando `--rerank` rodou). |
-| | `--json` | Imprime o resultado no contrato JSON estável em vez do texto formatado (nada em `stdout` além do JSON — seguro para `| python -m json.tool` ou pipes). |
-
-Exemplo de saída — `acervo search "what is justice?"` (acervo com só
-*The Republic*):
-
-```
-"what is justice?"          8 passages · 178 candidates · 11740 ms
-
-┌ 1 ─ score 0.039 ─ dense+sparse ────────────────────────────
-│ The Republic › INTRODUCTION AND ANALYSIS
-│ The Republic · Plato
-│ path 2.f15 · voice translator · confidence 1.00
-│
-│ The description of old age is finished, and Plato, as his manner is,
-│ has touched the key-note of the whole work in asking for the
-│ definition of justice...
-│ 2 neighbouring fragment(s) — see --json
-└ https://www.gutenberg.org/ebooks/1497#link2H_INTR
-```
-
-Exemplo de saída — `acervo search "what is justice?" --explain --top 3` (trecho de
-um bloco):
-
-```
-┌ 1 ─ score 0.033 ─ dense+sparse ────────────────────────────
-│ Meditations › THE ELEVENTH BOOK
-│ Meditations · Marcus Aurelius, Emperor of Rome
-│ path 15.f4 · voice author · confidence 0.85
-│
-│ IX. It is not possible that any nature should be inferior unto art...
-│
-│   dense       raw score 0.5007
-│   sparse      raw score 0.2105
-└ https://www.gutenberg.org/ebooks/2680#link2H_4_0370
-```
-
-Exemplo de saída — `acervo search "virtue and habit" --json | python -m json.tool`
-(início do documento):
 
 ```json
-{
-    "question": "virtue and habit",
-    "candidates": 101,
-    "milliseconds": 10558,
-    "warnings": [],
-    "passages": [
-        {
-            "score": 0.03177805800756621,
-            "strategies": ["dense", "sparse"],
-            "scores_by_strategy": {"dense": 0.44354984, "sparse": 0.20469588},
-            "book_title": "Apology",
-            "authors": ["Plato"],
-            "url": "https://www.gutenberg.org/ebooks/1656#chap02",
-            "fragment": {
-                "book_id": 1656,
-                "path": "3.f18",
-                "work_key": "apology|plato",
-                "...": "..."
-            }
-        }
-    ]
-}
+{"postgres":{"ok":true,"detail":"PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on x86_64-pc-linux-gnu"},
+ "qdrant":{"ok":true,"detail":"3 collections"},
+ "models":{"embedder":"loaded","reranker":"deferred"},
+ "worker":"running",
+ "dense":{"fragments":"ok","books":"ok"}}
 ```
 
-Exemplo de saída — acervo vazio ou sem ingestão concluída:
+`models.reranker` fica `"deferred"` até a primeira busca com `rerank=true` (ou
+`PRELOAD_RERANKER=true` no `.env`, que carrega no boot). `dense` amostra 256
+pontos por coleção (`fragments` e `books` separadas) e usa os mesmos
+veredictos de `acervo infra status`: `ok`, `DEAD`, `N/256` ou `empty`.
+
+## Descoberta (`discover`, `parse`) — nada é escrito
+
+### `GET /discover?q=<termo>` — procura no Gutendex
+
+| Parâmetro | Obrigatório | O que faz |
+|---|---|---|
+| `q` | sim | Termo de busca — casa **título/autor** e **assunto/estante**, funde por id, ordena por `download_count`. |
+| `limit` | não (padrão 10, máx 50) | Quantos resultados trazer. |
+
+```bash
+curl -s "localhost:8000/discover?q=plato&limit=5"
+```
+
+```json
+{"query":"plato","candidates":[
+  {"id":55201,"title":"The Republic of Plato","authors":["Plato"],"languages":["en"],
+   "subjects":["Justice -- Early works to 1800","..."],"download_count":34962,"ingested":true},
+  {"id":1636,"title":"Phaedrus","authors":["Plato"],"languages":["en"],"subjects":["..."],
+   "download_count":30436,"ingested":false}
+]}
+```
+
+`ingested` é decidido contra o catálogo do próprio acervo (`GET /books`), nunca
+contra o Gutendex — que não faz ideia do que foi ingerido aqui.
+
+### `GET /books/{book_id}/parse?tree=<bool>` — parseia sem gravar
+
+| Parâmetro | O que faz |
+|---|---|
+| `book_id` (path) | Id do Gutendex a buscar e parsear. Não precisa já estar no acervo. |
+| `tree` (padrão `true`) | `false` omite a árvore de divisões, só devolve título/estratégia/cobertura/avisos. |
+
+Existe exatamente para ver uma cobertura baixa **antes** de se comprometer com
+ela — o portão de 90% vive em `ingest`, não aqui.
+
+```bash
+curl -s "localhost:8000/books/1656/parse?tree=false"
+```
+
+```json
+{"book_id":1656,"title":"Apology","strategy":"headings","confidence":0.88,
+ "coverage":1.0,
+ "warnings":["single h1 treated as the book title, not as a division",
+             "2 divisions confirmed by the book's table of contents"],
+ "divisions":[]}
+```
+
+Book id não encontrado no Gutendex/Project Gutenberg → `404`.
+
+## Catálogo (`books`, `fragments`) — leitura
+
+### `GET /books` — todo livro no acervo
+
+Sem parâmetros — sempre a lista inteira.
+
+```bash
+curl -s localhost:8000/books
+```
+
+```json
+{"total":20,"books":[
+  {"id":1656,"title":"Apology","authors":[],"languages":["en"],
+   "subjects":["Classical literature","Philosophy, Ancient","..."],
+   "fragments":null,"stage":"completed","dense":"ok"}
+]}
+```
+
+`dense` amostra 64 pontos **daquele** livro (`ok` / `3/64` / `DEAD` /
+`empty`); um `DEAD` ou `N/64` marca `stage` como `corrupt` mesmo que a
+ingestão tenha terminado sem erro — é exatamente o vetor de 1024 zeros que não
+levanta exceção em lugar nenhum (ver `CLAUDE.md` §"Vetor denso zerado").
+
+### `GET /books/{book_id}` — um livro
+
+```bash
+curl -s localhost:8000/books/2680
+```
+
+```json
+{"id":2680,"title":"Meditations","authors":["Marcus Aurelius, Emperor of Rome"],
+ "languages":["en"],"subjects":["Ethics","Life","Stoics"],"stage":"completed",
+ "dense":"ok","subtitle":"","publication_year":null,"coverage":0.998,
+ "parse_strategy":"headings","confidence":0.85,
+ "warnings":["single h1 treated as the book title, not as a division"],
+ "url":"https://www.gutenberg.org/ebooks/2680"}
+```
+
+Livro não ingerido → `404`.
+
+### `GET /books/{book_id}/divisions` — a árvore de capítulos
+
+```bash
+curl -s localhost:8000/books/2680/divisions
+```
+
+Devolve `{"book_id": 2680, "divisions": [...]}` — a mesma forma de nó que
+`/books/{id}/parse`, recursiva em `children`. Livro não ingerido → `404`.
+
+### `GET /books/{book_id}/fragments/{path}` — uma passagem por citação
+
+| Parâmetro | O que faz |
+|---|---|
+| `path` (path) | O endereço canônico do fragmento (ex. `9.f3` — divisão 9, fragmento 3). |
+| `radius` (padrão 1, 0–5) | Quantos fragmentos vizinhos (antes e depois) trazer junto. `0` omite `neighbours`. |
+
+O endpoint de citação: um agente que guardou um `path` de uma resposta de
+busca usa isto para reler o trecho exato depois.
+
+```bash
+curl -s "localhost:8000/books/2680/fragments/9.f3?radius=1"
+```
+
+```json
+{"book_id":2680,"path":"9.f3","breadcrumb":"Meditations › THE FIFTH BOOK",
+ "text":"VI. Such there be, who when they have done a good turn to any, are ready to set them on the score for it, ...",
+ "role":"content","voice":"author","language":"en","word_count":118,"anchor":"",
+ "neighbours":["...", "..."]}
+```
+
+`path` inexistente no livro → `404`.
+
+### `GET /fragments` — listagem filtrada, sem pergunta
+
+Nunca chama o embedder — sem `q` não há vetor a produzir, então uma listagem
+não paga por um.
+
+| Parâmetro | O que faz |
+|---|---|
+| `book` (repetível) | Filtra por id de livro. |
+| `author` (repetível) | Filtra por nome de autor. |
+| `language` | Filtra por idioma. |
+| `role` | Filtra pelo `role` semântico (`content`, `preface`, `introduction`, …). |
+| `voice` | Filtra por quem "fala" (`author`, `translator`, `editor`…). |
+| `limit` (padrão 50, máx 500) | Tamanho da página. |
+| `offset` (padrão 0) | Deslocamento da página. |
+
+```bash
+curl -s "localhost:8000/fragments?book=2680&limit=2"
+```
+
+```json
+{"total":184,"limit":2,"offset":0,"items":[
+  {"book_id":2680,"path":"2.f1","breadcrumb":"Meditations › BOOKS",
+   "text":"INTRODUCTION\n\nHIS FIRST BOOK\n\n...","role":"content","voice":"author",
+   "language":"en","word_count":40,"anchor":"","neighbours":null}
+]}
+```
+
+## Busca — só lê, exceto o registro de lacunas
+
+### `GET /books/search` — encontrar *onde* olhar, pela catalogação
+
+Casa a **catalogação** (título, autores, assuntos), não o texto — um livro que
+discute estoicismo à exaustão mas está catalogado só como "Ética" não aparece
+aqui. O fluxo pensado é duas chamadas: esta para achar o livro, `GET /search`
+para ler o conteúdo.
+
+| Parâmetro | O que faz |
+|---|---|
+| `q` | Obrigatório. |
+| `language` | Filtra por idioma. |
+| `author` (repetível) | Filtra por autor. |
+| `limit` (padrão 20, máx 100) | Quantos livros trazer. |
+
+```bash
+curl -s "localhost:8000/books/search?q=estoicismo"
+```
+
+```json
+{"query":"estoicismo","books":[
+  {"book_id":2680,"title":"Meditations","authors":["Marcus Aurelius, Emperor of Rome"],
+   "languages":["en"],"subjects":["Ethics","Life","Stoics"],"score":0.3878,
+   "url":"https://www.gutenberg.org/ebooks/2680"}
+]}
+```
+
+### `GET /divisions/search` — achar um capítulo pelo título
+
+Lê `division_tsv`, um índice GIN do Postgres que existe desde o refactor Clean
+Architecture e que nada consultava até este endpoint.
+
+| Parâmetro | O que faz |
+|---|---|
+| `q` | Obrigatório. |
+| `book` | Restringe a um livro. |
+| `limit` (padrão 20, máx 100) | Quantas divisões trazer. |
+
+```bash
+curl -s "localhost:8000/divisions/search?q=book&book=2680"
+```
+
+```json
+{"query":"book","divisions":[
+  {"book_id":2680,"book_title":"Meditations","path":"5","title":"THE FIRST BOOK","rank":0.0608}
+]}
+```
+
+### `GET /search` — a pergunta em si
+
+| Parâmetro | O que faz |
+|---|---|
+| `q` | Obrigatório. |
+| `strategy` | Subconjunto separado por vírgula de `dense,sparse,lexical`. `lexical` só lê Postgres; `dense`/`sparse` só leem Qdrant. Padrão: o conjunto configurado (`STRATEGIES` no `.env`, `dense,lexical`). Nome inválido → `422`. |
+| `book` (repetível) | Filtra por id de livro. |
+| `author` (repetível) | Filtra por autor. |
+| `language` | Filtra por idioma. |
+| `role` | Filtra pelo `role` semântico. |
+| `voice` | Filtra por quem "fala". |
+| `top` | Quantas passagens retornar (padrão `DEFAULT_TOP` do `.env`, `8`). |
+| `excerpt` (padrão 120) | Palavras por passagem; `0` devolve o fragmento inteiro. |
+| `rerank` (padrão `false`) | Reordena com o cross-encoder `bge-reranker-v2-m3`. ~3x mais lento; a primeira chamada do processo paga o carregamento do modelo (~20s) a menos que `PRELOAD_RERANKER=true`. |
+| `explain` (padrão `false`) | Inclui `strategies`: o score bruto de cada estratégia que achou aquela passagem. |
+| `neighbours` (padrão `false`) | Inclui os fragmentos vizinhos de cada passagem. |
+
+```bash
+curl -s "localhost:8000/search?q=what+is+justice%3F&book=55201&top=1"
+```
+
+```json
+{"question":"what is justice?","took_ms":214,"candidates":159,"warnings":[],
+ "passages":[{"path":"3.f15","book_id":55201,"book_title":"The Republic of Plato",
+   "authors":["Plato"],"breadcrumb":"The Republic of Plato › INTRODUCTION AND ANALYSIS",
+   "text":"The description of old age is finished, and Plato, as his manner is, has touched the key-note of the whole work in asking for the definition of justice...",
+   "url":"https://www.gutenberg.org/ebooks/55201#intro","score":0.0352,
+   "rerank_score":null,"strategies":null,"neighbours":null}]}
+```
+
+**O contrato 503.** `SearchAcervo` devolve a mesma lista vazia tanto para
+"nada bate com a pergunta" quanto para "toda estratégia falhou" (Qdrant fora
+do ar, Postgres travado) — de dentro da busca as duas são indistinguíveis. O
+handler as separa: se **todas** as estratégias configuradas avisaram e nada
+voltou, a resposta é `503` (`passages: []`, `warnings` preenchido) e a
+pergunta **não** é gravada em `dados/unanswered_questions.txt` — um acervo
+quebrado não é uma lacuna de cobertura. Se nada bate e não há avisos, é `200`
+com `passages: []`, e essa é a única situação gravada como pergunta sem
+resposta.
+
+## Escrita no acervo (`ingest`, `reindex`, `remove`, `backfill`)
+
+Ingestão e reindexação demoram minutos — os dois endpoints devolvem `202` e um
+job na hora, acompanhado por `GET /jobs/{job_id}` ou por SSE em `GET
+/jobs/{job_id}/events`. Remoção é rápida e responde direto.
+
+### `POST /books/{book_id}/ingest` — os 5 passos
+
+| Corpo (JSON, opcional) | O que faz |
+|---|---|
+| `{"reingest": true}` | Ignora o portão de cobertura mínima e apaga o livro dos dois bancos antes de reingerir do zero. Sem isso, um livro já `completed` com as mesmas versões é pulado (`skipped`, sem tocar a rede), e um livro pela metade retoma de onde parou. |
+
+Sem checagem de existência prévia: ingerir um id que o acervo nunca viu é o
+caso normal.
+
+```bash
+curl -s -X POST localhost:8000/books/2680/ingest -H 'content-type: application/json' -d '{}'
+```
+
+```json
+{"job_id":"908745b82703","state":"queued","events":"/jobs/908745b82703/events"}
+```
+
+Acompanhando via SSE (um frame por mudança de estado, até um estado terminal):
+
+```bash
+curl -N localhost:8000/jobs/908745b82703/events
+```
 
 ```
-acervo empty — no book ingested.
-run:  acervo discover "<term>"
+event: state
+data: {"id":"908745b82703","kind":"ingest","state":"completed","book_id":2680,
+       "notes":["book 2680 already ingested · skipped"],
+       "result":{"skipped":true,"vectors":0,"fragments":0,"took_seconds":0.0}, ...}
 ```
+
+Um ingest real (não pulado) emite `event: progress` a cada fragmento/etapa
+antes do `event: state` final, com `stages` cheio de
+`["1/5 fetch and parse", "2/5 fragment", "3/5 text to Postgres",
+"4/5 vectors to Qdrant", "5/5 book vector"]`. Cobertura abaixo de
+`MIN_COVERAGE` (padrão 90%) sem `{"reingest": true}` termina o job em `failed`
+com o erro pedindo exatamente esse corpo.
+
+### `POST /books/{book_id}/reindex` — reconstrói os vetores, sem rede
+
+Livro sem texto no Postgres (nunca ingerido) → `404` antes de enfileirar
+qualquer coisa.
+
+```bash
+curl -s -X POST localhost:8000/books/1656/reindex
+```
+
+```json
+{"job_id":"6dd235ed20a5","state":"queued","events":"/jobs/6dd235ed20a5/events"}
+```
+
+Três etapas, não quatro nem cinco: `1/3 fragments from Postgres`, `2/3 vectors
+to Qdrant`, `3/3 book vector` — o vetor de catálogo também é reescrito, sempre.
+Não existe "reindexar tudo": cada chamada é um job de um `book_id` só;
+reconstruir o acervo inteiro é um loop no cliente sobre os ids de `GET
+/books`.
+
+### `DELETE /books/{book_id}` — remove de tudo, na hora
+
+Sem job: Qdrant primeiro, depois Postgres (ordem inversa da escrita, para
+nunca sobrar órfão). Livro não ingerido → `404`.
+
+```bash
+curl -s -X DELETE localhost:8000/books/999999999
+```
+
+```json
+{"detail":"book 999999999 not ingested"}
+```
+
+(`HTTP 404`; num livro existente a resposta é `200` com
+`{"book_id": <id>, "removed": true}`.)
+
+### `POST /admin/book-vectors/backfill?all=<bool>` — vetores de catálogo faltando
+
+| Parâmetro | O que faz |
+|---|---|
+| `all` (padrão `false`) | `false` só codifica livros sem vetor em `books` ainda (`StoreBookVector.missing()`); `true` recodifica todos — use depois de mudar o que `book_embedding_text` produz, é o único evento que invalida esses vetores. |
+
+Uma etapa só (`1/1 book vectors`), um embed por livro considerado.
+
+```bash
+curl -s -X POST "localhost:8000/admin/book-vectors/backfill?all=false"
+```
+
+```json
+{"job_id":"f21f18ccd692","state":"queued","events":"/jobs/f21f18ccd692/events"}
+```
+
+```json
+{"id":"f21f18ccd692","kind":"backfill","state":"completed","total":20,"done":20,
+ "result":{"books":20,"considered":20,"took_seconds":80.2}, ...}
+```
+
+## Jobs (`GET`/`DELETE /jobs...`)
+
+### `GET /jobs?limit=<N>` — histórico, mais recentes primeiro
+
+```bash
+curl -s "localhost:8000/jobs?limit=3"
+```
+
+Devolve `{"jobs": [...]}`, cada item na mesma forma de `GET /jobs/{id}`.
+
+### `GET /jobs/{job_id}` — o estado de um job
+
+```bash
+curl -s localhost:8000/jobs/908745b82703
+```
+
+```json
+{"id":"908745b82703","kind":"ingest","state":"completed","book_id":2680,
+ "stages":[],"stage":"","stage_index":null,"done":0,"total":null,"detail":"",
+ "notes":["book 2680 already ingested · skipped"],
+ "result":{"skipped":true,"vectors":0,"fragments":0,"took_seconds":0.0},
+ "error":"","cancel_requested":false,
+ "created_at":"2026-08-26T00:11:04Z","started_at":"2026-08-26T00:11:05Z",
+ "finished_at":"2026-08-26T00:11:05Z"}
+```
+
+Job inexistente → `404`.
+
+### `DELETE /jobs/{job_id}` — cancelar
+
+Três respostas possíveis, pelo estado atual:
+
+| Estado do job | Resposta |
+|---|---|
+| `queued` | `200`, `{"state": "cancelled"}` — encerrado na hora, nada chegou a rodar. |
+| `running` | `202`, `{"state": "running", "cancel_requested": true}` — a flag sobe agora; o loop nota no próximo fragmento (`ProgressReporter.advance`). |
+| `completed`/`failed`/`cancelled` | `409` — não há mais o que parar. |
+
+```bash
+curl -s -X DELETE localhost:8000/jobs/6dd235ed20a5
+```
+
+```json
+{"job_id":"6dd235ed20a5","state":"running","cancel_requested":true}
+```
+
+Job inexistente → `404`.
+
+### `GET /jobs/{job_id}/events` — a mesma coisa, em streaming (SSE)
+
+Sem parâmetros além do id. Um job já terminado emite um único `event: state` e
+fecha. Um job em andamento emite `event: progress` a cada mudança e
+`event: heartbeat` a cada 15s sem novidade (proxies e navegadores derrubam um
+stream silencioso) — e sempre um `event: state` final, terminal.
+
+```bash
+curl -N localhost:8000/jobs/908745b82703/events
+```
+
+```
+event: state
+data: {"id":"908745b82703","kind":"ingest","state":"completed", ...}
+```
+
+Job inexistente → `404` (antes mesmo de abrir o stream).
 
 ## Avaliação da busca
 
 Duas ferramentas, ambas contra o conjunto-ouro de 109 perguntas
 (`tests/gold/books/`, um arquivo por livro) e ambas pelo `SearchAcervo` real —
-o que medem é o caminho de produção, não uma cópia dele. Nenhuma escreve no
-acervo.
+o que medem é o caminho de produção, não uma cópia dele. Nenhuma passa pela
+API: falam direto com Postgres/Qdrant, então continuam funcionando com ou sem
+`acervo-api` no ar. Nenhuma escreve no acervo.
 
 ### Gerar perguntas literais para um livro recém-ingerido
 
