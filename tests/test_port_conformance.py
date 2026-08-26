@@ -16,6 +16,7 @@ import inspect
 import pytest
 
 from domain.documents.ports import (
+    BookMetadataReader,
     BookWriter,
     FragmentReader,
     FragmentWriter,
@@ -23,7 +24,8 @@ from domain.documents.ports import (
     IngestionStateWriter,
     NoteReader,
 )
-from domain.vector_store.ports import VectorInventory, VectorWriter
+from domain.jobs.ports import JobStore
+from domain.vector_store.ports import BookVectorWriter, VectorInventory, VectorWriter
 from infrastructure.persistence.postgres.repositories.book_repository import (
     BookRepository,
 )
@@ -33,8 +35,14 @@ from infrastructure.persistence.postgres.repositories.fragment_repository import
 from infrastructure.persistence.postgres.repositories.ingestion_repository import (
     IngestionStateRepository,
 )
+from infrastructure.persistence.postgres.repositories.job_repository import (
+    JobRepository,
+)
 from infrastructure.persistence.postgres.repositories.note_repository import (
     NoteRepository,
+)
+from infrastructure.persistence.qdrant.repositories.book_vector_repository import (
+    BookVectorRepository,
 )
 from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
     FragmentVectorRepository,
@@ -49,6 +57,9 @@ PAIRS = [
     (FragmentWriter, FragmentRepository),
     (FragmentReader, FragmentRepository),
     (NoteReader, NoteRepository),
+    (BookVectorWriter, BookVectorRepository),
+    (JobStore, JobRepository),
+    (BookMetadataReader, BookRepository),
 ]
 
 
