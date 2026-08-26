@@ -14,6 +14,9 @@ import pytest
 
 from infrastructure.config.settings import settings
 from infrastructure.persistence.qdrant.client import client
+from infrastructure.persistence.qdrant.repositories.book_vector_repository import (
+    BookVectorRepository,
+)
 from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
     FragmentVectorRepository,
 )
@@ -45,3 +48,11 @@ def test_no_point_carries_a_dense_vector_of_zero_norm() -> None:
         "The semantic half of the search is dead and nothing else reports it: "
         "cosine against zeros is a low score, never an error. Repair: drop the "
         "collection, recreate it, then  acervo reindex")
+
+
+def test_no_book_vector_is_zeroed() -> None:
+    """Full sweep, not a sample. Sampling is exactly what let the fragment
+    index die twice, and the books collection does not get to inherit that."""
+    zeroed, inspected = BookVectorRepository().zero_dense()
+    assert inspected > 0, "the books collection is empty — run the backfill"
+    assert zeroed == 0, f"{zeroed} of {inspected} book vectors have zero norm"
