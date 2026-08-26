@@ -5,9 +5,23 @@ refactor and that no retrieval strategy ever queried. Chapter titles are a
 cheap, precise index of what a book contains — "which chapter is about X" is a
 different question from "which passage says X", and this answers it without a
 vector.
+
+`title_tsv` is built (in `BookRepository._save_divisions`) with the book's own
+`fts_config` — a book's language decides whether its titles are stemmed as
+English, Portuguese, and so on. The query side has to use the same regconfig
+per row or `websearch_to_tsquery` tokenises against a dictionary the stored
+tsvector was never built with (an English title minus its stopwords will not
+match an unstemmed 'simple' query). `division` has no stored `fts_config`
+column of its own — unlike `fragment`, which does — so the config is derived
+here, per row, from the joined book's language via
+`settings.fts_config_case_sql`. A per-row SQL expression rather than a
+Python-side lookup because this search can span every book at once (no
+`book_id` filter), where a single lookup ahead of the query would only be
+correct for one language.
 """
 from __future__ import annotations
 
+from infrastructure.config.settings import fts_config_case_sql
 from infrastructure.persistence.postgres.connection import connect
 
 
@@ -42,14 +56,16 @@ class DivisionRepository:
         clause, params = "", {"query": query, "limit": limit}
         if book_id is not None:
             clause, params["book_id"] = " AND d.book_id = %(book_id)s", book_id
+        config = fts_config_case_sql("b.languages[1]")
         with connect() as connection:
             rows = connection.execute(
                 f"""
                 SELECT d.book_id, d.path, d.title, b.title,
                        ts_rank(d.title_tsv,
-                               websearch_to_tsquery('simple', unaccent(%(query)s))) AS rank
+                               websearch_to_tsquery({config}::regconfig,
+                                                    unaccent(%(query)s))) AS rank
                   FROM division d JOIN book b ON b.id = d.book_id
-                 WHERE d.title_tsv @@ websearch_to_tsquery('simple',
+                 WHERE d.title_tsv @@ websearch_to_tsquery({config}::regconfig,
                                                            unaccent(%(query)s)){clause}
                  ORDER BY rank DESC LIMIT %(limit)s
                 """,

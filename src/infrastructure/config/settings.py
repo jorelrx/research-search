@@ -48,6 +48,25 @@ def fts_config_for(language: str) -> str:
     return _DICTIONARIES.get((language or "").lower()[:2], "simple")
 
 
+def fts_config_case_sql(language_expr: str) -> str:
+    """The same mapping as `fts_config_for`, as a per-row SQL `CASE`.
+
+    For a query that can span several books at once (division title search
+    with no `book_id` filter, say), a single language lookup done in Python
+    ahead of the query would only be correct for one book — and doing it per
+    row in Python means a round trip per row. This lets one query carry its
+    own regconfig alongside every row, matching whatever `fts_config_for`
+    would have picked for that row's language, with no extra round trip.
+
+    `language_expr` should be a SQL expression evaluating to a language code
+    (e.g. `"b.languages[1]"`); the result is a parenthesised `CASE` expression
+    yielding a `TEXT` regconfig name, meant to be cast with `::regconfig`.
+    """
+    whens = " ".join(
+        f"WHEN '{code}' THEN '{config}'" for code, config in _DICTIONARIES.items())
+    return f"(CASE lower(left(coalesce({language_expr}, ''), 2)) {whens} ELSE 'simple' END)"
+
+
 @dataclass(frozen=True)
 class Settings:
     root: Path = ROOT
