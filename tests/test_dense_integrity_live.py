@@ -47,7 +47,7 @@ def test_no_point_carries_a_dense_vector_of_zero_norm() -> None:
         f"{zeroed} of {inspected} points carry a dense vector of zero norm. "
         "The semantic half of the search is dead and nothing else reports it: "
         "cosine against zeros is a low score, never an error. Repair: drop the "
-        "collection, recreate it, then  acervo reindex")
+        "collection, recreate it, then  POST /books/{id}/reindex")
 
 
 def test_no_book_vector_is_zeroed() -> None:

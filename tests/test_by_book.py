@@ -77,7 +77,7 @@ def test_production_config_ignores_order_and_spacing() -> None:
 
 def test_production_config_refuses_an_entry_carrying_extra_stages() -> None:
     """`all+rerank` fans out the same strategies as `all` but is not what a
-    plain `acervo search` runs."""
+    plain, unranked `GET /search` runs."""
     config, _ = by_book.production_config(CONFIGS, "dense,sparse,lexical")
 
     assert config["name"] == "all"

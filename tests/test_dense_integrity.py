@@ -1,7 +1,7 @@
 """Counting zeroed dense vectors, against a real Qdrant.
 
 A zero vector is invisible to every count the system already keeps: the point
-exists, the payload is right, `acervo list` says `completed`. The only way to
+exists, the payload is right, `GET /books` says `completed`. The only way to
 see it is to look at the vector. This pins the looking.
 
 Written against a throwaway collection rather than production's, so it proves
@@ -98,7 +98,7 @@ def test_the_count_is_per_book(collection) -> None:
 
 
 def test_a_limit_stops_early_and_says_how_much_it_saw(collection) -> None:
-    """`acervo list` runs this for every book on every call; reading 14853
+    """`GET /books` runs this for every book on every call; reading 14853
     vectors of 1024 floats each to draw a table is not worth it."""
     _write(collection, book_id=11, healthy=0, zeroed=20)
 

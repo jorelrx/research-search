@@ -1,8 +1,12 @@
 """Comando de busca: python -m search "<pergunta>"
 
 Wrapper fino sobre `presentation.cli.commands.search` (a nova busca em
-camadas) — mantém a CLI e as flags em português funcionando enquanto
-`acervo search` (Tarefa 10) não vira o único ponto de entrada.
+camadas) — mantém a CLI e as flags em português funcionando enquanto a busca
+em camadas (Tarefa 10) não vira o único ponto de entrada.
+
+NOTA (conversão para API, 2026-08): `presentation.cli.commands.search` foi
+removido — este wrapper está quebrado (ImportError) e órfão, sem nenhum
+console_script ou teste que o alcance. Candidato a remoção.
 """
 from __future__ import annotations
 

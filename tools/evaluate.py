@@ -68,7 +68,7 @@ CONFIGS = [
 RERANK_CONFIGS = [
     # The rerank has to be measured on top of the DEFAULT, not only on top of
     # everything: `dense+lexical` is what ships, so `dense+lexical+rerank` is
-    # the configuration a user actually gets from `acervo search --rerank`.
+    # the configuration a user actually gets from `GET /search?rerank=true`.
     {"name": "default+rerank",   "strategies": ["dense", "lexical"],
      "rerank": True, "adds_to": "dense+lexical"},
     {"name": "all+rerank",       "strategies": ["dense", "sparse", "lexical"],

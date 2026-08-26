@@ -74,8 +74,8 @@ def _dense_of(book_id: int) -> str:
 
 
 def _reported_stage(stage: str, dense: str) -> str:
-    """Fold a bad dense sample into the stage, the way the deleted CLI's
-    `acervo list` did (`displayed_stage = "corrupt"` whenever `zeroed` was
+    """Fold a bad dense sample into the stage, the way the deleted CLI
+    listing command did (`displayed_stage = "corrupt"` whenever `zeroed` was
     nonzero).
 
     `"empty"` (nothing to sample) and `"unknown"` (the sample itself failed —

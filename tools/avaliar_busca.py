@@ -7,9 +7,9 @@ Dois modos:
   --linha-base  mede contra a coleção de produção, sem escrever em lugar nenhum
   --varrer      constrói coleções descartáveis com recortes candidatos e compara
 
-A varredura NÃO toca o acervo: não usa `acervo ingest`, não escreve no
-Postgres. A única escrita é uma coleção Qdrant temporária, apagada ao fim de
-cada configuração.
+A varredura NÃO toca o acervo: não ingere nada, não escreve no Postgres. A
+única escrita é uma coleção Qdrant temporária, apagada ao fim de cada
+configuração.
 """
 from __future__ import annotations
 

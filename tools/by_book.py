@@ -55,8 +55,8 @@ def score(query_ids: list[str], ranks: dict[str, int | None]) -> Score:
 
 
 # A configuration that adds a stage on top of the same fan-out is not what a
-# plain `acervo search` runs, so these keys disqualify an entry from being the
-# production one even when its `strategies` match.
+# plain, unranked `GET /search` runs, so these keys disqualify an entry from
+# being the production one even when its `strategies` match.
 _EXTRA_STAGES = ("rerank", "weights", "sparse_floor", "rerank_floor")
 
 

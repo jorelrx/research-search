@@ -1,7 +1,7 @@
-"""What `acervo ingest` decides before it does any work.
+"""What `IngestBook` decides before it does any work.
 
 The table already recorded stage, chunker and model; nothing read it, so
-running the command twice paid for every embedding twice. These tests pin the
+running the ingest twice paid for every embedding twice. These tests pin the
 four outcomes: skip, resume, wipe-and-redo, and plain ingest.
 """
 from __future__ import annotations
@@ -201,7 +201,7 @@ def test_reingest_wipes_and_redoes_a_book_that_was_complete() -> None:
 def test_a_wipe_does_not_run_if_fetch_fails() -> None:
     """A wipe decision must not delete a healthy book before `fetch_book` has
     had a chance to fail (network down, Gutendex 5xx, ...) -- otherwise a
-    failed `--reingest` leaves the acervo with nothing where there used to
+    failed `reingest=True` leaves the acervo with nothing where there used to
     be a working book."""
     spy = Spy(IngestionState(BOOK, "completed", "ok", "0.9", MODEL))
 

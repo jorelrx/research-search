@@ -106,10 +106,10 @@ def test_fragments_filters_without_a_question(client) -> None:
 
 
 def test_a_dead_dense_index_overrides_the_stage_to_corrupt(client, monkeypatch) -> None:
-    """The deleted `acervo list` folded a bad dense sample into the printed
-    stage as `corrupt`. `list_books`/`get_book` compute `_stage_of` and
-    `_dense_of` independently and must recombine them the same way, or a book
-    with a dead dense index keeps reporting `completed`."""
+    """The deleted CLI listing command folded a bad dense sample into the
+    printed stage as `corrupt`. `list_books`/`get_book` compute `_stage_of`
+    and `_dense_of` independently and must recombine them the same way, or a
+    book with a dead dense index keeps reporting `completed`."""
     from presentation.api.routers import books
     monkeypatch.setattr(books, "_dense_of", lambda book_id: "DEAD")
 

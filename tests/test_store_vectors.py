@@ -165,7 +165,7 @@ def _stored_from(writer: RecordingWriter) -> dict[str, int]:
 
 
 def test_the_second_run_over_an_unchanged_book_encodes_nothing() -> None:
-    """The bug this exists for: `acervo ingest 1656` twice cost twice."""
+    """The bug this exists for: ingesting book 1656 twice cost twice."""
     fragment = _fragment()
     _, first = _run([fragment], stored={})
 

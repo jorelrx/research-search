@@ -116,7 +116,8 @@ def _book_row(book_id: int) -> tuple[str, str]:
             (book_id,),
         ).fetchone()
     if row is None:
-        raise SystemExit(f"book {book_id} is not ingested. run:  acervo ingest {book_id}")
+        raise SystemExit(
+            f"book {book_id} is not ingested. run:  POST /books/{book_id}/ingest")
     return row[0], row[1]
 
 
@@ -141,7 +142,7 @@ def main() -> int:
     if not fragments:
         raise SystemExit(
             f"book {args.book_id} has no fragment in Postgres. "
-            f"run:  acervo ingest {args.book_id}")
+            f"run:  POST /books/{args.book_id}/ingest")
 
     entries = generate(args.book_id, corpus, fragments, wanted={
         "phrase": args.phrase, "phrase_stopword": args.phrase_stopword,
