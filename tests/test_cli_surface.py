@@ -36,3 +36,21 @@ def test_no_user_facing_string_still_names_a_deleted_command() -> None:
             if stale in text:
                 offenders.append(f"{path.relative_to(src)}: {stale!r}")
     assert not offenders, "stale CLI references:\n" + "\n".join(offenders)
+
+
+def test_no_cli_help_text_still_names_a_deleted_command() -> None:
+    """`cli/` is exempt above because `infra`'s own help legitimately says
+    `acervo infra ...` — but that exemption was never meant to cover a
+    *different* deleted command's name surviving, such as `acervo infra
+    status` once telling an operator mid-incident to run `acervo list`, a
+    command this same task deleted."""
+    src = Path(__file__).resolve().parents[1] / "src"
+    cli = src / "presentation" / "cli"
+    offenders = []
+    for path in cli.rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        for stale in ("acervo list", "acervo reindex", "acervo search",
+                      "acervo discover", "acervo remove"):
+            if stale in text:
+                offenders.append(f"{path.relative_to(src)}: {stale!r}")
+    assert not offenders, "stale command references inside cli/:\n" + "\n".join(offenders)

@@ -75,14 +75,15 @@ def _status() -> int:
             print(f"  ! {zeroed} of {inspected} sampled points carry a dense "
                   "vector of zero norm - the semantic half of the search "
                   "is dead")
-            print("    run:  acervo list   (per book), then  acervo reindex")
+            print("    run:  GET /books   (per book), then  "
+                  "POST /books/{id}/reindex")
         elif inspected:
             print(f"  dense: ok in {inspected} sampled points")
 
         if fragments_qd < indexable_pg:
             print(f"  ! divergence between stores: postgres={fragments_pg} "
                   f"(indexable={indexable_pg}) qdrant={fragments_qd}")
-            print("    run:  acervo list   (shows per book)")
+            print("    run:  GET /books   (shows per book)")
     else:
         print(f"\n  {problems} service(s) down. run:  acervo infra start")
     return 1 if problems else 0

@@ -26,7 +26,7 @@ def _force_utf8() -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="acervo", description="Semantic library: parse, ingest and search books."
+        prog="acervo", description="The acervo's infrastructure lifecycle."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     infra_command.add_parser(subparsers)
