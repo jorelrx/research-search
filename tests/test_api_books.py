@@ -105,6 +105,45 @@ def test_fragments_filters_without_a_question(client) -> None:
     assert body["items"][0]["path"] == "2.1.p3"
 
 
+def test_a_dead_dense_index_overrides_the_stage_to_corrupt(client, monkeypatch) -> None:
+    """The deleted `acervo list` folded a bad dense sample into the printed
+    stage as `corrupt`. `list_books`/`get_book` compute `_stage_of` and
+    `_dense_of` independently and must recombine them the same way, or a book
+    with a dead dense index keeps reporting `completed`."""
+    from presentation.api.routers import books
+    monkeypatch.setattr(books, "_dense_of", lambda book_id: "DEAD")
+
+    body = client.get("/books").json()
+
+    assert body["books"][0]["stage"] == "corrupt"
+    assert body["books"][0]["dense"] == "DEAD"
+
+
+def test_a_partial_dense_sample_overrides_the_stage_on_the_detail_route_too(
+        client, monkeypatch) -> None:
+    from presentation.api.routers import books
+    monkeypatch.setattr(books, "_dense_of", lambda book_id: "3/64")
+
+    body = client.get("/books/2680").json()
+
+    assert body["stage"] == "corrupt"
+    assert body["dense"] == "3/64"
+
+
+@pytest.mark.parametrize("verdict", ["empty", "unknown"])
+def test_an_inconclusive_dense_sample_does_not_override_the_stage(
+        client, monkeypatch, verdict) -> None:
+    """`empty` (nothing to sample) and `unknown` (the sample itself failed)
+    are not evidence of corruption — only `DEAD` and a partial `N/M` are."""
+    from presentation.api.routers import books
+    monkeypatch.setattr(books, "_dense_of", lambda book_id: verdict)
+
+    body = client.get("/books").json()
+
+    assert body["books"][0]["stage"] == "completed"
+    assert body["books"][0]["dense"] == verdict
+
+
 def test_fragments_never_touches_the_embedding_model(client) -> None:
     """No `q` means no vector to produce. If this ever reaches the container's
     model, a filter-only listing has started paying for a search."""

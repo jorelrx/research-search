@@ -73,15 +73,32 @@ def _dense_of(book_id: int) -> str:
     return "DEAD" if zeroed == inspected else f"{zeroed}/{inspected}"
 
 
+def _reported_stage(stage: str, dense: str) -> str:
+    """Fold a bad dense sample into the stage, the way the deleted CLI's
+    `acervo list` did (`displayed_stage = "corrupt"` whenever `zeroed` was
+    nonzero).
+
+    `"empty"` (nothing to sample) and `"unknown"` (the sample itself failed —
+    e.g. Qdrant unreachable) are not evidence of corruption, only of an
+    inconclusive check, so only `"DEAD"` and a partial `"N/M"` reading
+    override the stage.
+    """
+    if dense not in ("ok", "empty", "unknown"):
+        return "corrupt"
+    return stage
+
+
 @router.get("/books", response_model=BookListOut)
 def list_books(request: Request) -> BookListOut:
     books = _books(request).list_all()
-    return BookListOut(total=len(books), books=[
-        BookSummary(id=b.id, title=b.title, languages=b.languages,
-                    subjects=b.subjects, stage=_stage_of(b.id),
-                    dense=_dense_of(b.id))
-        for b in books
-    ])
+    summaries = []
+    for b in books:
+        dense = _dense_of(b.id)
+        summaries.append(BookSummary(
+            id=b.id, title=b.title, languages=b.languages,
+            subjects=b.subjects, stage=_reported_stage(_stage_of(b.id), dense),
+            dense=dense))
+    return BookListOut(total=len(books), books=summaries)
 
 
 @router.get("/books/{book_id}", response_model=BookDetail)
@@ -90,6 +107,7 @@ def get_book(request: Request, book_id: int) -> BookDetail:
     book = books_repository.get(book_id)
     if book is None:
         raise HTTPException(status_code=404, detail=f"book {book_id} not ingested")
+    dense = _dense_of(book_id)
     return BookDetail(
         id=book.id, title=book.title, subtitle=book.subtitle,
         authors=_authors_of(books_repository, book_id),
@@ -97,7 +115,7 @@ def get_book(request: Request, book_id: int) -> BookDetail:
         publication_year=book.publication_year, coverage=book.coverage,
         parse_strategy=book.strategy, confidence=book.confidence,
         warnings=list(book.warnings or []), url=book.gutenberg_url,
-        stage=_stage_of(book_id), dense=_dense_of(book_id),
+        stage=_reported_stage(_stage_of(book_id), dense), dense=dense,
     )
 
 
