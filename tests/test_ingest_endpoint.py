@@ -13,8 +13,6 @@ job instead of a printed line — a caller polling `GET /jobs/{id}` reads
 """
 from __future__ import annotations
 
-import threading
-
 from fastapi.testclient import TestClient
 
 from domain.jobs.job import Job, JobState
@@ -105,7 +103,7 @@ def _ingest(monkeypatch, store: _FakeJobStore, book_id: int):
 
 
 def _run_one(store: _FakeJobStore, results: dict) -> None:
-    handlers = build_handlers(_FakeContainer(results), threading.Lock())
+    handlers = build_handlers(_FakeContainer(results))
     worker = JobWorker(store, JobRegistry(), handlers)
     assert worker.run_once()
 

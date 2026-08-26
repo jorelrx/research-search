@@ -302,9 +302,14 @@ propriedade de etapa.
 ## Jobs (`domain/jobs` + `presentation/api/{worker,progress,registry}.py`)
 
 `ingest`, `reindex` e `backfill` rodam num único `JobWorker`, uma thread, um job
-por vez — ele compartilha o mesmo BGE-M3 com os handlers de busca
-(`encode_lock` em `presentation/api/handlers.py`), e o FlagEmbedding não se
-declara thread-safe. `POST /books/{id}/ingest` e `.../reindex` enfileiram e
+por vez — ele compartilha o mesmo BGE-M3 com os handlers de busca, e o
+FlagEmbedding não se declara thread-safe. A serialização mora dentro da
+própria `BgeM3` (`infrastructure/embeddings/bge_m3.py`), um `threading.RLock`
+de instância em volta de `encode_documents`/`encode_query`, não num lock
+mantido pelo chamador: assim `/search` e `/books/search` — que nunca passavam
+por `handlers.py` — também ficam protegidos, e a serialização cobre só a
+chamada real ao modelo em vez do job inteiro. `POST /books/{id}/ingest` e
+`.../reindex` enfileiram e
 devolvem 202 na hora; o job em si é rastreado em dois lugares que respondem
 perguntas diferentes:
 

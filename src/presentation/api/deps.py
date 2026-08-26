@@ -26,15 +26,6 @@ def get_registry(request: Request):
     return request.app.state.registry
 
 
-def get_encode_lock(request: Request) -> threading.Lock:
-    """Held around every call into BGE-M3.
-
-    FlagEmbedding does not declare itself thread-safe, and the worker encodes
-    on its own thread while search handlers encode on the threadpool's.
-    """
-    return request.app.state.encode_lock
-
-
 def get_reranker(request: Request):
     """Loaded on the first request that asks for it, then cached.
 

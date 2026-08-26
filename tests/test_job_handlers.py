@@ -2,8 +2,6 @@
 case's progress. Nothing else — the use cases are unchanged."""
 from __future__ import annotations
 
-import threading
-
 from domain.jobs.job import Job, JobKind, JobState
 from presentation.api.handlers import build_handlers
 
@@ -49,7 +47,7 @@ class Progress:
 
 def test_ingest_handler_passes_reingest_through() -> None:
     container = FakeContainer()
-    handlers = build_handlers(container, threading.Lock())
+    handlers = build_handlers(container)
     handlers[JobKind.INGEST](_job(JobKind.INGEST, {"reingest": True}), Progress())
     args, kwargs = container.ingest_book.calls[0]
     assert kwargs["reingest"] is True or args[1] is True
@@ -57,19 +55,19 @@ def test_ingest_handler_passes_reingest_through() -> None:
 
 def test_reindex_handler_reports_the_points_written() -> None:
     container = FakeContainer()
-    handlers = build_handlers(container, threading.Lock())
+    handlers = build_handlers(container)
     result = handlers[JobKind.REINDEX](_job(JobKind.REINDEX), Progress())
     assert result["vectors"] == 3611
 
 
 def test_backfill_encodes_only_the_books_without_a_vector() -> None:
     container = FakeContainer()
-    handlers = build_handlers(container, threading.Lock())
+    handlers = build_handlers(container)
     result = handlers[JobKind.BACKFILL](_job(JobKind.BACKFILL, {"all": False}),
                                         Progress())
     assert result["books"] == 2
 
 
 def test_every_kind_has_a_handler() -> None:
-    handlers = build_handlers(FakeContainer(), threading.Lock())
+    handlers = build_handlers(FakeContainer())
     assert set(handlers) == {JobKind.INGEST, JobKind.REINDEX, JobKind.BACKFILL}

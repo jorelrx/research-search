@@ -8,7 +8,6 @@ take the SSE stream down with it.
 from __future__ import annotations
 
 import logging
-import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -32,7 +31,6 @@ async def lifespan(app: FastAPI):
     app.state.container = composition.build()
     app.state.jobs = JobRepository()
     app.state.registry = JobRegistry()
-    app.state.encode_lock = threading.Lock()
     app.state.reranker = None
 
     if settings().preload_reranker:
@@ -43,7 +41,7 @@ async def lifespan(app: FastAPI):
     from presentation.api.handlers import build_handlers
 
     worker = JobWorker(app.state.jobs, app.state.registry,
-                       build_handlers(app.state.container, app.state.encode_lock))
+                       build_handlers(app.state.container))
     # Whatever was running when the process died goes back in the queue before
     # the loop starts, so a restart resumes rather than stranding work.
     worker.recover()

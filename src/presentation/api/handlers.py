@@ -5,9 +5,13 @@ reporter, and run it. The use cases themselves are untouched by the whole
 conversion — `IngestBook` still owns its five stage labels, `StoreVectors` still
 only counts inside whatever stage its caller opened.
 
-Every handler holds `encode_lock` for the duration. FlagEmbedding does not
-declare itself thread-safe, and a search handler on the threadpool can be
-encoding a query at the same moment.
+FlagEmbedding does not declare itself thread-safe, and a search handler on the
+threadpool can be encoding a query at the same moment a job here is encoding a
+fragment. That serialisation lives inside `BgeM3` itself now (an internal
+lock around the actual model calls), not here — a single class-level lock is
+strictly finer-grained than a lock held for a whole job's duration, and it
+protects `/search` and `/books/search` too, which never went through this
+module in the first place.
 """
 from __future__ import annotations
 
@@ -18,18 +22,16 @@ from domain.jobs.job import Job, JobKind
 from .progress import JobProgress
 
 
-def build_handlers(container, encode_lock) -> dict:
+def build_handlers(container) -> dict:
 
     def ingest(job: Job, progress: JobProgress) -> dict:
-        with encode_lock:
-            use_case = _with_progress(container.ingest_book, progress)
-            return use_case(job.book_id,
-                            reingest=bool(job.params.get("reingest", False)))
+        use_case = _with_progress(container.ingest_book, progress)
+        return use_case(job.book_id,
+                        reingest=bool(job.params.get("reingest", False)))
 
     def reindex(job: Job, progress: JobProgress) -> dict:
-        with encode_lock:
-            use_case = _with_progress(container.reindex_book, progress)
-            return {"book_id": job.book_id, "vectors": use_case(job.book_id)}
+        use_case = _with_progress(container.reindex_book, progress)
+        return {"book_id": job.book_id, "vectors": use_case(job.book_id)}
 
     def backfill(job: Job, progress: JobProgress) -> dict:
         """One embed per book. Not a reindex: a reindex re-encodes thousands of
@@ -45,12 +47,11 @@ def build_handlers(container, encode_lock) -> dict:
         progress.begin_stage("1/1 book vectors", total=len(book_ids))
         written = 0
         try:
-            with encode_lock:
-                for book_id in book_ids:
-                    progress.detail(f"encoding book {book_id}")
-                    if store(book_id):
-                        written += 1
-                    progress.advance()
+            for book_id in book_ids:
+                progress.detail(f"encoding book {book_id}")
+                if store(book_id):
+                    written += 1
+                progress.advance()
         finally:
             progress.end_stage()
         return {"books": written, "considered": len(book_ids)}

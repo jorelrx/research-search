@@ -5,6 +5,7 @@ The model is loaded once per process (takes 15-25 s on CPU). That's why
 """
 from __future__ import annotations
 
+import threading
 import uuid
 from typing import Any
 
@@ -59,6 +60,13 @@ class BgeM3:
         self._model = None
         # Loading takes 15-25 s on CPU — worth a line saying so.
         self.progress = progress or NullProgress()
+        # FlagEmbedding's model is not thread-safe. The API serves search and
+        # ingestion job requests from the same process, so every path that
+        # reaches the model — loading included — is serialised here rather
+        # than trusting callers to hold a lock of their own. Reentrant so
+        # encode_query (which delegates to encode_documents) does not
+        # deadlock against itself.
+        self._lock = threading.RLock()
 
     def _load_model(self):
         """Load BGE-M3 on demand and reuse it."""
@@ -81,18 +89,20 @@ class BgeM3:
         """Batch encode. Returns (dense, sparse) in the same order as input."""
         if not texts:
             return [], []
-        output = self._load_model().encode(
-            texts, batch_size=8, max_length=8192,
-            return_dense=True, return_sparse=True, return_colbert_vecs=False,
-        )
-        dense = [vector.tolist() for vector in output["dense_vecs"]]
-        sparse = [_convert_sparse(weights) for weights in output["lexical_weights"]]
-        return dense, sparse
+        with self._lock:
+            output = self._load_model().encode(
+                texts, batch_size=8, max_length=8192,
+                return_dense=True, return_sparse=True, return_colbert_vecs=False,
+            )
+            dense = [vector.tolist() for vector in output["dense_vecs"]]
+            sparse = [_convert_sparse(weights) for weights in output["lexical_weights"]]
+            return dense, sparse
 
     def encode_query(self, text: str) -> tuple[list[float], dict[int, float]]:
         """Encode a single query."""
-        dense, sparse = self.encode_documents([text])
-        return dense[0], sparse[0]
+        with self._lock:
+            dense, sparse = self.encode_documents([text])
+            return dense[0], sparse[0]
 
 
 def model():
