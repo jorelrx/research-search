@@ -10,7 +10,10 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+import psycopg
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from qdrant_client.http.exceptions import ResponseHandlingException
 
 from infrastructure.config.settings import settings
 from infrastructure.persistence.postgres.connection import close_pool
@@ -70,6 +73,33 @@ app.include_router(books.router)
 app.include_router(fragments.router)
 app.include_router(ingestion.router)
 app.include_router(jobs.router)
+
+
+# A store being unreachable is not this process's bug, and every route below
+# `/search` has no bespoke handling for it — a dropped Postgres or Qdrant
+# connection would otherwise surface as a bare 500 with a stack trace.
+# `/search` is deliberately excluded from this net: `SearchAcervo` already
+# degrades per strategy and turns a total wipe-out into its own 503 with
+# partial-failure warnings (see `routers/search.py`), which is strictly more
+# useful than the generic message below and must not be replaced by it.
+@app.exception_handler(psycopg.OperationalError)
+async def _postgres_unavailable(request: Request,
+                                exc: psycopg.OperationalError) -> JSONResponse:
+    logger.warning("Postgres unreachable during %s: %s", request.url.path, exc)
+    return JSONResponse(status_code=503, content={
+        "detail": "Postgres is unreachable",
+        "warnings": [str(exc).strip().splitlines()[0]],
+    })
+
+
+@app.exception_handler(ResponseHandlingException)
+async def _qdrant_unavailable(request: Request,
+                              exc: ResponseHandlingException) -> JSONResponse:
+    logger.warning("Qdrant unreachable during %s: %s", request.url.path, exc)
+    return JSONResponse(status_code=503, content={
+        "detail": "Qdrant is unreachable",
+        "warnings": [str(exc).strip().splitlines()[0]],
+    })
 
 
 def serve() -> None:
