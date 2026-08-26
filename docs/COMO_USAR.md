@@ -99,14 +99,15 @@ Saída esperada com tudo no ar e o acervo ainda vazio:
 {"postgres":{"ok":true,"detail":"PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on x86_64-pc-linux-gnu"},
  "qdrant":{"ok":true,"detail":"2 collections"},
  "models":{"embedder":"loaded","reranker":"deferred"},
- "worker":"running","dense":{}}
+ "worker":"running","dense":{"fragments":"empty","books":"empty"}}
 ```
 
 `postgres.ok`/`qdrant.ok` reportam a saúde de cada banco (`503` no código HTTP
-se algum estiver fora). `dense` fica vazio até os dois bancos responderem, e
-depois amostra 256 pontos por coleção — cresce conforme livros são ingeridos.
-`acervo infra status`, no outro terminal, mostra a mesma saúde de um jeito mais
-resumido, sem precisar da API no ar.
+se algum estiver fora). `dense` só vira `{}` quando um dos dois bancos está
+fora do ar — com os dois `ok`, mesmo com as coleções vazias, ele sempre traz
+`fragments`/`books` (`empty` até o primeiro livro ser ingerido, depois a
+amostra de 256 pontos por coleção). `acervo infra status`, no outro terminal,
+mostra a mesma saúde de um jeito mais resumido, sem precisar da API no ar.
 
 ## 6. Encontrar livros
 

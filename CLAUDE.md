@@ -335,7 +335,7 @@ loop só percebe no próximo fragmento). `DELETE` num job **queued** o encerra n
 hora, sem flag (200, `state: cancelled`, nada chegou a rodar); num job já
 `JobState.TERMINAL` é 409 — não há mais o que parar.
 
-## The `books` collection
+## A coleção `books`
 
 Uma segunda coleção no Qdrant, `books` (`settings().books_collection`,
 `infrastructure/persistence/qdrant/collections.py`), ao lado de `fragments`. Um
@@ -370,12 +370,16 @@ graceful degradation
 (a strategy that times out or errors returns empty, not a crash), fuses with RRF
 (`domain/retrieval/rrf.py`, pure function, weights/k passed in, no config coupling),
 hydrates from Postgres (`PassageHydrationRepository`), optionally reranks
-(below), and expands passages with neighbours + cited notes (`Neighborhood`,
-opt-in via `neighbours=true`). The only write permission anywhere in `search` is
+(below), and always expands the top-3 with neighbours + cited notes
+(`Neighborhood`) — unconditionally, regardless of any query parameter.
+`neighbours=true` does not gate that computation; it only controls whether
+`GET /search`'s response *includes* the neighbours already sitting on the
+passage (`_to_out` in `presentation/api/routers/search.py`) — `false` (the
+default) just drops them from the payload. The only write permission anywhere in `search` is
 logging an unanswered question to `dados/unanswered_questions.txt`
 (`infrastructure/logging/unanswered_log.py`) — never to the acervo itself, and
-only for one of the two ways a search can come back empty (see "The 503
-contract" below).
+only for one of the two ways a search can come back empty (see "O contrato
+503" below).
 
 **The strategy set is configuration, with a per-request override.** `STRATEGIES`
 (`settings.strategies`, default `dense,lexical`) is resolved by
@@ -423,24 +427,24 @@ configuration that recovers old-orthography questions (1/5 → 3/5). The earlier
 verdict that it "makes results worse" was measured on top of `dense+sparse+lexical`
 and did not survive being re-measured on top of what actually ships.
 
-### The 503 contract
+### O contrato 503
 
-`SearchAcervo` returns the very same empty passage list whether nothing in the
-acervo matches a question or every strategy just failed (Qdrant unreachable,
-Postgres timed out) — from inside the search those two are indistinguishable,
-and a terminal reads both as "nothing found". Over HTTP they are not the same
-fact: "nothing found" says something about the acervo's *coverage*; "every
-strategy failed" says something about its *health*, and only one of the two
-should make an agent stop asking. `GET /search` tells them apart itself, in the
-handler (`presentation/api/routers/search.py`), not in `SearchAcervo`:
+`SearchAcervo` devolve a mesmíssima lista de passagens vazia tanto quando nada
+no acervo bate com a pergunta quanto quando toda estratégia simplesmente
+falhou (Qdrant fora do ar, Postgres travado) — de dentro da busca as duas
+situações são indistinguíveis, e um terminal lê as duas como "nada
+encontrado". Sobre HTTP elas não são o mesmo fato: "nada encontrado" diz algo
+sobre a *cobertura* do acervo; "toda estratégia falhou" diz algo sobre a sua
+*saúde*, e só uma das duas deveria fazer um agente parar de perguntar. `GET
+/search` separa as duas por conta própria, no handler
+(`presentation/api/routers/search.py`), não em `SearchAcervo`:
 
-- **Every configured strategy warned, and nothing came back**
+- **Toda estratégia configurada avisou, e nada voltou**
   (`len(warnings) >= len(strategies) and warnings`) → **503**, `passages: []`,
-  `warnings` populated. Not logged as unanswered — a broken acervo is not a gap
-  in coverage.
-- **No warnings, just nothing matched** → **200**, `passages: []`. This is the
-  one case that gets appended to `dados/unanswered_questions.txt`
-  (`container.log_unanswered`).
+  `warnings` preenchido. Não é registrada como sem resposta — um acervo
+  quebrado não é uma lacuna de cobertura.
+- **Sem avisos, só não bateu nada** → **200**, `passages: []`. É o único caso
+  anexado a `dados/unanswered_questions.txt` (`container.log_unanswered`).
 
 ## Persisted data
 
@@ -459,19 +463,19 @@ stores is the book text itself, when the book is in Portuguese.
 keeps those three tables sitting there, orphaned and unread; nothing writes to them
 and nothing breaks. `acervo infra reset` is the way to get a clean schema.
 
-### The pool
+### O pool
 
-`connect()` (`infrastructure/persistence/postgres/connection.py`) is pooled —
-one `psycopg_pool.ConnectionPool` per process, opened on first use,
-`POSTGRES_POOL_SIZE` connections wide (default 16). Under the old CLI this
-bought almost nothing (one process, one command, done); under the API it is
-what keeps a strategy, a hydration and a neighbour lookup from each paying a TCP
-handshake and an auth round trip on every request — one search alone can hold
-several connections at once. `available()` — used by `acervo infra status` and
-`GET /health` — deliberately does **not** go through the pool: it opens its own
-short-lived `psycopg.connect(..., connect_timeout=3)`, so a health check
-reports the database's own reachability rather than whether the pool happens to
-have a spare connection sitting idle.
+`connect()` (`infrastructure/persistence/postgres/connection.py`) é pooled —
+um `psycopg_pool.ConnectionPool` por processo, aberto no primeiro uso, com
+`POSTGRES_POOL_SIZE` conexões de largura (padrão 16). Na CLI antiga isso não
+comprava quase nada (um processo, um comando, pronto); na API é o que evita
+que uma estratégia, uma hidratação e uma busca de vizinhos paguem cada uma um
+handshake TCP e uma volta de autenticação a cada request — uma busca sozinha
+pode segurar várias conexões ao mesmo tempo. `available()` — usada por
+`acervo infra status` e `GET /health` — deliberadamente **não** passa pelo
+pool: abre sua própria `psycopg.connect(..., connect_timeout=3)` de vida
+curta, então um healthcheck reporta a alcançabilidade do próprio banco, não se
+o pool por acaso tem uma conexão sobrando ociosa.
 
 ## Progresso (`shared/contracts/progress.py`)
 

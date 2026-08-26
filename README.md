@@ -27,10 +27,14 @@ curl -s localhost:8000/books
 
 ```json
 {"total":1,"books":[
-  {"id":55201,"title":"The Republic of Plato","authors":["Plato"],"languages":["en"],
+  {"id":55201,"title":"The Republic of Plato","authors":[],"languages":["en"],
    "subjects":["Justice -- Early works to 1800","..."],"stage":"completed","dense":"ok"}
 ]}
 ```
+
+> `authors` vem vazio aqui de propósito: a listagem não paga o custo de
+> resolver autor por livro — só `GET /books/{id}` faz isso (ver
+> `docs/COMANDOS.md`).
 
 > `dense` amostra pontos do Qdrant e não confia nas contagens: um vetor de
 > 1024 zeros mantém o ponto e a contagem, só o score cai — ver
