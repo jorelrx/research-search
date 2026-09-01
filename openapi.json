@@ -1,0 +1,2196 @@
+{
+    "openapi": "3.1.0",
+    "info": {
+        "title": "acervo",
+        "summary": "A semantic library of public-domain books. No LLM anywhere.",
+        "version": "3.0.0"
+    },
+    "paths": {
+        "/health": {
+            "get": {
+                "tags": [
+                    "health"
+                ],
+                "summary": "Health",
+                "operationId": "health_health_get",
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "additionalProperties": true,
+                                    "type": "object",
+                                    "title": "Response Health Health Get"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/search": {
+            "get": {
+                "tags": [
+                    "search"
+                ],
+                "summary": "Search",
+                "operationId": "search_search_get",
+                "parameters": [
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "The question. Required.",
+                            "title": "Q"
+                        },
+                        "description": "The question. Required."
+                    },
+                    {
+                        "name": "strategy",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "description": "Comma-separated subset of dense, sparse, lexical. `lexical` reads Postgres only; `dense`/`sparse` read Qdrant only. Defaults to the configured set.",
+                            "title": "Strategy"
+                        },
+                        "description": "Comma-separated subset of dense, sparse, lexical. `lexical` reads Postgres only; `dense`/`sparse` read Qdrant only. Defaults to the configured set."
+                    },
+                    {
+                        "name": "book",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "integer"
+                            },
+                            "default": [],
+                            "title": "Book"
+                        }
+                    },
+                    {
+                        "name": "author",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "default": [],
+                            "title": "Author"
+                        }
+                    },
+                    {
+                        "name": "language",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Language"
+                        }
+                    },
+                    {
+                        "name": "role",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Role"
+                        }
+                    },
+                    {
+                        "name": "voice",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Voice"
+                        }
+                    },
+                    {
+                        "name": "top",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "integer"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Top"
+                        }
+                    },
+                    {
+                        "name": "excerpt",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "Words per passage. 0 returns the whole text.",
+                            "default": 120,
+                            "title": "Excerpt"
+                        },
+                        "description": "Words per passage. 0 returns the whole text."
+                    },
+                    {
+                        "name": "rerank",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": false,
+                            "title": "Rerank"
+                        }
+                    },
+                    {
+                        "name": "explain",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": false,
+                            "title": "Explain"
+                        }
+                    },
+                    {
+                        "name": "neighbours",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": false,
+                            "title": "Neighbours"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SearchOut"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/books/search": {
+            "get": {
+                "tags": [
+                    "search"
+                ],
+                "summary": "Search Books",
+                "operationId": "search_books_books_search_get",
+                "parameters": [
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "title": "Q"
+                        }
+                    },
+                    {
+                        "name": "language",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Language"
+                        }
+                    },
+                    {
+                        "name": "author",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "default": [],
+                            "title": "Author"
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 100,
+                            "minimum": 1,
+                            "default": 20,
+                            "title": "Limit"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BookSearchOut"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/divisions/search": {
+            "get": {
+                "tags": [
+                    "search"
+                ],
+                "summary": "Search Divisions",
+                "operationId": "search_divisions_divisions_search_get",
+                "parameters": [
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "title": "Q"
+                        }
+                    },
+                    {
+                        "name": "book",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "integer"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Book"
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 100,
+                            "minimum": 1,
+                            "default": 20,
+                            "title": "Limit"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DivisionSearchOut"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/discover": {
+            "get": {
+                "tags": [
+                    "discovery"
+                ],
+                "summary": "Discover",
+                "operationId": "discover_discover_get",
+                "parameters": [
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "title": "Q"
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 50,
+                            "minimum": 1,
+                            "default": 10,
+                            "title": "Limit"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DiscoverOut"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/books/{book_id}/parse": {
+            "get": {
+                "tags": [
+                    "discovery"
+                ],
+                "summary": "Parse Book",
+                "description": "Parse without writing. The coverage gate lives in ingestion, not here —\nthis endpoint exists precisely to see a low coverage before committing to it.",
+                "operationId": "parse_book_books__book_id__parse_get",
+                "parameters": [
+                    {
+                        "name": "book_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "title": "Book Id"
+                        }
+                    },
+                    {
+                        "name": "tree",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true,
+                            "title": "Tree"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ParseOut"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/books": {
+            "get": {
+                "tags": [
+                    "catalogue"
+                ],
+                "summary": "List Books",
+                "operationId": "list_books_books_get",
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BookListOut"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/books/{book_id}": {
+            "get": {
+                "tags": [
+                    "catalogue"
+                ],
+                "summary": "Get Book",
+                "operationId": "get_book_books__book_id__get",
+                "parameters": [
+                    {
+                        "name": "book_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "title": "Book Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/BookDetail"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "ingestion"
+                ],
+                "summary": "Remove",
+                "operationId": "remove_books__book_id__delete",
+                "parameters": [
+                    {
+                        "name": "book_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "title": "Book Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "additionalProperties": true,
+                                    "title": "Response Remove Books  Book Id  Delete"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/books/{book_id}/divisions": {
+            "get": {
+                "tags": [
+                    "catalogue"
+                ],
+                "summary": "Book Divisions",
+                "operationId": "book_divisions_books__book_id__divisions_get",
+                "parameters": [
+                    {
+                        "name": "book_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "title": "Book Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DivisionTreeOut"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/books/{book_id}/fragments/{path}": {
+            "get": {
+                "tags": [
+                    "catalogue"
+                ],
+                "summary": "Get Fragment",
+                "description": "One passage by canonical path — the citation endpoint.",
+                "operationId": "get_fragment_books__book_id__fragments__path__get",
+                "parameters": [
+                    {
+                        "name": "book_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "title": "Book Id"
+                        }
+                    },
+                    {
+                        "name": "path",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "title": "Path"
+                        }
+                    },
+                    {
+                        "name": "radius",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 5,
+                            "minimum": 0,
+                            "default": 1,
+                            "title": "Radius"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/FragmentOut"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/fragments": {
+            "get": {
+                "tags": [
+                    "catalogue"
+                ],
+                "summary": "List Fragments",
+                "operationId": "list_fragments_fragments_get",
+                "parameters": [
+                    {
+                        "name": "book",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "integer"
+                            },
+                            "default": [],
+                            "title": "Book"
+                        }
+                    },
+                    {
+                        "name": "author",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "default": [],
+                            "title": "Author"
+                        }
+                    },
+                    {
+                        "name": "language",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Language"
+                        }
+                    },
+                    {
+                        "name": "role",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Role"
+                        }
+                    },
+                    {
+                        "name": "voice",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Voice"
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 500,
+                            "minimum": 1,
+                            "default": 50,
+                            "title": "Limit"
+                        }
+                    },
+                    {
+                        "name": "offset",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "default": 0,
+                            "title": "Offset"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/FragmentPageOut"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/books/{book_id}/ingest": {
+            "post": {
+                "tags": [
+                    "ingestion"
+                ],
+                "summary": "Ingest",
+                "description": "No existence check: ingesting a book the acervo has never seen is the\nnormal case, and whether Gutendex has it is the job's discovery, not this\nhandler's.",
+                "operationId": "ingest_books__book_id__ingest_post",
+                "parameters": [
+                    {
+                        "name": "book_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "title": "Book Id"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "anyOf": [
+                                    {
+                                        "$ref": "#/components/schemas/IngestIn"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ],
+                                "title": "Body"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAccepted"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/books/{book_id}/reindex": {
+            "post": {
+                "tags": [
+                    "ingestion"
+                ],
+                "summary": "Reindex",
+                "operationId": "reindex_books__book_id__reindex_post",
+                "parameters": [
+                    {
+                        "name": "book_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "title": "Book Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAccepted"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/admin/book-vectors/backfill": {
+            "post": {
+                "tags": [
+                    "ingestion"
+                ],
+                "summary": "Backfill",
+                "description": "One embed per book, for books that have no catalogue vector yet.\n\n`all=true` re-encodes every book. Use it after changing what\n`book_embedding_text` produces — nothing else invalidates these vectors.",
+                "operationId": "backfill_admin_book_vectors_backfill_post",
+                "parameters": [
+                    {
+                        "name": "all",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": false,
+                            "title": "All"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobAccepted"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/jobs": {
+            "get": {
+                "tags": [
+                    "jobs"
+                ],
+                "summary": "List Jobs",
+                "operationId": "list_jobs_jobs_get",
+                "parameters": [
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "default": 50,
+                            "title": "Limit"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobListOut"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/jobs/{job_id}": {
+            "get": {
+                "tags": [
+                    "jobs"
+                ],
+                "summary": "Get Job",
+                "operationId": "get_job_jobs__job_id__get",
+                "parameters": [
+                    {
+                        "name": "job_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "title": "Job Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JobOut"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "jobs"
+                ],
+                "summary": "Cancel Job",
+                "description": "Queued: finished outright, nothing is running. Running: the flag goes up\nand `JobProgress.advance` raises at the next fragment. Finished: 409 —\nthere is nothing to stop, and pretending otherwise hides a client bug.",
+                "operationId": "cancel_job_jobs__job_id__delete",
+                "parameters": [
+                    {
+                        "name": "job_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "title": "Job Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "additionalProperties": true,
+                                    "title": "Response Cancel Job Jobs  Job Id  Delete"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/jobs/{job_id}/events": {
+            "get": {
+                "tags": [
+                    "jobs"
+                ],
+                "summary": "Job Events",
+                "operationId": "job_events_jobs__job_id__events_get",
+                "parameters": [
+                    {
+                        "name": "job_id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "title": "Job Id"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Successful Response",
+                        "content": {
+                            "application/json": {
+                                "schema": {}
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/HTTPValidationError"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "BookDetail": {
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "title": "Id"
+                    },
+                    "title": {
+                        "type": "string",
+                        "title": "Title"
+                    },
+                    "authors": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Authors",
+                        "default": []
+                    },
+                    "languages": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Languages",
+                        "default": []
+                    },
+                    "subjects": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Subjects",
+                        "default": []
+                    },
+                    "fragments": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Fragments"
+                    },
+                    "stage": {
+                        "type": "string",
+                        "title": "Stage",
+                        "default": ""
+                    },
+                    "dense": {
+                        "type": "string",
+                        "title": "Dense",
+                        "description": "ok, DEAD, or n/total sampled.",
+                        "default": ""
+                    },
+                    "subtitle": {
+                        "type": "string",
+                        "title": "Subtitle",
+                        "default": ""
+                    },
+                    "publication_year": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Publication Year"
+                    },
+                    "coverage": {
+                        "anyOf": [
+                            {
+                                "type": "number"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Coverage"
+                    },
+                    "parse_strategy": {
+                        "type": "string",
+                        "title": "Parse Strategy",
+                        "default": ""
+                    },
+                    "confidence": {
+                        "anyOf": [
+                            {
+                                "type": "number"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Confidence"
+                    },
+                    "warnings": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Warnings",
+                        "default": []
+                    },
+                    "url": {
+                        "type": "string",
+                        "title": "Url",
+                        "default": ""
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "id",
+                    "title"
+                ],
+                "title": "BookDetail"
+            },
+            "BookListOut": {
+                "properties": {
+                    "total": {
+                        "type": "integer",
+                        "title": "Total"
+                    },
+                    "books": {
+                        "items": {
+                            "$ref": "#/components/schemas/BookSummary"
+                        },
+                        "type": "array",
+                        "title": "Books"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "total",
+                    "books"
+                ],
+                "title": "BookListOut"
+            },
+            "BookMatch": {
+                "properties": {
+                    "book_id": {
+                        "type": "integer",
+                        "title": "Book Id"
+                    },
+                    "title": {
+                        "type": "string",
+                        "title": "Title"
+                    },
+                    "subtitle": {
+                        "type": "string",
+                        "title": "Subtitle",
+                        "default": ""
+                    },
+                    "authors": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Authors",
+                        "default": []
+                    },
+                    "languages": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Languages",
+                        "default": []
+                    },
+                    "subjects": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Subjects",
+                        "description": "Why it matched: this endpoint scores the catalogue entry, not the book's text.",
+                        "default": []
+                    },
+                    "score": {
+                        "type": "number",
+                        "title": "Score"
+                    },
+                    "url": {
+                        "type": "string",
+                        "title": "Url",
+                        "default": ""
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "book_id",
+                    "title",
+                    "score"
+                ],
+                "title": "BookMatch"
+            },
+            "BookSearchOut": {
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "title": "Query"
+                    },
+                    "books": {
+                        "items": {
+                            "$ref": "#/components/schemas/BookMatch"
+                        },
+                        "type": "array",
+                        "title": "Books",
+                        "default": []
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "query"
+                ],
+                "title": "BookSearchOut"
+            },
+            "BookSummary": {
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "title": "Id"
+                    },
+                    "title": {
+                        "type": "string",
+                        "title": "Title"
+                    },
+                    "authors": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Authors",
+                        "default": []
+                    },
+                    "languages": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Languages",
+                        "default": []
+                    },
+                    "subjects": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Subjects",
+                        "default": []
+                    },
+                    "fragments": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Fragments"
+                    },
+                    "stage": {
+                        "type": "string",
+                        "title": "Stage",
+                        "default": ""
+                    },
+                    "dense": {
+                        "type": "string",
+                        "title": "Dense",
+                        "description": "ok, DEAD, or n/total sampled.",
+                        "default": ""
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "id",
+                    "title"
+                ],
+                "title": "BookSummary"
+            },
+            "CandidateOut": {
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "title": "Id"
+                    },
+                    "title": {
+                        "type": "string",
+                        "title": "Title"
+                    },
+                    "authors": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Authors",
+                        "default": []
+                    },
+                    "languages": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Languages",
+                        "default": []
+                    },
+                    "subjects": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Subjects",
+                        "default": []
+                    },
+                    "download_count": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Download Count"
+                    },
+                    "ingested": {
+                        "type": "boolean",
+                        "title": "Ingested",
+                        "default": false
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "id",
+                    "title"
+                ],
+                "title": "CandidateOut",
+                "description": "A Gutendex result — outside the acervo until someone ingests it."
+            },
+            "DiscoverOut": {
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "title": "Query"
+                    },
+                    "candidates": {
+                        "items": {
+                            "$ref": "#/components/schemas/CandidateOut"
+                        },
+                        "type": "array",
+                        "title": "Candidates",
+                        "default": []
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "query"
+                ],
+                "title": "DiscoverOut"
+            },
+            "DivisionMatch": {
+                "properties": {
+                    "book_id": {
+                        "type": "integer",
+                        "title": "Book Id"
+                    },
+                    "book_title": {
+                        "type": "string",
+                        "title": "Book Title"
+                    },
+                    "path": {
+                        "type": "string",
+                        "title": "Path"
+                    },
+                    "title": {
+                        "type": "string",
+                        "title": "Title"
+                    },
+                    "rank": {
+                        "type": "number",
+                        "title": "Rank"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "book_id",
+                    "book_title",
+                    "path",
+                    "title",
+                    "rank"
+                ],
+                "title": "DivisionMatch"
+            },
+            "DivisionOut": {
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "title": "Path"
+                    },
+                    "title": {
+                        "type": "string",
+                        "title": "Title"
+                    },
+                    "label": {
+                        "type": "string",
+                        "title": "Label",
+                        "default": ""
+                    },
+                    "depth": {
+                        "type": "integer",
+                        "title": "Depth"
+                    },
+                    "type": {
+                        "type": "string",
+                        "title": "Type",
+                        "default": ""
+                    },
+                    "role": {
+                        "type": "string",
+                        "title": "Role",
+                        "default": ""
+                    },
+                    "voice": {
+                        "type": "string",
+                        "title": "Voice",
+                        "default": ""
+                    },
+                    "synthetic": {
+                        "type": "boolean",
+                        "title": "Synthetic",
+                        "default": false
+                    },
+                    "confidence": {
+                        "anyOf": [
+                            {
+                                "type": "number"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Confidence"
+                    },
+                    "fragment_count": {
+                        "type": "integer",
+                        "title": "Fragment Count"
+                    },
+                    "word_count": {
+                        "type": "integer",
+                        "title": "Word Count"
+                    },
+                    "children": {
+                        "items": {
+                            "$ref": "#/components/schemas/DivisionOut"
+                        },
+                        "type": "array",
+                        "title": "Children",
+                        "default": []
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "path",
+                    "title",
+                    "depth",
+                    "fragment_count",
+                    "word_count"
+                ],
+                "title": "DivisionOut"
+            },
+            "DivisionSearchOut": {
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "title": "Query"
+                    },
+                    "divisions": {
+                        "items": {
+                            "$ref": "#/components/schemas/DivisionMatch"
+                        },
+                        "type": "array",
+                        "title": "Divisions",
+                        "default": []
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "query"
+                ],
+                "title": "DivisionSearchOut"
+            },
+            "DivisionTreeOut": {
+                "properties": {
+                    "book_id": {
+                        "type": "integer",
+                        "title": "Book Id"
+                    },
+                    "divisions": {
+                        "items": {
+                            "$ref": "#/components/schemas/DivisionOut"
+                        },
+                        "type": "array",
+                        "title": "Divisions"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "book_id",
+                    "divisions"
+                ],
+                "title": "DivisionTreeOut"
+            },
+            "FragmentOut": {
+                "properties": {
+                    "book_id": {
+                        "type": "integer",
+                        "title": "Book Id"
+                    },
+                    "path": {
+                        "type": "string",
+                        "title": "Path"
+                    },
+                    "breadcrumb": {
+                        "type": "string",
+                        "title": "Breadcrumb"
+                    },
+                    "text": {
+                        "type": "string",
+                        "title": "Text"
+                    },
+                    "role": {
+                        "type": "string",
+                        "title": "Role"
+                    },
+                    "voice": {
+                        "type": "string",
+                        "title": "Voice"
+                    },
+                    "language": {
+                        "type": "string",
+                        "title": "Language"
+                    },
+                    "word_count": {
+                        "type": "integer",
+                        "title": "Word Count"
+                    },
+                    "anchor": {
+                        "type": "string",
+                        "title": "Anchor",
+                        "default": ""
+                    },
+                    "neighbours": {
+                        "anyOf": [
+                            {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Neighbours"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "book_id",
+                    "path",
+                    "breadcrumb",
+                    "text",
+                    "role",
+                    "voice",
+                    "language",
+                    "word_count"
+                ],
+                "title": "FragmentOut"
+            },
+            "FragmentPageOut": {
+                "properties": {
+                    "total": {
+                        "type": "integer",
+                        "title": "Total"
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "title": "Limit"
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "title": "Offset"
+                    },
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/FragmentOut"
+                        },
+                        "type": "array",
+                        "title": "Items"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "total",
+                    "limit",
+                    "offset",
+                    "items"
+                ],
+                "title": "FragmentPageOut"
+            },
+            "HTTPValidationError": {
+                "properties": {
+                    "detail": {
+                        "items": {
+                            "$ref": "#/components/schemas/ValidationError"
+                        },
+                        "type": "array",
+                        "title": "Detail"
+                    }
+                },
+                "type": "object",
+                "title": "HTTPValidationError"
+            },
+            "IngestIn": {
+                "properties": {
+                    "reingest": {
+                        "type": "boolean",
+                        "title": "Reingest",
+                        "default": false
+                    }
+                },
+                "type": "object",
+                "title": "IngestIn"
+            },
+            "JobAccepted": {
+                "properties": {
+                    "job_id": {
+                        "type": "string",
+                        "title": "Job Id"
+                    },
+                    "state": {
+                        "type": "string",
+                        "title": "State"
+                    },
+                    "events": {
+                        "type": "string",
+                        "title": "Events",
+                        "description": "SSE URL for live progress."
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "job_id",
+                    "state",
+                    "events"
+                ],
+                "title": "JobAccepted"
+            },
+            "JobListOut": {
+                "properties": {
+                    "jobs": {
+                        "items": {
+                            "$ref": "#/components/schemas/JobOut"
+                        },
+                        "type": "array",
+                        "title": "Jobs"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "jobs"
+                ],
+                "title": "JobListOut"
+            },
+            "JobOut": {
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "title": "Id"
+                    },
+                    "kind": {
+                        "type": "string",
+                        "title": "Kind"
+                    },
+                    "state": {
+                        "type": "string",
+                        "title": "State"
+                    },
+                    "book_id": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Book Id"
+                    },
+                    "stages": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Stages",
+                        "description": "Every stage this run will go through, announced before the first one opens.",
+                        "default": []
+                    },
+                    "stage": {
+                        "type": "string",
+                        "title": "Stage",
+                        "default": ""
+                    },
+                    "stage_index": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Stage Index"
+                    },
+                    "done": {
+                        "type": "integer",
+                        "title": "Done",
+                        "default": 0
+                    },
+                    "total": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Total"
+                    },
+                    "detail": {
+                        "type": "string",
+                        "title": "Detail",
+                        "default": ""
+                    },
+                    "notes": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Notes",
+                        "default": []
+                    },
+                    "result": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": true,
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Result"
+                    },
+                    "error": {
+                        "type": "string",
+                        "title": "Error",
+                        "default": ""
+                    },
+                    "cancel_requested": {
+                        "type": "boolean",
+                        "title": "Cancel Requested",
+                        "default": false
+                    },
+                    "created_at": {
+                        "anyOf": [
+                            {
+                                "type": "string",
+                                "format": "date-time"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Created At"
+                    },
+                    "started_at": {
+                        "anyOf": [
+                            {
+                                "type": "string",
+                                "format": "date-time"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Started At"
+                    },
+                    "finished_at": {
+                        "anyOf": [
+                            {
+                                "type": "string",
+                                "format": "date-time"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Finished At"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "id",
+                    "kind",
+                    "state"
+                ],
+                "title": "JobOut"
+            },
+            "ParseOut": {
+                "properties": {
+                    "book_id": {
+                        "type": "integer",
+                        "title": "Book Id"
+                    },
+                    "title": {
+                        "type": "string",
+                        "title": "Title"
+                    },
+                    "strategy": {
+                        "type": "string",
+                        "title": "Strategy"
+                    },
+                    "confidence": {
+                        "type": "number",
+                        "title": "Confidence"
+                    },
+                    "coverage": {
+                        "type": "number",
+                        "title": "Coverage"
+                    },
+                    "warnings": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Warnings",
+                        "default": []
+                    },
+                    "divisions": {
+                        "items": {
+                            "$ref": "#/components/schemas/DivisionOut"
+                        },
+                        "type": "array",
+                        "title": "Divisions",
+                        "default": []
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "book_id",
+                    "title",
+                    "strategy",
+                    "confidence",
+                    "coverage"
+                ],
+                "title": "ParseOut"
+            },
+            "PassageOut": {
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "title": "Path",
+                        "description": "Canonical path — cite this, it is stable across re-fragmentation of other books."
+                    },
+                    "book_id": {
+                        "type": "integer",
+                        "title": "Book Id"
+                    },
+                    "book_title": {
+                        "type": "string",
+                        "title": "Book Title"
+                    },
+                    "authors": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Authors"
+                    },
+                    "breadcrumb": {
+                        "type": "string",
+                        "title": "Breadcrumb"
+                    },
+                    "text": {
+                        "type": "string",
+                        "title": "Text"
+                    },
+                    "url": {
+                        "type": "string",
+                        "title": "Url"
+                    },
+                    "score": {
+                        "type": "number",
+                        "title": "Score"
+                    },
+                    "rerank_score": {
+                        "anyOf": [
+                            {
+                                "type": "number"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Rerank Score"
+                    },
+                    "strategies": {
+                        "anyOf": [
+                            {
+                                "additionalProperties": {
+                                    "type": "number"
+                                },
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Strategies",
+                        "description": "Per-strategy scores. Only with explain=true."
+                    },
+                    "neighbours": {
+                        "anyOf": [
+                            {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Neighbours",
+                        "description": "Surrounding passages. Only with neighbours=true."
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "path",
+                    "book_id",
+                    "book_title",
+                    "authors",
+                    "breadcrumb",
+                    "text",
+                    "url",
+                    "score"
+                ],
+                "title": "PassageOut"
+            },
+            "SearchOut": {
+                "properties": {
+                    "question": {
+                        "type": "string",
+                        "title": "Question"
+                    },
+                    "took_ms": {
+                        "type": "integer",
+                        "title": "Took Ms"
+                    },
+                    "candidates": {
+                        "type": "integer",
+                        "title": "Candidates"
+                    },
+                    "warnings": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Warnings",
+                        "default": []
+                    },
+                    "passages": {
+                        "items": {
+                            "$ref": "#/components/schemas/PassageOut"
+                        },
+                        "type": "array",
+                        "title": "Passages",
+                        "default": []
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "question",
+                    "took_ms",
+                    "candidates"
+                ],
+                "title": "SearchOut"
+            },
+            "ValidationError": {
+                "properties": {
+                    "loc": {
+                        "items": {
+                            "anyOf": [
+                                {
+                                    "type": "string"
+                                },
+                                {
+                                    "type": "integer"
+                                }
+                            ]
+                        },
+                        "type": "array",
+                        "title": "Location"
+                    },
+                    "msg": {
+                        "type": "string",
+                        "title": "Message"
+                    },
+                    "type": {
+                        "type": "string",
+                        "title": "Error Type"
+                    },
+                    "input": {
+                        "title": "Input"
+                    },
+                    "ctx": {
+                        "type": "object",
+                        "title": "Context"
+                    }
+                },
+                "type": "object",
+                "required": [
+                    "loc",
+                    "msg",
+                    "type"
+                ],
+                "title": "ValidationError"
+            }
+        }
+    }
+}
