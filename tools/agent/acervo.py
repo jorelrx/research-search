@@ -2,7 +2,7 @@
 
 Grown from `agent_client.py` (commit d0888a2), kept on stdlib so the agent's
 only third-party dependency is the LLM SDK. `base` is a parameter rather than
-a module constant because the test acervo answers on 8001 while the main one
+a module constant because the test acervo answers on 8000 while the main one
 answers on 8000.
 """
 from __future__ import annotations
@@ -43,7 +43,7 @@ class AcervoUnavailable(AcervoError):
 
 
 class Acervo:
-    def __init__(self, base: str = "http://127.0.0.1:8001",
+    def __init__(self, base: str = "http://127.0.0.1:8000",
                  timeout: int = 60) -> None:
         self.base = base.rstrip("/")
         self.timeout = timeout

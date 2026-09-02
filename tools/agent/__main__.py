@@ -117,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         description="An LLM that curates the acervo on its own.")
     parser.add_argument("command", nargs="?", default="run",
                         choices=["run", "report"])
-    parser.add_argument("--api", default="http://127.0.0.1:8001")
+    parser.add_argument("--api", default="http://127.0.0.1:8000")
     parser.add_argument("--lm", default="http://localhost:1234/v1")
     parser.add_argument("--model", default="qwen3.8-9b-distill")
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE)
