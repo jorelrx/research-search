@@ -1,0 +1,126 @@
+"""One episode, driven by a scripted LLM. No network, no LM Studio."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from agent.episode import build_digest, run_episode
+from agent.state import State
+from agent.toolbox import Toolbox
+
+
+class ScriptedLLM:
+    """Replays a list of assistant messages, one per chat() call."""
+
+    def __init__(self, script):
+        self.script = list(script)
+        self.seen = []
+
+    def chat(self, messages, tools):
+        # Copy: `run_episode` mutates one list in place, so storing the
+        # reference would make every recorded turn look identical.
+        self.seen.append(list(messages))
+        return self.script.pop(0) if self.script else {
+            "role": "assistant", "content": "nothing left"}
+
+
+def tool_call(name, args, call_id="c1"):
+    return {"role": "assistant", "content": "", "tool_calls": [
+        {"id": call_id, "type": "function", "function": {
+            "name": name, "arguments": json.dumps(args)}}]}
+
+
+class FakeAcervo:
+    def __init__(self, **canned):
+        self.canned = canned
+
+    def __getattr__(self, name):
+        return lambda *a, **k: self.canned.get(name, {})
+
+
+@pytest.fixture()
+def state(tmp_path):
+    return State(tmp_path / "state.db")
+
+
+def test_the_digest_reports_counts_open_questions_and_the_last_note(state):
+    state.add_question("What is amor fati?", "en", "concept")
+    episode = state.start_episode()
+    state.close_episode(episode, cycles=2, closing_note="ingest Seneca next")
+
+    digest = build_digest(state)
+
+    assert "What is amor fati?" in digest
+    assert "ingest Seneca next" in digest
+    assert "en" in digest
+
+
+def test_the_digest_of_an_empty_state_says_the_acervo_is_empty(state):
+    digest = build_digest(state)
+
+    assert "0" in digest
+    assert "empty" in digest.lower()
+
+
+def test_an_episode_runs_tools_until_the_model_ends_it(state):
+    llm = ScriptedLLM([
+        tool_call("search", {"q": "amor fati"}),
+        tool_call("record", {"question": "amor fati", "language": "en",
+                             "kind": "concept", "verdict": "empty"}),
+        tool_call("end_episode", {"note": "nothing ingested yet"}),
+    ])
+    toolbox = Toolbox(FakeAcervo(search={"passages": []}), state,
+                      state.start_episode())
+
+    note = run_episode(llm, toolbox, state)
+
+    assert note == "nothing ingested yet"
+    assert state.decision_counts()["search"] == 1
+    assert state.counts()["questions"] == 1
+
+
+def test_an_episode_stops_at_the_call_ceiling(state):
+    llm = ScriptedLLM([tool_call("list_books", {}) for _ in range(20)])
+    toolbox = Toolbox(FakeAcervo(list_books={"books": []}), state,
+                      state.start_episode())
+
+    run_episode(llm, toolbox, state, max_calls=3)
+
+    assert state.decision_counts()["list_books"] == 3
+
+
+def test_a_reply_with_no_tool_call_is_nudged_once_then_ends_the_episode(state):
+    llm = ScriptedLLM([{"role": "assistant", "content": "I think I am done."},
+                       {"role": "assistant", "content": "Still done."}])
+    toolbox = Toolbox(FakeAcervo(), state, state.start_episode())
+
+    note = run_episode(llm, toolbox, state, max_calls=10)
+
+    assert "Still done." in note or "done" in note.lower()
+    assert len(llm.seen) == 2
+
+
+def test_three_malformed_tool_calls_in_a_row_close_the_episode(state):
+    broken = {"role": "assistant", "content": "", "tool_calls": [
+        {"id": "c", "type": "function",
+         "function": {"name": "search", "arguments": "{\"q\": "}}]}
+    llm = ScriptedLLM([broken] * 10)
+    toolbox = Toolbox(FakeAcervo(), state, state.start_episode())
+
+    run_episode(llm, toolbox, state, max_calls=20)
+
+    assert len(llm.seen) == 3
+
+
+def test_tool_results_are_fed_back_with_the_matching_call_id(state):
+    llm = ScriptedLLM([tool_call("list_books", {}, call_id="abc"),
+                       tool_call("end_episode", {"note": "done"})])
+    toolbox = Toolbox(FakeAcervo(list_books={"books": []}), state,
+                      state.start_episode())
+
+    run_episode(llm, toolbox, state)
+
+    second_turn = llm.seen[1]
+    results = [m for m in second_turn if m.get("role") == "tool"]
+    assert results and results[0]["tool_call_id"] == "abc"
