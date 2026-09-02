@@ -485,7 +485,7 @@ git commit -m "feat: an HTTP-only client the agent uses to reach the acervo"
     `allow(book_id, query) -> None`, `is_allowed(book_id) -> bool`,
     `note_book(book_id, title, discovered_by, parsed_coverage=None) -> None`,
     `mark_ingested(book_id) -> None`, `mark_removed(book_id) -> None`,
-    `agent_ingested(book_id) -> bool`,
+    `agent_ingested(book_id) -> bool`, `find_question(text) -> int | None`,
     `log_decision(episode_id, tool, args, result_summary) -> None`,
     `recent_decisions(limit=10) -> list[str]`,
     `decision_counts() -> dict[str, int]`,
@@ -576,6 +576,37 @@ def test_a_book_is_agent_ingested_only_between_ingest_and_removal(state):
     state.mark_removed(2680)
     assert state.agent_ingested(2680) is False
     assert state.counts()["books_removed"] == 1
+
+
+def test_marking_a_book_ingested_does_not_erase_what_discover_learned(state):
+    """`note_book` is called again with blanks by `mark_ingested`; the title
+    and the query that found the book must survive that."""
+    state.note_book(2680, "Meditations", discovered_by="stoicism",
+                    parsed_coverage=0.97)
+
+    state.mark_ingested(2680)
+
+    stored = state.books()[0]
+    assert stored["title"] == "Meditations"
+    assert stored["discovered_by"] == "stoicism"
+    assert stored["parsed_coverage"] == 0.97
+
+
+def test_a_later_note_book_still_fills_in_what_was_blank(state):
+    state.note_book(2680, "", "stoicism")
+
+    state.note_book(2680, "Meditations", "", parsed_coverage=0.97)
+
+    stored = state.books()[0]
+    assert stored["title"] == "Meditations"
+    assert stored["discovered_by"] == "stoicism"
+
+
+def test_find_question_returns_the_row_id_or_none(state):
+    assert state.find_question("What is amor fati?") is None
+
+    question_id = state.add_question("What is amor fati?", "en", "concept")
+    assert state.find_question("What is amor fati?") == question_id
 
 
 def test_decisions_are_logged_newest_first_and_counted_by_tool(state):
@@ -731,6 +762,18 @@ class State:
             "VALUES (?, ?, ?, ?, ?, ?)",
             (question_id, _now(), top1_book, top1_path, verdict, note))
 
+    def find_question(self, text: str) -> int | None:
+        """The id of a question already asked verbatim, open or answered.
+
+        Exists so `toolbox` never reaches into `self.db` for its own SQL:
+        recording a second verdict on the same question must update that
+        question, not add a duplicate to the curriculum.
+        """
+        row = self.db.execute(
+            "SELECT id FROM question WHERE text = ? ORDER BY id LIMIT 1",
+            (text,)).fetchone()
+        return int(row["id"]) if row else None
+
     def open_questions(self, limit: int = 10) -> list[Question]:
         """Oldest first, and only those never probed to `answered`.
 
@@ -786,11 +829,21 @@ class State:
 
     def note_book(self, book_id: int, title: str, discovered_by: str,
                   parsed_coverage: float | None = None) -> None:
+        """Upsert that only ever fills blanks in.
+
+        Callers reach this from three directions — `discover` knows the title
+        and the query, `parse_book` knows the coverage, `mark_ingested` knows
+        neither — so an empty argument means "I don't know", never "erase it".
+        """
         self._write(
             "INSERT INTO book (id, title, discovered_by, parsed_coverage) "
             "VALUES (?, ?, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET title = excluded.title, "
-            "  discovered_by = excluded.discovered_by, "
+            "ON CONFLICT(id) DO UPDATE SET "
+            "  title = CASE WHEN excluded.title <> '' "
+            "               THEN excluded.title ELSE book.title END, "
+            "  discovered_by = CASE WHEN excluded.discovered_by <> '' "
+            "                       THEN excluded.discovered_by "
+            "                       ELSE book.discovered_by END, "
             "  parsed_coverage = COALESCE(excluded.parsed_coverage, "
             "                             book.parsed_coverage)",
             (book_id, title, discovered_by, parsed_coverage))
@@ -869,7 +922,7 @@ class State:
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `PYTHONPATH="C:/dev/research/.claude/worktrees/teste-geral/src" C:/dev/research/.venv/Scripts/python.exe -m pytest tests/test_agent_state.py -q`
-Expected: 10 passed.
+Expected: 13 passed.
 
 - [ ] **Step 5: Commit**
 
@@ -1358,14 +1411,9 @@ class Toolbox:
         return {"question_id": question_id, "verdict": verdict}
 
     def _question_id(self, text: str, language: str, kind: str) -> int:
-        for question in self.state.open_questions(limit=1000):
-            if question.text == text:
-                return question.id
-        row = self.state.db.execute(
-            "SELECT id FROM question WHERE text = ? ORDER BY id LIMIT 1",
-            (text,)).fetchone()
-        if row is not None:
-            return int(row["id"])
+        existing = self.state.find_question(text)
+        if existing is not None:
+            return existing
         return self.state.add_question(text, language, kind)
 
     def _end_episode(self, args: dict) -> dict:
