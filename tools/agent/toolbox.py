@@ -1,0 +1,326 @@
+"""What the model can do, and what it cannot.
+
+Every guard in this module is enforced here, in Python — never asked for in
+the prompt. A 9B model that drifts produces a tool error it reads and
+corrects; it does not produce a write to the acervo. That difference is the
+whole reason this file exists rather than a longer system prompt.
+"""
+from __future__ import annotations
+
+import json
+from typing import Callable
+
+from .acervo import Acervo, AcervoError, AcervoUnavailable
+from .state import State
+
+#: Below this parsed coverage a book is bad enough to remove. Matches the
+#: API's own `MIN_COVERAGE` default, so the agent and the ingestion gate agree
+#: on what "too little text captured" means.
+MIN_COVERAGE = 0.90
+
+_VERDICTS = ("answered", "weak", "empty")
+
+
+def _schema(name: str, description: str, properties: dict,
+            required: list[str]) -> dict:
+    return {"type": "function", "function": {
+        "name": name, "description": description,
+        "parameters": {"type": "object", "properties": properties,
+                       "required": required}}}
+
+
+TOOLS: list[dict] = [
+    _schema("search", "Search the acervo's passages. Returns passages with "
+                      "book title, citable path and text. An empty list means "
+                      "the acervo does not cover the question.",
+            {"q": {"type": "string", "description": "The question."},
+             "top": {"type": "integer", "description": "How many passages, default 8."},
+             "excerpt": {"type": "integer", "description": "Words per passage, default 120."},
+             "language": {"type": "string", "description": "Restrict to a language code."},
+             "rerank": {"type": "boolean", "description": "Slower, better ordering."}},
+            ["q"]),
+    _schema("search_books", "Search the catalogue — title, authors and "
+                            "subjects, never the book's contents.",
+            {"q": {"type": "string"}, "top": {"type": "integer"}}, ["q"]),
+    _schema("search_divisions", "Search chapter and section titles.",
+            {"q": {"type": "string"}, "book": {"type": "integer"}}, ["q"]),
+    _schema("list_books", "Every book in the acervo, with ingestion stage and "
+                          "dense-index health.", {}, []),
+    _schema("get_book", "One book's detail: coverage, warnings, dense health.",
+            {"book_id": {"type": "integer"}}, ["book_id"]),
+    _schema("get_fragment", "Read one passage in full, with its neighbours.",
+            {"book_id": {"type": "integer"}, "path": {"type": "string"},
+             "radius": {"type": "integer"}}, ["book_id", "path"]),
+    _schema("discover", "Search Project Gutenberg for books NOT yet in the "
+                        "acervo. You must call this before you can parse or "
+                        "ingest a book.",
+            {"q": {"type": "string"}, "limit": {"type": "integer"}}, ["q"]),
+    _schema("parse_book", "Parse a candidate WITHOUT writing anything, to see "
+                          "its text coverage before committing to ingest it.",
+            {"book_id": {"type": "integer"}}, ["book_id"]),
+    _schema("ingest", "Ingest a book. Returns a job_id immediately — the work "
+                      "takes minutes. Poll it with job_status.",
+            {"book_id": {"type": "integer"},
+             "reingest": {"type": "boolean",
+                          "description": "Ingest even below the coverage gate."}},
+            ["book_id"]),
+    _schema("reindex", "Rebuild a book's vectors from the stored text. Returns "
+                       "a job_id.", {"book_id": {"type": "integer"}}, ["book_id"]),
+    _schema("delete_book", "Remove a book you ingested that came in bad — low "
+                           "coverage or a dead dense index.",
+            {"book_id": {"type": "integer"}}, ["book_id"]),
+    _schema("job_status", "How an ingest or reindex job is going.",
+            {"job_id": {"type": "string"}}, ["job_id"]),
+    _schema("record", "Record a curriculum question and your verdict on "
+                      "whether the acervo answers it. Call this after every "
+                      "search you make to judge coverage.",
+            {"question": {"type": "string"},
+             "language": {"type": "string", "description": "Language you asked in, e.g. en, pt."},
+             "kind": {"type": "string", "description": "Your own label for this kind of question."},
+             "verdict": {"type": "string", "enum": list(_VERDICTS)},
+             "top1_book": {"type": "integer",
+                           "description": "Book id of the best passage, if any."},
+             "top1_path": {"type": "string",
+                           "description": "Path of the best passage, if any."},
+             "note": {"type": "string"}},
+            ["question", "language", "kind", "verdict"]),
+    _schema("end_episode", "Finish this episode. Write what you did and what "
+                           "you intend to do next — you will read this note at "
+                           "the start of the next episode.",
+            {"note": {"type": "string"}}, ["note"]),
+]
+
+
+class Toolbox:
+    def __init__(self, acervo: Acervo, state: State, episode_id: int) -> None:
+        self.acervo = acervo
+        self.state = state
+        self.episode_id = episode_id
+        self.finished = False
+        self.closing_note = ""
+        self.unavailable_streak = 0
+        self.handlers: dict[str, Callable[[dict], dict]] = {
+            "search": self._search,
+            "search_books": lambda a: self.acervo.search_books(**a),
+            "search_divisions": lambda a: self.acervo.search_divisions(**a),
+            "list_books": lambda a: self.acervo.list_books(),
+            "get_book": lambda a: self.acervo.get_book(int(a["book_id"])),
+            "get_fragment": lambda a: self.acervo.get_fragment(
+                int(a["book_id"]), str(a["path"]), int(a.get("radius", 1))),
+            "discover": self._discover,
+            "parse_book": self._parse_book,
+            "ingest": self._ingest,
+            "reindex": self._reindex,
+            "delete_book": self._delete_book,
+            "job_status": lambda a: self.acervo.job_status(str(a["job_id"])),
+            "record": self._record,
+            "end_episode": self._end_episode,
+        }
+
+    def call(self, name: str, args: dict) -> dict:
+        handler = self.handlers.get(name)
+        if handler is None:
+            result = {"error": f"no such tool: {name}. "
+                               f"Available: {', '.join(sorted(self.handlers))}"}
+        else:
+            try:
+                result = handler(args)
+            except AcervoUnavailable as error:
+                # Raised for a 503 (every search strategy warned) and for a
+                # connection failure alike (see `Acervo._send`) — both are the
+                # store being broken, not the acervo lacking coverage.
+                self.unavailable_streak += 1
+                result = {"error": f"the acervo is unavailable ({error.detail}). "
+                                   f"This is a broken store, not a gap in "
+                                   f"coverage — do not conclude anything about "
+                                   f"the subject."}
+            except AcervoError as error:
+                result = {"error": f"{error.status}: {error.detail}"}
+            except Exception as error:
+                # The containment boundary: model-controlled arguments can be
+                # any JSON shape (a dict where an int is expected raises
+                # TypeError deep inside sqlite3, for instance), and a timed
+                # out request raises straight past `acervo.py`'s own
+                # HTTPError/URLError handling. `call` never re-raises — every
+                # expected failure becomes a dict the model reads and corrects.
+                result = {"error": f"{name} failed: {error}"}
+        self.state.log_decision(self.episode_id, name, args, _summarise(result))
+        return result
+
+    # -- handlers ----------------------------------------------------------
+
+    def _search(self, args: dict) -> dict:
+        result = self.acervo.search(**args)
+        # Deliberately the only place the streak resets: `search` is the tool
+        # the model calls constantly, so a good one is real evidence the
+        # store recovered. Other tools succeeding proves less.
+        self.unavailable_streak = 0
+        return result
+
+    def _discover(self, args: dict) -> dict:
+        query = str(args["q"])
+        print(f"[toolbox] discover(q={query!r}, limit={int(args.get('limit', 10))})",
+              flush=True)
+        result = self.acervo.discover(query, int(args.get("limit", 10)))
+        for candidate in result.get("candidates", []):
+            book_id = int(candidate["id"])
+            self.state.allow(book_id, query)
+            self.state.note_book(book_id, candidate.get("title", ""), query)
+            if candidate.get("ingested"):
+                # The acervo already had this book — but `mark_preexisting`
+                # itself decides whether that means a human's book or the
+                # agent's own from an earlier episode; unconditional here on
+                # purpose. Still allowlisted for parse_book/ingest below.
+                self.state.mark_preexisting(book_id)
+        print(f"[toolbox] discover -> {len(result.get('candidates', []))} candidates",
+              flush=True)
+        return result
+
+    def _parse_book(self, args: dict) -> dict:
+        book_id = int(args["book_id"])
+        if not self.state.is_allowed(book_id):
+            return {"error": _not_discovered(book_id)}
+        result = self.acervo.parse_book(book_id)
+        self.state.note_book(book_id, result.get("title", ""), "",
+                             result.get("coverage"))
+        return result
+
+    def _ingest(self, args: dict) -> dict:
+        book_id = int(args["book_id"])
+        print(f"[toolbox] ingest(book_id={book_id}, reingest={bool(args.get('reingest', False))})",
+              flush=True)
+        if not self.state.is_allowed(book_id):
+            print(f"[toolbox] ingest refused: {book_id} not allowlisted", flush=True)
+            return {"error": _not_discovered(book_id)}
+        result = self.acervo.ingest(book_id, bool(args.get("reingest", False)))
+        self.state.mark_ingested(book_id)
+        if result.get("job_id"):
+            self.state.set_pending_job(self.episode_id, str(result["job_id"]))
+        print(f"[toolbox] ingest -> {result}", flush=True)
+        return result
+
+    def _reindex(self, args: dict) -> dict:
+        book_id = int(args["book_id"])
+        if not self.state.agent_ingested(book_id):
+            return {"error": f"you did not ingest book {book_id}, so you "
+                             f"cannot reindex it."}
+        result = self.acervo.reindex(book_id)
+        if result.get("job_id"):
+            self.state.set_pending_job(self.episode_id, str(result["job_id"]))
+        return result
+
+    def _delete_book(self, args: dict) -> dict:
+        book_id = int(args["book_id"])
+        if not self.state.agent_ingested(book_id):
+            return {"error": f"you did not ingest book {book_id}, so you "
+                             f"cannot remove it."}
+        detail = self.acervo.get_book(book_id)
+        dense = str(detail.get("dense", ""))
+        coverage = detail.get("coverage")
+        dead = _dense_is_dead(dense)
+        thin = coverage is not None and float(coverage) < MIN_COVERAGE
+        if not (dead or thin):
+            return {"error": f"book {book_id} is {_dense_description(dense)} "
+                             f"(dense={dense!r}, coverage={coverage}). Only "
+                             f"remove a book with a confirmed-dead dense "
+                             f"index or coverage below {MIN_COVERAGE}."}
+        result = self.acervo.delete_book(book_id)
+        self.state.mark_removed(book_id)
+        return result
+
+    def _record(self, args: dict) -> dict:
+        verdict = str(args["verdict"])
+        if verdict not in _VERDICTS:
+            return {"error": f"verdict must be one of {', '.join(_VERDICTS)}"}
+        text = str(args["question"])
+        question_id = self._question_id(text, str(args["language"]),
+                                        str(args["kind"]))
+        self.state.record_probe(question_id, _coerce_int(args.get("top1_book")),
+                                _coerce_str(args.get("top1_path")), verdict,
+                                str(args.get("note", "")))
+        return {"question_id": question_id, "verdict": verdict}
+
+    def _question_id(self, text: str, language: str, kind: str) -> int:
+        existing = self.state.find_question(text)
+        if existing is not None:
+            return existing
+        return self.state.add_question(text, language, kind)
+
+    def _end_episode(self, args: dict) -> dict:
+        self.finished = True
+        self.closing_note = str(args.get("note", ""))
+        return {"ok": True}
+
+
+def _not_discovered(book_id: int) -> str:
+    return (f"book {book_id} did not come from a discover call in this "
+            f"session. Call discover first and use an id it returned.")
+
+
+def _dense_is_dead(dense: str) -> bool:
+    """True only for a `dense` value the API itself calls dead.
+
+    `_dense_of` in `presentation/api/routers/books.py` can return `"ok"`,
+    `"DEAD"`, the sample shape `"N/M"` (N zero vectors found among M
+    sampled), `"unknown"` (the sample itself failed, e.g. Qdrant
+    unreachable) or `"empty"` (nothing sampled yet, e.g. mid-ingest). Only
+    `"DEAD"` and an `N/M` reading with N > 0 are evidence of corruption —
+    `"unknown"` and `"empty"` are explicitly documented there as
+    inconclusive, not corrupt. Everything this function does not recognize
+    is treated the same way: not dead, so an unrecognized reading refuses a
+    delete rather than licensing one.
+    """
+    if dense == "DEAD":
+        return True
+    zero_count, sep, sampled = dense.partition("/")
+    if sep and zero_count.isdigit() and sampled.isdigit():
+        return int(zero_count) > 0
+    return False
+
+
+def _dense_description(dense: str) -> str:
+    """The word used in `delete_book`'s refusal message.
+
+    "healthy" only for a reading that positively confirms no corruption —
+    `"ok"`, or an `"N/M"` sample with `N == 0`. `"unknown"` and `"empty"` are
+    not dead (see `_dense_is_dead`) but they are not evidence of health
+    either — the check itself was inconclusive, so calling that "healthy"
+    would overstate what was actually confirmed.
+    """
+    if dense == "ok":
+        return "healthy"
+    zero_count, sep, sampled = dense.partition("/")
+    if sep and zero_count.isdigit() and sampled.isdigit() and int(zero_count) == 0:
+        return "healthy"
+    return "not confirmed dead"
+
+
+def _coerce_int(value: object) -> int | None:
+    """Best-effort int for a model-supplied argument. `None` for anything
+    that is not one, rather than raising — a 9B model may hand back a whole
+    object (`{"id": 2680, "title": ...}`) where a bare id was asked for."""
+    if value is None:
+        return None
+    try:
+        return int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def _coerce_str(value: object) -> str | None:
+    """As `_coerce_int`, but for the path argument — a dict or list is not a
+    path, so it becomes `None` rather than a stringified blob."""
+    if value is None or isinstance(value, (dict, list)):
+        return None
+    return str(value)
+
+
+def _summarise(result: dict, limit: int = 160) -> str:
+    """One line per decision — the audit trail stays readable after two days."""
+    if "error" in result:
+        return f"error: {result['error']}"[:limit]
+    for key in ("passages", "candidates", "books"):
+        if key in result:
+            return f"{len(result[key])} {key}"
+    text = json.dumps(result, ensure_ascii=False)
+    return text[:limit]

@@ -1,0 +1,50 @@
+2026-09-01 — worktree C:\dev\research\.claude\worktrees\teste-geral
+
+Verificação do Step 6: o acervo do worktree serve um acervo vazio em 8001
+enquanto os containers do checkout principal seguem intocados em 5432/6333.
+
+$ curl -s http://127.0.0.1:8001/health
+{"postgres":{"ok":true,"detail":"PostgreSQL 18.6 (Debian 18.6-1.pgdg13+2) on x86_64-pc-linux-gnu"},"qdrant":{"ok":true,"detail":"2 collections"},"models":{"embedder":"loaded","reranker":"deferred"},"worker":"running","dense":{"fragments":"empty","books":"empty"}}
+
+$ curl -s http://127.0.0.1:8001/books
+{"total":0,"books":[]}
+
+$ curl -s http://127.0.0.1:8000/books | head -c 200
+(no output — connection refused)
+
+  $ curl -v http://127.0.0.1:8000/books
+  * Trying 127.0.0.1:8000...
+  * connect to 127.0.0.1 port 8000 from 0.0.0.0 port 63348 failed: Connection refused
+  * Failed to connect to 127.0.0.1 port 8000 after 2031 ms: Could not connect to server
+  curl: (7) Failed to connect to 127.0.0.1 port 8000 after 2031 ms: Could not connect to server
+
+Nota sobre o terceiro curl: o Step 6 do brief presume que `acervo-api` já está
+servindo o checkout principal em 8000. Neste ambiente só os containers do
+checkout principal estavam de pé (`acervo-postgres`, `acervo-qdrant`, ambos
+`healthy`, não modificados por esta tarefa) — nenhum processo `uvicorn`
+estava vinculado à porta 8000. Uma tentativa de subir um (via `Start-Process
+-WorkingDirectory C:\dev\research`, sem `cd` para lá) foi negada pelo
+classificador de permissões, que é exatamente a chamada correta dada a regra
+crítica desta tarefa de nunca tocar o checkout principal — então essa
+tentativa não foi repetida nem contornada. A sobrevivência do acervo
+principal foi confirmada, em vez disso, diretamente contra seus próprios
+containers já em execução, somente leitura, a partir do worktree:
+
+$ C:/dev/research/.venv/Scripts/python.exe -c "import psycopg; conn = psycopg.connect('postgresql://acervo:acervo@localhost:5432/acervo', connect_timeout=3); cur = conn.cursor(); cur.execute('SELECT count(*) FROM book'); print('books:', cur.fetchone()[0])"
+books: 24
+
+$ curl -s http://127.0.0.1:6333/collections
+{"result":{"collections":[{"name":"books"},{"name":"divisions"},{"name":"fragments"},{"name":"zz_test_31f3b639"},{"name":"zz_test_33551ab2"},{"name":"zz_test_34d2a80b"},{"name":"zz_test_4623e6e4"},{"name":"zz_test_d268bc43"}]},"status":"ok","time":0.000136861}
+
+$ docker ps --format "{{.Names}}\t{{.Status}}\t{{.Ports}}"
+acervo-teste-postgres   Up About a minute (healthy)   0.0.0.0:5433->5432/tcp
+acervo-teste-qdrant     Up About a minute (healthy)   6334/tcp, 0.0.0.0:6334->6333/tcp
+acervo-postgres         Up 8 hours (healthy)          0.0.0.0:5432->5432/tcp
+acervo-qdrant           Up 8 hours (healthy)          0.0.0.0:6333->6333/tcp, 6334/tcp
+
+Os dois fatos do Step 6 se confirmam: `/health` e `/books` do worktree provam
+que o acervo novo está de pé e vazio; o Postgres do checkout principal (24
+livros) e o Qdrant (suas coleções `books`/`divisions`/`fragments` intactas)
+provam que os dados dele nunca foram tocados por esta tarefa — o caminho HTTP
+(porta 8000) simplesmente não estava servindo no momento em que esta tarefa
+rodou.
