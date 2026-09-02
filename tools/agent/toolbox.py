@@ -165,10 +165,10 @@ class Toolbox:
             self.state.allow(book_id, query)
             self.state.note_book(book_id, candidate.get("title", ""), query)
             if candidate.get("ingested"):
-                # The acervo already had this book. Still allowlisted for
-                # parse_book/ingest below, but `ingest`-ing it is a no-op
-                # against the API and must never confer removal provenance —
-                # see `State.mark_preexisting`.
+                # The acervo already had this book — but `mark_preexisting`
+                # itself decides whether that means a human's book or the
+                # agent's own from an earlier episode; unconditional here on
+                # purpose. Still allowlisted for parse_book/ingest below.
                 self.state.mark_preexisting(book_id)
         return result
 
@@ -212,10 +212,10 @@ class Toolbox:
         dead = _dense_is_dead(dense)
         thin = coverage is not None and float(coverage) < MIN_COVERAGE
         if not (dead or thin):
-            return {"error": f"book {book_id} is healthy (dense={dense!r}, "
-                             f"coverage={coverage}). Only remove a book with a "
-                             f"dead dense index or coverage below "
-                             f"{MIN_COVERAGE}."}
+            return {"error": f"book {book_id} is {_dense_description(dense)} "
+                             f"(dense={dense!r}, coverage={coverage}). Only "
+                             f"remove a book with a confirmed-dead dense "
+                             f"index or coverage below {MIN_COVERAGE}."}
         result = self.acervo.delete_book(book_id)
         self.state.mark_removed(book_id)
         return result
@@ -268,6 +268,23 @@ def _dense_is_dead(dense: str) -> bool:
     if sep and zero_count.isdigit() and sampled.isdigit():
         return int(zero_count) > 0
     return False
+
+
+def _dense_description(dense: str) -> str:
+    """The word used in `delete_book`'s refusal message.
+
+    "healthy" only for a reading that positively confirms no corruption —
+    `"ok"`, or an `"N/M"` sample with `N == 0`. `"unknown"` and `"empty"` are
+    not dead (see `_dense_is_dead`) but they are not evidence of health
+    either — the check itself was inconclusive, so calling that "healthy"
+    would overstate what was actually confirmed.
+    """
+    if dense == "ok":
+        return "healthy"
+    zero_count, sep, sampled = dense.partition("/")
+    if sep and zero_count.isdigit() and sampled.isdigit() and int(zero_count) == 0:
+        return "healthy"
+    return "not confirmed dead"
 
 
 def _coerce_int(value: object) -> int | None:

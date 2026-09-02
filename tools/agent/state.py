@@ -201,11 +201,24 @@ class State:
         touched it — learned from `discover`'s own `ingested` flag on the
         candidate, never inferred locally.
 
-        Read by `agent_ingested`, so calling `ingest` on a book that already
-        existed (a successful no-op against the API) never confers removal
-        provenance: `delete_book` stays refused for a human's book even after
-        the agent "ingests" it.
+        Skipped when the book is already agent-ingested. `/discover` reports
+        `ingested: true` for any book currently in the acervo, including one
+        the agent itself brought in during an earlier episode — re-running
+        the same discover query is ordinary operation, not a new sighting of
+        someone else's book. Without this guard that re-run would flip
+        `preexisting` on the agent's own book and permanently strip its
+        ability to reindex or remove work it did itself. The check is
+        against current ownership, not history, so it only ever protects a
+        book the agent still owns; a book it once owned and has since
+        removed is not exempted.
+
+        Read by `agent_ingested`, so calling `ingest` on a book that truly
+        already existed (a successful no-op against the API) never confers
+        removal provenance: `delete_book` stays refused for a human's book
+        even after the agent "ingests" it.
         """
+        if self.agent_ingested(book_id):
+            return
         self.note_book(book_id, "", "")
         self._write("UPDATE book SET preexisting = 1 WHERE id = ?", (book_id,))
 

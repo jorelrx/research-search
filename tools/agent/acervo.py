@@ -28,8 +28,14 @@ class AcervoUnavailable(AcervoError):
 
     Two causes raise this: a 503 from `GET /search` (every strategy warned
     and nothing came back), and a failure to reach the API at all — refused
-    connection, DNS failure, timeout (`status` is 0, `detail` names the
-    reason). Distinct from an empty 200 on purpose. An empty 200 says
+    connection, DNS failure, or a timeout that `urllib` itself wraps in
+    `URLError` (connecting, or waiting for the response to start) — `status`
+    is 0, `detail` names the reason. A timeout raised while *reading* an
+    already-started response body (`response.read()`, inside `_send`'s
+    `with` block) is a bare `TimeoutError` that `urllib` does not wrap, so it
+    is not covered here — it reaches `Toolbox.call`'s generic exception
+    handler instead, an `AcervoError`/`AcervoUnavailable` distinction not
+    applying to it. Distinct from an empty 200 on purpose. An empty 200 says
     something about the acervo's *coverage*; both of these say something
     about its *health*, and only the latter should make the agent stop
     asking.

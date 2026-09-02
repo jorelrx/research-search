@@ -167,6 +167,64 @@ def test_ingesting_a_preexisting_book_confers_no_removal_rights(state):
     assert all(call[0] != "delete_book" for call in acervo.calls)
 
 
+def test_rediscovering_the_agents_own_book_does_not_strip_provenance(state):
+    """Prevents: /discover reporting ingested: true for a book the agent
+    itself brought in during an earlier episode — ordinary operation, since
+    the agent re-runs discover queries to look for more material on a
+    subject it already covers — permanently disowning that book."""
+    acervo = FakeAcervo(
+        discover={"query": "stoicism", "candidates": [
+            {"id": 11, "title": "Meditations", "ingested": False}]},
+        ingest={"job_id": "j1", "state": "queued"})
+    toolbox = box(acervo, state)
+    toolbox.call("discover", {"q": "stoicism", "limit": 10})
+    toolbox.call("ingest", {"book_id": 11})
+
+    # A later episode re-runs the same query; the acervo now reports the
+    # book as already ingested, because the agent is the one who ingested it.
+    toolbox.acervo = FakeAcervo(
+        discover={"query": "stoicism", "candidates": [
+            {"id": 11, "title": "Meditations", "ingested": True}]},
+        get_book={"id": 11, "dense": "DEAD", "coverage": 0.97},
+        delete_book={"book_id": 11, "removed": True},
+        reindex={"job_id": "j2", "state": "queued"})
+    toolbox.call("discover", {"q": "stoicism", "limit": 10})
+
+    assert toolbox.call("reindex", {"book_id": 11})["job_id"] == "j2"
+    assert toolbox.call("delete_book", {"book_id": 11})["removed"] is True
+
+
+def test_discovering_a_humans_book_as_ingested_still_refuses_removal(state):
+    """The other direction from the test above: a book the agent never
+    ingested must stay refused for reindex and delete_book even after
+    /discover reports it ingested: true — no call for either reaches the
+    fake. This is the guard the preexisting flag exists for."""
+    acervo = FakeAcervo(discover={"query": "stoicism", "candidates": [
+        {"id": 2680, "title": "Meditations", "ingested": True}]})
+    toolbox = box(acervo, state)
+    toolbox.call("discover", {"q": "stoicism", "limit": 10})
+
+    reindex_result = toolbox.call("reindex", {"book_id": 2680})
+    delete_result = toolbox.call("delete_book", {"book_id": 2680})
+
+    assert "error" in reindex_result
+    assert "error" in delete_result
+    assert all(call[0] not in ("reindex", "delete_book") for call in acervo.calls)
+
+
+def test_an_inconclusive_dense_reading_is_not_described_as_healthy(state):
+    """'unknown' means the health check itself failed (e.g. Qdrant
+    unreachable during the sample); the refusal message must not call that
+    healthy, only 'ok' or a confirmed-clean sample earns that word."""
+    state.allow(2680, "stoicism")
+    state.mark_ingested(2680)
+    acervo = FakeAcervo(get_book={"id": 2680, "dense": "unknown", "coverage": 0.97})
+
+    result = box(acervo, state).call("delete_book", {"book_id": 2680})
+
+    assert "healthy" not in result["error"]
+
+
 def test_reindex_is_limited_to_books_the_agent_ingested(state):
     acervo = FakeAcervo()
     result = box(acervo, state).call("reindex", {"book_id": 11})
