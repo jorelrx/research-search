@@ -116,6 +116,7 @@ def run_episode(llm, toolbox: Toolbox, state: State,
             if nudged:
                 return message.get("content", "") or "ended without a note"
             nudged = True
+            print("[episode] model did not call a tool; nudging once", flush=True)
             messages.append({
                 "role": "user",
                 "content": "Answer with a tool call, or call end_episode with "
@@ -126,13 +127,18 @@ def run_episode(llm, toolbox: Toolbox, state: State,
         for call in tool_calls:
             if call.broken:
                 broken_streak += 1
+                print(f"[episode] broken tool call: {call.name} args={call.args!r}",
+                      flush=True)
                 messages.append(_tool_result(
                     call.id, {"error": "your arguments were not valid JSON. "
                                        "Send one JSON object."}))
                 continue
             broken_streak = 0
+            print(f"[episode] -> {call.name}({call.args})", flush=True)
             result = toolbox.call(call.name, call.args)
             calls_made += 1
+            summary = _short(result)
+            print(f"[episode] <- {call.name}: {summary}", flush=True)
             messages.append(_tool_result(call.id, result))
             if toolbox.finished:
                 break
@@ -157,3 +163,12 @@ def _assistant_turn(message: dict) -> dict:
 def _tool_result(call_id: str, result: dict) -> dict:
     return {"role": "tool", "tool_call_id": call_id,
             "content": json.dumps(result, ensure_ascii=False)[:4000]}
+
+
+def _short(result: dict, limit: int = 160) -> str:
+    if "error" in result:
+        return f"error: {result['error']}"[:limit]
+    for key in ("passages", "candidates", "books"):
+        if key in result:
+            return f"{len(result[key])} {key}"
+    return json.dumps(result, ensure_ascii=False)[:limit]

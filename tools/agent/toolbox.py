@@ -159,6 +159,8 @@ class Toolbox:
 
     def _discover(self, args: dict) -> dict:
         query = str(args["q"])
+        print(f"[toolbox] discover(q={query!r}, limit={int(args.get('limit', 10))})",
+              flush=True)
         result = self.acervo.discover(query, int(args.get("limit", 10)))
         for candidate in result.get("candidates", []):
             book_id = int(candidate["id"])
@@ -170,6 +172,8 @@ class Toolbox:
                 # agent's own from an earlier episode; unconditional here on
                 # purpose. Still allowlisted for parse_book/ingest below.
                 self.state.mark_preexisting(book_id)
+        print(f"[toolbox] discover -> {len(result.get('candidates', []))} candidates",
+              flush=True)
         return result
 
     def _parse_book(self, args: dict) -> dict:
@@ -183,12 +187,16 @@ class Toolbox:
 
     def _ingest(self, args: dict) -> dict:
         book_id = int(args["book_id"])
+        print(f"[toolbox] ingest(book_id={book_id}, reingest={bool(args.get('reingest', False))})",
+              flush=True)
         if not self.state.is_allowed(book_id):
+            print(f"[toolbox] ingest refused: {book_id} not allowlisted", flush=True)
             return {"error": _not_discovered(book_id)}
         result = self.acervo.ingest(book_id, bool(args.get("reingest", False)))
         self.state.mark_ingested(book_id)
         if result.get("job_id"):
             self.state.set_pending_job(self.episode_id, str(result["job_id"]))
+        print(f"[toolbox] ingest -> {result}", flush=True)
         return result
 
     def _reindex(self, args: dict) -> dict:

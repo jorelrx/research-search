@@ -51,6 +51,7 @@ def run_forever(llm, acervo, state: State, stop_file: Path,
     while not should_stop(stop_file):
         episode_id = state.start_episode()
         toolbox = Toolbox(acervo=acervo, state=state, episode_id=episode_id)
+        print(f"[agent] starting episode {episode_id}", flush=True)
         try:
             note = run_episode(llm, toolbox, state, max_calls=max_calls)
         except LLMUnreachable as error:
@@ -62,6 +63,7 @@ def run_forever(llm, acervo, state: State, stop_file: Path,
         backoff = backoff_start
         state.close_episode(episode_id, cycles=max_calls, closing_note=note)
         episodes += 1
+        print(f"[agent] finished episode {episode_id}: {note}", flush=True)
         if between_episodes is not None:
             between_episodes()
         if should_stop(stop_file):
@@ -134,8 +136,7 @@ def main(argv: list[str] | None = None) -> int:
 
     pending = state.pending_job()
     if pending:
-        print(f"a job from the last run may still be going: {pending}",
-              file=sys.stderr)
+        print(f"[agent] resuming from pending job: {pending}", file=sys.stderr)
 
     episodes = run_forever(
         llm=LMStudio(base_url=args.lm, model=args.model),
