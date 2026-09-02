@@ -120,6 +120,53 @@ def test_delete_is_allowed_when_coverage_is_below_the_gate(state):
     assert box(acervo, state).call("delete_book", {"book_id": 2680})["removed"]
 
 
+def test_delete_refuses_every_dense_reading_that_is_not_evidence_of_death(state):
+    """Prevents: a transient Qdrant outage ('unknown') or a book mid-ingest
+    ('empty') reading as dead and licensing a delete. Names every value
+    `_dense_of` can return besides the two dead ones — a narrower test is
+    exactly how Critical 1 shipped green the first time."""
+    state.allow(2680, "stoicism")
+    state.mark_ingested(2680)
+
+    for dense in ("ok", "unknown", "empty", "0/64"):
+        acervo = FakeAcervo(get_book={"id": 2680, "dense": dense, "coverage": 0.97})
+        result = box(acervo, state).call("delete_book", {"book_id": 2680})
+
+        assert "error" in result, f"dense={dense!r} must refuse the delete"
+        assert all(call[0] != "delete_book" for call in acervo.calls)
+
+
+def test_delete_is_allowed_when_the_sample_finds_zero_vectors(state):
+    """The 'N/M' shape with N > 0 is the other dead reading besides 'DEAD'."""
+    state.allow(2680, "stoicism")
+    state.mark_ingested(2680)
+    acervo = FakeAcervo(get_book={"id": 2680, "dense": "3/64", "coverage": 0.97},
+                        delete_book={"book_id": 2680, "removed": True})
+
+    result = box(acervo, state).call("delete_book", {"book_id": 2680})
+
+    assert result == {"book_id": 2680, "removed": True}
+
+
+def test_ingesting_a_preexisting_book_confers_no_removal_rights(state):
+    """Prevents: discovering a book a human already ingested, "ingesting" it
+    as a no-op against the API, and inheriting removal rights over someone
+    else's book. Walks the full discover -> ingest -> delete path."""
+    acervo = FakeAcervo(
+        discover={"query": "stoicism", "candidates": [
+            {"id": 2680, "title": "Meditations", "ingested": True}]},
+        ingest={"job_id": None, "state": "already ingested"},
+        get_book={"id": 2680, "dense": "DEAD", "coverage": 0.99})
+    toolbox = box(acervo, state)
+
+    toolbox.call("discover", {"q": "stoicism", "limit": 10})
+    toolbox.call("ingest", {"book_id": 2680})
+    result = toolbox.call("delete_book", {"book_id": 2680})
+
+    assert "error" in result
+    assert all(call[0] != "delete_book" for call in acervo.calls)
+
+
 def test_reindex_is_limited_to_books_the_agent_ingested(state):
     acervo = FakeAcervo()
     result = box(acervo, state).call("reindex", {"book_id": 11})
@@ -169,6 +216,31 @@ def test_an_api_error_becomes_a_readable_tool_error(state):
     result = box(acervo, state).call("get_book", {"book_id": 99})
 
     assert result["error"] == "404: book 99 not ingested"
+
+
+def test_call_never_raises_for_an_exception_outside_the_acervo_hierarchy(state):
+    """Prevents: a failure past `acervo.py`'s own HTTPError/URLError handling
+    (a read timeout, say) escaping `call` instead of becoming a tool error."""
+    acervo = FakeAcervo(get_book=TimeoutError("read timed out"))
+    result = box(acervo, state).call("get_book", {"book_id": 99})
+
+    assert "error" in result
+    assert "get_book" in result["error"]
+
+
+def test_a_malformed_record_argument_is_an_error_not_a_crash(state):
+    """Prevents: `call`'s "never raises" contract breaking on a shape a model
+    produces naturally — a whole object where a bare id was asked for. Any
+    exception this reaches (KeyError, TypeError, sqlite3.ProgrammingError...)
+    must become a dict, not propagate out of `call`."""
+    toolbox = box(FakeAcervo(), state)
+
+    result = toolbox.call("record", {
+        "question": "What is amor fati?", "language": "en", "kind": "concept",
+        "verdict": "answered", "top1_book": {"id": 2680, "title": "Meditations"}})
+
+    assert "error" not in result
+    assert result["verdict"] == "answered"
 
 
 # -- bookkeeping tools ---------------------------------------------------

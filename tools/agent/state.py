@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS book (
     parsed_coverage REAL,
     ingested_at     TEXT,
     verdict         TEXT NOT NULL DEFAULT '',
-    removed_at      TEXT
+    removed_at      TEXT,
+    preexisting     INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS allowlist (
     book_id       INTEGER PRIMARY KEY,
@@ -195,14 +196,32 @@ class State:
         self._write("UPDATE book SET ingested_at = ?, removed_at = NULL "
                     "WHERE id = ?", (_now(), book_id))
 
+    def mark_preexisting(self, book_id: int) -> None:
+        """Record that the acervo already had this book before the agent
+        touched it — learned from `discover`'s own `ingested` flag on the
+        candidate, never inferred locally.
+
+        Read by `agent_ingested`, so calling `ingest` on a book that already
+        existed (a successful no-op against the API) never confers removal
+        provenance: `delete_book` stays refused for a human's book even after
+        the agent "ingests" it.
+        """
+        self.note_book(book_id, "", "")
+        self._write("UPDATE book SET preexisting = 1 WHERE id = ?", (book_id,))
+
     def mark_removed(self, book_id: int) -> None:
         self._write("UPDATE book SET removed_at = ? WHERE id = ?",
                     (_now(), book_id))
 
     def agent_ingested(self, book_id: int) -> bool:
+        """True only for a book the agent itself brought in: ingested, not
+        since removed, and not flagged `preexisting` — a book the acervo
+        already had before the agent called `ingest` on it.
+        """
         return self.db.execute(
             "SELECT 1 FROM book WHERE id = ? AND ingested_at IS NOT NULL "
-            "AND removed_at IS NULL", (book_id,)).fetchone() is not None
+            "AND removed_at IS NULL AND preexisting = 0",
+            (book_id,)).fetchone() is not None
 
     def books(self) -> list[dict]:
         return [dict(row) for row in self.db.execute(

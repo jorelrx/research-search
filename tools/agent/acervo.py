@@ -24,11 +24,15 @@ class AcervoError(Exception):
 
 
 class AcervoUnavailable(AcervoError):
-    """A 503 from `GET /search`: every strategy warned and nothing came back.
+    """The store itself is broken, not merely lacking coverage.
 
-    Distinct from an empty 200 on purpose. An empty 200 says something about
-    the acervo's *coverage*; a 503 says something about its *health*, and only
-    one of the two should make the agent stop asking.
+    Two causes raise this: a 503 from `GET /search` (every strategy warned
+    and nothing came back), and a failure to reach the API at all — refused
+    connection, DNS failure, timeout (`status` is 0, `detail` names the
+    reason). Distinct from an empty 200 on purpose. An empty 200 says
+    something about the acervo's *coverage*; both of these say something
+    about its *health*, and only the latter should make the agent stop
+    asking.
     """
 
 
@@ -69,7 +73,11 @@ class Acervo:
                 raise AcervoUnavailable(503, detail) from error
             raise AcervoError(error.code, detail) from error
         except urllib.error.URLError as error:
-            raise AcervoError(0, f"cannot reach {self.base}: {error.reason}") from error
+            # Unreachable is unavailable, same as a 503: it is the most
+            # common way the acervo is down, and the agent's streak of
+            # unavailable calls must rise for it same as for a 503.
+            raise AcervoUnavailable(
+                0, f"cannot reach {self.base}: {error.reason}") from error
         return json.loads(body) if body else {}
 
     def _get(self, path: str, params: dict[str, Any] | None = None) -> dict:

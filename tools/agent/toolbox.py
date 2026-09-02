@@ -8,7 +8,7 @@ whole reason this file exists rather than a longer system prompt.
 from __future__ import annotations
 
 import json
-from typing import Any, Callable
+from typing import Callable
 
 from .acervo import Acervo, AcervoError, AcervoUnavailable
 from .state import State
@@ -126,6 +126,9 @@ class Toolbox:
             try:
                 result = handler(args)
             except AcervoUnavailable as error:
+                # Raised for a 503 (every search strategy warned) and for a
+                # connection failure alike (see `Acervo._send`) — both are the
+                # store being broken, not the acervo lacking coverage.
                 self.unavailable_streak += 1
                 result = {"error": f"the acervo is unavailable ({error.detail}). "
                                    f"This is a broken store, not a gap in "
@@ -133,8 +136,14 @@ class Toolbox:
                                    f"the subject."}
             except AcervoError as error:
                 result = {"error": f"{error.status}: {error.detail}"}
-            except (KeyError, TypeError, ValueError) as error:
-                result = {"error": f"bad arguments for {name}: {error}"}
+            except Exception as error:
+                # The containment boundary: model-controlled arguments can be
+                # any JSON shape (a dict where an int is expected raises
+                # TypeError deep inside sqlite3, for instance), and a timed
+                # out request raises straight past `acervo.py`'s own
+                # HTTPError/URLError handling. `call` never re-raises — every
+                # expected failure becomes a dict the model reads and corrects.
+                result = {"error": f"{name} failed: {error}"}
         self.state.log_decision(self.episode_id, name, args, _summarise(result))
         return result
 
@@ -142,6 +151,9 @@ class Toolbox:
 
     def _search(self, args: dict) -> dict:
         result = self.acervo.search(**args)
+        # Deliberately the only place the streak resets: `search` is the tool
+        # the model calls constantly, so a good one is real evidence the
+        # store recovered. Other tools succeeding proves less.
         self.unavailable_streak = 0
         return result
 
@@ -149,9 +161,15 @@ class Toolbox:
         query = str(args["q"])
         result = self.acervo.discover(query, int(args.get("limit", 10)))
         for candidate in result.get("candidates", []):
-            self.state.allow(int(candidate["id"]), query)
-            self.state.note_book(int(candidate["id"]),
-                                 candidate.get("title", ""), query)
+            book_id = int(candidate["id"])
+            self.state.allow(book_id, query)
+            self.state.note_book(book_id, candidate.get("title", ""), query)
+            if candidate.get("ingested"):
+                # The acervo already had this book. Still allowlisted for
+                # parse_book/ingest below, but `ingest`-ing it is a no-op
+                # against the API and must never confer removal provenance —
+                # see `State.mark_preexisting`.
+                self.state.mark_preexisting(book_id)
         return result
 
     def _parse_book(self, args: dict) -> dict:
@@ -191,8 +209,7 @@ class Toolbox:
         detail = self.acervo.get_book(book_id)
         dense = str(detail.get("dense", ""))
         coverage = detail.get("coverage")
-        dead = dense in ("DEAD", "corrupt") or (dense not in ("", "ok")
-                                                and not dense.startswith("0/"))
+        dead = _dense_is_dead(dense)
         thin = coverage is not None and float(coverage) < MIN_COVERAGE
         if not (dead or thin):
             return {"error": f"book {book_id} is healthy (dense={dense!r}, "
@@ -209,9 +226,9 @@ class Toolbox:
             return {"error": f"verdict must be one of {', '.join(_VERDICTS)}"}
         text = str(args["question"])
         question_id = self._question_id(text, str(args["language"]),
-                                        str(args.get("kind", "")))
-        self.state.record_probe(question_id, args.get("top1_book"),
-                                args.get("top1_path"), verdict,
+                                        str(args["kind"]))
+        self.state.record_probe(question_id, _coerce_int(args.get("top1_book")),
+                                _coerce_str(args.get("top1_path")), verdict,
                                 str(args.get("note", "")))
         return {"question_id": question_id, "verdict": verdict}
 
@@ -230,6 +247,47 @@ class Toolbox:
 def _not_discovered(book_id: int) -> str:
     return (f"book {book_id} did not come from a discover call in this "
             f"session. Call discover first and use an id it returned.")
+
+
+def _dense_is_dead(dense: str) -> bool:
+    """True only for a `dense` value the API itself calls dead.
+
+    `_dense_of` in `presentation/api/routers/books.py` can return `"ok"`,
+    `"DEAD"`, the sample shape `"N/M"` (N zero vectors found among M
+    sampled), `"unknown"` (the sample itself failed, e.g. Qdrant
+    unreachable) or `"empty"` (nothing sampled yet, e.g. mid-ingest). Only
+    `"DEAD"` and an `N/M` reading with N > 0 are evidence of corruption —
+    `"unknown"` and `"empty"` are explicitly documented there as
+    inconclusive, not corrupt. Everything this function does not recognize
+    is treated the same way: not dead, so an unrecognized reading refuses a
+    delete rather than licensing one.
+    """
+    if dense == "DEAD":
+        return True
+    zero_count, sep, sampled = dense.partition("/")
+    if sep and zero_count.isdigit() and sampled.isdigit():
+        return int(zero_count) > 0
+    return False
+
+
+def _coerce_int(value: object) -> int | None:
+    """Best-effort int for a model-supplied argument. `None` for anything
+    that is not one, rather than raising — a 9B model may hand back a whole
+    object (`{"id": 2680, "title": ...}`) where a bare id was asked for."""
+    if value is None:
+        return None
+    try:
+        return int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def _coerce_str(value: object) -> str | None:
+    """As `_coerce_int`, but for the path argument — a dict or list is not a
+    path, so it becomes `None` rather than a stringified blob."""
+    if value is None or isinstance(value, (dict, list)):
+        return None
+    return str(value)
 
 
 def _summarise(result: dict, limit: int = 160) -> str:

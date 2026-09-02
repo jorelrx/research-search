@@ -110,3 +110,16 @@ def test_other_errors_raise_the_base_error_and_carry_the_detail():
     assert not isinstance(caught.value, AcervoUnavailable)
     assert caught.value.status == 404
     assert "book 99 not ingested" in caught.value.detail
+
+
+def test_a_refused_connection_also_raises_the_unavailable_subclass():
+    """The most common way the acervo is down is not running at all — a 503
+    is only one of the two shapes a broken store takes."""
+    def opener(request, timeout=None):
+        raise urllib.error.URLError("connection refused")
+
+    with pytest.raises(AcervoUnavailable) as caught:
+        client(opener).search("anything")
+
+    assert caught.value.status == 0
+    assert "connection refused" in caught.value.detail
