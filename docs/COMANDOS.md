@@ -615,3 +615,23 @@ Resultados registrados em `docs/medicoes/`.
 > fosse resultado. Media auto-recuperação densa (uma frase do meio do fragmento
 > traz o próprio fragmento), pergunta mais fraca que a do conjunto-ouro. Use as
 > duas ferramentas acima.
+>
+> ## O agente autônomo (`tools/agent/`)
+>
+> Uma LLM local dirige a API sozinha: escreve o próprio currículo de perguntas,
+> descobre livros no Gutenberg, ingere, re-busca para verificar que a lacuna
+> fechou, e remove o que entrou ruim. Roda até você mandar parar.
+>
+> ```bash
+> python -m tools.agent                    # roda até Ctrl+C ou dados/agent/STOP
+> python -m tools.agent report             # o que ele fez até agora
+> python -m tools.agent --api http://127.0.0.1:8001 --model qwen3.8-9b-distill
+> ```
+>
+> Precisa do LM Studio servindo em `http://localhost:1234/v1` e do `acervo-api`
+> no ar. Parar (`Ctrl+C` ou criar `dados/agent/STOP`) termina a tool call em
+> andamento e fecha o episódio — **nunca** mata uma ingestão pela metade.
+>
+> O estado vive em `dados/agent/state.db` (SQLite). Toda chamada de tool vira uma
+> linha na tabela `decision`: é por ali que se lê o que o agente decidiu, não
+> pelo log.

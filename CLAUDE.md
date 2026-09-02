@@ -11,10 +11,12 @@ standardized structure, fragments them, and stores them across two databases
 behind an HTTP API, `acervo-api`, plus a small CLI, `acervo`, that is left with
 only the two databases' own lifecycle — everything that touches the acervo
 itself (search, catalogue, ingestion, removal, reindexing) moved to HTTP.
-**No LLM is involved anywhere**: neither ingestion nor search calls a
-generative model. The only models are the BGE-M3 embedder and, behind the
-opt-in `rerank=true` on `GET /search`, the `bge-reranker-v2-m3` cross-encoder
-— both local scorers, neither of them generates text.
+**No LLM is involved anywhere in the acervo itself**: neither ingestion nor
+search calls a generative model. The one generative model in the repository
+is a *consumer* of the API, not part of it — `tools/agent/` drives
+`acervo-api` over HTTP with a local model served by LM Studio (see
+`docs/superpowers/specs/2026-09-01-agente-autonomo-acervo-design.md`); it
+imports nothing from `src/`.
 
 The project also went through a **Clean Architecture refactor** (see
 `docs/superpowers/plans/2026-07-29-clean-architecture.md`
