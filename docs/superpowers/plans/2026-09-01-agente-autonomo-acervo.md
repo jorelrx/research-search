@@ -23,6 +23,7 @@
   Without that `PYTHONPATH`, the editable install's `.pth` resolves `src` to the **main checkout**.
 - `pyproject.toml` already sets `pythonpath = ["src", "tools"]` for pytest, so tests import the agent as `agent.<module>`, while the CLI runs as `python -m tools.agent` from the repo root. Both work because every intra-package import inside `tools/agent/` is **relative** (`from .state import State`). Do not use absolute `tools.agent.…` or `agent.…` imports inside the package.
 - No test may call LM Studio or the network.
+- **Known non-regression:** with the worktree pointed at its own empty acervo, `tests/test_api_live.py` and `tests/test_dense_integrity_live.py` fail (7 tests, measured at Task 2). They need an ingested corpus; this acervo starts empty on purpose. Every other test must pass.
 
 ---
 
@@ -2365,7 +2366,7 @@ An episode that dies on `LLMUnreachable` leaves an `episode` row with no `ended_
 - [ ] **Step 5: Run the whole suite — nothing else may have broken**
 
 Run: `PYTHONPATH="C:/dev/research/.claude/worktrees/teste-geral/src" C:/dev/research/.venv/Scripts/python.exe -m pytest -q`
-Expected: the 659 tests that passed at baseline, plus the new agent tests, 0 failures.
+Expected: every agent test passes, and the **only** failures are in `tests/test_api_live.py` and `tests/test_dense_integrity_live.py` (7 of them, measured at Task 2). Those two files need an acervo with ingested books and non-zero vectors; this worktree's acervo is empty by design, so they cannot pass here and their failure is not a regression. A failure anywhere else is.
 
 - [ ] **Step 6: Commit**
 
@@ -2527,7 +2528,7 @@ pelo log.
 - [ ] **Step 5: Run the whole suite one last time**
 
 Run: `PYTHONPATH="C:/dev/research/.claude/worktrees/teste-geral/src" C:/dev/research/.venv/Scripts/python.exe -m pytest -q`
-Expected: 0 failures.
+Expected: as in Task 7 Step 5 — every agent test passes, and the only failures are the 7 in `tests/test_api_live.py` and `tests/test_dense_integrity_live.py`, which need an ingested corpus this worktree's acervo deliberately does not have.
 
 - [ ] **Step 6: Commit**
 
