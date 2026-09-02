@@ -17,7 +17,7 @@ API_URL = "https://gutendex.com/books"
 ZIP_URL = "https://www.gutenberg.org/cache/epub/{id}/pg{id}-h.zip"
 HTM_URL = "https://www.gutenberg.org/files/{id}/{id}-h/{id}-h.htm"
 USER_AGENT = "acervo/2.0 (research script; contact: your-email@example.com)"
-TIMEOUT = 90
+TIMEOUT = 600
 
 
 class GutendexSource:
@@ -56,11 +56,19 @@ class GutendexSource:
         cache = self.cache_dir / f"{book_id}-h.html" if self.cache_dir else None
         if cache and cache.exists():
             return cache.read_text(encoding="utf-8"), f"cache://{cache}"
-        attempts: List[Tuple[str, bool]] = [(ZIP_URL.format(id=book_id), True),
-                                            (HTM_URL.format(id=book_id), False)]
-        for mime, url in (formats or {}).items():
+        if formats is None:
+            try:
+                formats = self.fetch_metadata(book_id).get("formats", {})
+            except Exception:
+                formats = {}
+        attempts: List[Tuple[str, bool]] = []
+        for mime, url in formats.items():
             if mime.lower().startswith("text/html"):
                 attempts.append((url, url.endswith(".zip")))
+        attempts.extend([
+            (ZIP_URL.format(id=book_id), True),
+            (HTM_URL.format(id=book_id), False),
+        ])
         errors: List[str] = []
         for url, is_zip in attempts:
             try:

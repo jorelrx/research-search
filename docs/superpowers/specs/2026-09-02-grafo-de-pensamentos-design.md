@@ -50,8 +50,6 @@ explícita — não são frases.
   `schema_version` fica em `'4.0'`; não há DDL, não há reset, não há reingest.
 - Mudança em `GET /search`. A busca continua fundindo exatamente as
   estratégias que fundia; o grafo não entra no ranking.
-- Produção de vídeo e sinal externo (analytics, temas em alta). São
-  subsistemas irmãos, cada um com seu spec.
 
 ## Pensamento aqui não é frase
 
@@ -343,6 +341,3 @@ tabelas `assertion`, `enrichment` e `enrichment_batch` que já estavam órfãs.
   a comunidade.
 - **Os cortes são chute até a primeira medição.** `ECHO_MIN_SCORE` sobretudo:
   alto demais o grafo fica vazio, baixo demais fica denso e sem sinal.
-- **Não cobre os subsistemas irmãos** — produção de vídeo e sinal externo
-  (analytics dos vídeos postados, temas em alta) ficam para seus próprios
-  specs.

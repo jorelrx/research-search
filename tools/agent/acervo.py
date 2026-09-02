@@ -44,7 +44,7 @@ class AcervoUnavailable(AcervoError):
 
 class Acervo:
     def __init__(self, base: str = "http://127.0.0.1:8000",
-                 timeout: int = 60) -> None:
+                 timeout: int = 600) -> None:
         self.base = base.rstrip("/")
         self.timeout = timeout
         self._open = urllib.request.urlopen
