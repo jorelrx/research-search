@@ -2,7 +2,7 @@
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from bs4 import BeautifulSoup, NavigableString
 from bs4.element import Tag
@@ -33,8 +33,8 @@ def _inside_block(el: Tag, body: Tag) -> bool:
 
 # --- toc strategy ------------------------------------------------------------
 
-def _toc_strategy(body: Tag, entries: List[TocEntry],
-                  warnings: List[str]) -> Optional[Tuple[List[Paragraph], List[_Node]]]:
+def _toc_strategy(body: Tag, entries: List[TocEntry], warnings: List[str],
+                  matched_ids: Set[int]) -> Optional[Tuple[List[Paragraph], List[_Node]]]:
     """Segments the document by the TOC anchors; hierarchy = TOC level."""
     if len(entries) < 3:
         return None
@@ -64,17 +64,17 @@ def _toc_strategy(body: Tag, entries: List[TocEntry],
     for entry in entries:
         el, marker_is_content = target_of(entry.anchor)
         if el is not None and id(el) in position:
-            entry.found_in_text = True
+            matched_ids.add(id(entry))
             markers.append((position[id(el)], entry, el, marker_is_content))
 
+    matched_order = [m[1].anchor for m in markers]
     rate = len(markers) / len(entries)
     if rate < 0.6:
         warnings.append(f"toc discarded as guide: only {len(markers)} of "
                         f"{len(entries)} anchors found in the text")
         return None
     markers.sort(key=lambda t: t[0])
-    if [m[1].anchor for m in markers] != \
-       [e.anchor for e in entries if e.found_in_text]:
+    if [m[1].anchor for m in markers] != matched_order:
         warnings.append("toc discarded as guide: anchors out of order in the text")
         return None
     content_by_node: Dict[int, bool] = {}
@@ -228,7 +228,7 @@ def _build_from_headings(body: Tag) -> Tuple[List[Paragraph], List[_Node]]:
 
 
 def _reconcile_with_toc(roots: List[_Node], entries: List[TocEntry],
-                        warnings: List[str]) -> int:
+                        warnings: List[str], matched_ids: Set[int]) -> int:
     """Confirms/corrects node titles using the TOC anchors."""
     by_anchor = {e.anchor: e for e in entries if e.anchor}
     confirmed = 0
@@ -237,7 +237,7 @@ def _reconcile_with_toc(roots: List[_Node], entries: List[TocEntry],
         nonlocal confirmed
         entry = by_anchor.get(node.anchor)
         if entry:
-            entry.found_in_text = True
+            matched_ids.add(id(entry))
             node.toc_title = entry.title
             confirmed += 1
         for f in node.children:

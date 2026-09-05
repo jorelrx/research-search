@@ -63,8 +63,6 @@ class ChunkBook:
                     year=structure.publication_year,
                     word_count=word_count,
                     page=self._page_from(group),
-                    confidence=division.confidence,
-                    synthetic_division=division.synthetic,
                     indexable=word_count >= self.policy.minimum,
                 ))
                 global_order += 1
@@ -82,16 +80,8 @@ class ChunkBook:
         return f"{slug(book.title)}|{author}"
 
     def _fts_config_from(self, language: str) -> str:
-        """Full-text search dictionary for a language code.
-
-        Unmapped language falls back to 'simple' — which does no stemming, but
-        also never errs. Latin and Greek fall here on purpose.
-        """
-        dictionaries = {
-            "pt": "portuguese", "en": "english", "es": "spanish",
-            "fr": "french", "de": "german", "it": "italian",
-        }
-        return dictionaries.get((language or "").lower()[:2], "simple")
+        """The Postgres FTS dictionary for a language, 'simple' when there is none."""
+        return self.policy.fts_configs.get((language or "").lower()[:2], "simple")
 
     def _voice_from(self, role: str, has_translator: bool) -> str:
         """Who speaks in this passage.

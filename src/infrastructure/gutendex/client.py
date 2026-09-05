@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -41,8 +42,18 @@ class GutendexSource:
     # ---- BookSource protocol -----------------------------------------------
 
     def fetch_metadata(self, book_id: int) -> Dict[str, Any]:
-        """Raw Gutendex API JSON for one book (bibliographic fields)."""
-        return self._get_json(f"{self.api_url}/{int(book_id)}")
+        """Raw Gutendex API JSON for one book (bibliographic fields).
+
+        Cached beside the HTML: the metadata of a public-domain book does not
+        change, and Gutendex is not always up. A reingest reads both from disk.
+        """
+        cache = self.cache_dir / f"{int(book_id)}.json" if self.cache_dir else None
+        if cache and cache.exists():
+            return json.loads(cache.read_text(encoding="utf-8"))
+        data = self._get_json(f"{self.api_url}/{int(book_id)}")
+        if cache:
+            cache.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        return data
 
     def fetch_html(self, book_id: int) -> str:
         """Cached-first HTML body: `.cache_gutendex/{id}-h.html`, else ZIP -> HTM fallback."""

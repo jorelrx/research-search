@@ -24,11 +24,11 @@ class BookListOut(BaseModel):
 class BookDetail(BookSummary):
     subtitle: str = ""
     publication_year: int | None = None
-    coverage: float | None = None
-    parse_strategy: str = ""
-    confidence: float | None = None
-    warnings: list[str] = []
     url: str = ""
+    editors: list[str] = []
+    shelves: list[str] = []
+    summaries: list[str] = []
+    formats: dict[str, str] = {}
 
 
 class DivisionOut(BaseModel):
@@ -39,10 +39,9 @@ class DivisionOut(BaseModel):
     type: str = ""
     role: str = ""
     voice: str = ""
-    synthetic: bool = False
-    confidence: float | None = None
     fragment_count: int
     word_count: int
+    paragraph_count: int = 0
     children: list["DivisionOut"] = []
 
 

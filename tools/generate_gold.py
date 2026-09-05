@@ -110,9 +110,9 @@ def _book_row(book_id: int) -> tuple[str, str]:
 
     with connect() as connection:
         row = connection.execute(
-            # `languages` is an array in the schema; the gold file carries the
-            # single code the book is written in.
-            "SELECT title, coalesce(languages[1], 'en') FROM book WHERE id = %s",
+            "SELECT b.title, coalesce((SELECT code FROM book_language"
+            " WHERE book_id = b.id ORDER BY position LIMIT 1), 'en')"
+            " FROM book b WHERE b.id = %s",
             (book_id,),
         ).fetchone()
     if row is None:

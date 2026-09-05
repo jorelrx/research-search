@@ -1,6 +1,7 @@
 """PostgreSQL connection. Connects, nothing else."""
 from __future__ import annotations
 
+import contextvars
 import threading
 from contextlib import contextmanager
 from typing import Iterator
@@ -12,6 +13,9 @@ from infrastructure.config.settings import settings
 
 _pool: ConnectionPool | None = None
 _pool_lock = threading.Lock()
+
+_current: contextvars.ContextVar["psycopg.Connection | None"] = contextvars.ContextVar(
+    "acervo_current_connection", default=None)
 
 
 def pool() -> ConnectionPool:
@@ -43,11 +47,15 @@ def close_pool() -> None:
 def connect() -> Iterator[psycopg.Connection]:
     """Opens a transactional connection. Commit on success, rollback on error.
 
-    Signature unchanged from the unpooled version on purpose: the callers do
-    not know, and must not know, that a pool is underneath. `pool.connection()`
-    already commits on a clean exit and rolls back on an exception, which is
-    exactly the contract this function had before.
+    Inside an open `PostgresUnitOfWork` this yields that unit's connection
+    instead, without committing — the unit owns the transaction. Outside one
+    the behaviour is what it always was, and callers still must not know a
+    pool is underneath.
     """
+    joined = _current.get()
+    if joined is not None:
+        yield joined
+        return
     with pool().connection() as conn:
         yield conn
 

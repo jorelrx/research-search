@@ -1544,13 +1544,11 @@
   "original_toc": [
     {
       "anchor": "chap01",
-      "found_in_text": true,
       "level": 1,
       "title": "INTRODUCTION"
     },
     {
       "anchor": "chap02",
-      "found_in_text": true,
       "level": 1,
       "title": "APOLOGY"
     }

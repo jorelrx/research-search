@@ -89,14 +89,14 @@ def fragments() -> list[dict]:
         rows = cursor.execute(
             """
             SELECT book_id, path, work_key, breadcrumb, language, authors,
-                   role, voice, type, global_order, confidence, year, text
+                   role, voice, type, global_order, year, text
               FROM fragment
              WHERE indexable
              ORDER BY book_id, global_order
             """
         ).fetchall()
     columns = ["book_id", "path", "work_key", "breadcrumb", "language", "authors",
-               "role", "voice", "type", "global_order", "confidence", "year", "text"]
+               "role", "voice", "type", "global_order", "year", "text"]
     return [dict(zip(columns, row)) for row in rows]
 
 
@@ -156,7 +156,7 @@ def index(config: dict, rows: list[dict], model: BgeM3) -> tuple[str, int, float
                 payload={k: row[k] for k in (
                     "book_id", "path", "work_key", "breadcrumb", "language",
                     "authors", "role", "voice", "type", "global_order",
-                    "confidence", "year")} | {"window_index": index_in_fragment},
+                    "year")} | {"window_index": index_in_fragment},
             ))
         if len(points) >= 256:
             qd.upsert(collection_name=name, points=points)

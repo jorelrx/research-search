@@ -28,7 +28,7 @@ from infrastructure.persistence.postgres.repositories.fragment_repository import
 # Columns the constructor does not take straight from the row: it substitutes a
 # default when the JSONB comes back NULL, so an identity check would compare
 # against the fallback rather than against the row.
-_DEFAULTED = {"structure", "marks"}
+_DEFAULTED = {"structure"}
 
 
 def _selected_columns(sql: str) -> list[str]:
@@ -46,14 +46,24 @@ def _inserted_columns(sql: str) -> list[str]:
 
 
 def _install(monkeypatch, execute, **cursor_methods):
-    """Point the repository's `connect` at a cursor made of the given callables."""
+    """Point the repository's `connect` at a cursor made of the given callables.
+
+    `_marks_for_book` queries `fragment_mark` through `connection.execute(...)`
+    directly rather than a cursor — a second, unrelated round-trip the mark
+    attachment added in every read path. The connection-level `execute` below
+    answers it with nothing, so it never touches the `execute`/`cursor_methods`
+    the caller passed in for the fragment-table assertions above.
+    """
     @contextmanager
     def cursor():
         yield SimpleNamespace(execute=execute, **cursor_methods)
 
     @contextmanager
     def fake_connect():
-        yield SimpleNamespace(cursor=cursor)
+        yield SimpleNamespace(
+            cursor=cursor,
+            execute=lambda sql, params=None: SimpleNamespace(fetchall=list),
+        )
 
     monkeypatch.setattr(fragment_repository, "connect", fake_connect)
 

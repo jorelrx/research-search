@@ -13,15 +13,14 @@ per row or `websearch_to_tsquery` tokenises against a dictionary the stored
 tsvector was never built with (an English title minus its stopwords will not
 match an unstemmed 'simple' query). `division` has no stored `fts_config`
 column of its own — unlike `fragment`, which does — so the config is derived
-here, per row, from the joined book's language via
-`settings.fts_config_case_sql`. A per-row SQL expression rather than a
-Python-side lookup because this search can span every book at once (no
-`book_id` filter), where a single lookup ahead of the query would only be
-correct for one language.
+here, per row, via a `main_language` CTE that joins the book's first
+`book_language` row to the `language` table's own `fts_config`. A per-row SQL
+join rather than a Python-side lookup because this search can span every book
+at once (no `book_id` filter), where a single lookup ahead of the query would
+only be correct for one language.
 """
 from __future__ import annotations
 
-from infrastructure.config.settings import fts_config_case_sql
 from infrastructure.persistence.postgres.connection import connect
 
 
@@ -33,16 +32,16 @@ class DivisionRepository:
             rows = connection.execute(
                 """
                 SELECT path, parent_path, title, label, depth, type, role,
-                       voice, synthetic, confidence, fragment_count, word_count
+                       voice, fragment_count, paragraph_count, word_count
                   FROM division WHERE book_id = %s ORDER BY "order"
                 """,
                 (book_id,)).fetchall()
 
         nodes = {row[0]: {
             "path": row[0], "title": row[2], "label": row[3], "depth": row[4],
-            "type": row[5], "role": row[6], "voice": row[7],
-            "synthetic": row[8], "confidence": row[9],
-            "fragment_count": row[10], "word_count": row[11], "children": [],
+            "type": row[5] or "", "role": row[6], "voice": row[7],
+            "fragment_count": row[8], "paragraph_count": row[9],
+            "word_count": row[10], "children": [],
         } for row in rows}
 
         roots: list[dict] = []
@@ -56,17 +55,21 @@ class DivisionRepository:
         clause, params = "", {"query": query, "limit": limit}
         if book_id is not None:
             clause, params["book_id"] = " AND d.book_id = %(book_id)s", book_id
-        config = fts_config_case_sql("b.languages[1]")
         with connect() as connection:
             rows = connection.execute(
                 f"""
+                WITH main_language AS (
+                    SELECT DISTINCT ON (bl.book_id) bl.book_id, l.fts_config
+                      FROM book_language bl
+                      JOIN language l ON l.code = bl.code
+                     ORDER BY bl.book_id, bl.position
+                )
                 SELECT d.book_id, d.path, d.title, b.title,
-                       ts_rank(d.title_tsv,
-                               websearch_to_tsquery({config}::regconfig,
-                                                    unaccent(%(query)s))) AS rank
-                  FROM division d JOIN book b ON b.id = d.book_id
-                 WHERE d.title_tsv @@ websearch_to_tsquery({config}::regconfig,
-                                                           unaccent(%(query)s)){clause}
+                       ts_rank(d.title_tsv, websearch_to_tsquery(coalesce(m.fts_config, 'simple')::regconfig, unaccent(%(query)s))) AS rank
+                  FROM division d
+                  JOIN book b ON b.id = d.book_id
+                  LEFT JOIN main_language m ON m.book_id = d.book_id
+                 WHERE d.title_tsv @@ websearch_to_tsquery(coalesce(m.fts_config, 'simple')::regconfig, unaccent(%(query)s)){clause}
                  ORDER BY rank DESC LIMIT %(limit)s
                 """,
                 params).fetchall()

@@ -61,8 +61,8 @@ def test_the_regconfig_is_derived_from_the_joined_book_language(fake_postgres) -
     DivisionRepository().search_titles("of the soul")
 
     sql, _ = seen[0]
-    assert "b.languages" in sql
-    assert "CASE" in sql
+    assert "book_language" in sql
+    assert "JOIN language" in sql
     assert "::regconfig" in sql
 
 
@@ -96,3 +96,32 @@ def test_rows_are_still_shaped_the_same(fake_postgres) -> None:
 
     assert found == [{"book_id": 2680, "path": "2", "title": "Of the Soul",
                        "book_title": "Meditations", "rank": 0.6}]
+
+
+def test_the_tree_projection_carries_no_provenance() -> None:
+    import inspect
+
+    from infrastructure.persistence.postgres.repositories import division_repository
+
+    source = inspect.getsource(division_repository.DivisionRepository.tree)
+    assert "synthetic" not in source
+    assert "confidence" not in source
+    assert "paragraph_count" in source
+
+
+def test_no_generated_case_for_the_fts_dictionary() -> None:
+    """`language` is a table now; a JOIN beats a CASE built in Python."""
+    import inspect
+
+    from infrastructure.persistence.postgres.repositories import division_repository
+
+    source = inspect.getsource(division_repository)
+    assert "fts_config_case_sql" not in source
+    assert "b.languages[1]" not in source
+
+
+def test_settings_no_longer_holds_a_dictionary_map() -> None:
+    import infrastructure.config.settings as module
+    assert not hasattr(module, "_DICTIONARIES")
+    assert not hasattr(module, "fts_config_case_sql")
+    assert not hasattr(module, "fts_config_for")

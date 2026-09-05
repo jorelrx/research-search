@@ -2,23 +2,22 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-
-# Roles whose text belongs to the editorial apparatus, not to the author.
-EDITORIAL_ROLES = frozenset({
-    "preface", "introduction", "notes", "appendix",
-    "glossary", "index", "bibliography",
-    "dedication", "epigraph", "acknowledgements", "prologue", "epilogue",
-    "afterword", "errata", "biography", "table_of_contents", "list_of_illustrations",
-    "transcriber_note",
-})
+from typing import Mapping
 
 
 @dataclass(frozen=True)
 class ChunkingPolicy:
+    """`editorial_roles` and `fts_configs` have no default on purpose.
+
+    Both are Postgres' vocabulary (`division_role.editorial`,
+    `language.fts_config`). A default here would be a second copy that a
+    caller could silently keep using after the table changed.
+    """
     target: int
     ceiling: int
     minimum: int
-    editorial_roles: frozenset[str] = EDITORIAL_ROLES
+    editorial_roles: frozenset[str]
+    fts_configs: Mapping[str, str]
 
 
 @dataclass(frozen=True)

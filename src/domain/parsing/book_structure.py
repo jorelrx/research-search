@@ -29,7 +29,6 @@ class TocEntry:
     title: str
     anchor: str = ""
     level: int = 1
-    found_in_text: bool = False
 
 @dataclass
 class Division:
@@ -64,6 +63,12 @@ class BookStructure:
     id: int
     title: str
     subtitle: str = ""
+    raw_title: str = ""                                   # before partition(":")
+    editors: list[Author] = field(default_factory=list)
+    summaries: list[str] = field(default_factory=list)
+    media_type: str = ""
+    copyright: bool | None = None
+    source_metadata: dict = field(default_factory=dict)   # the exact Gutendex payload
     authors: list[Author] = field(default_factory=list)
     translators: list[Author] = field(default_factory=list)
     publisher: str = ""

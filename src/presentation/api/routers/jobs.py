@@ -13,7 +13,7 @@ import queue
 from fastapi import APIRouter, HTTPException, Request, Response
 from sse_starlette.sse import EventSourceResponse
 
-from domain.jobs.job import Job, JobState
+from domain.jobs.job import TERMINAL_STATES, Job, JobState
 from presentation.api.deps import get_jobs, get_registry
 from presentation.api.schemas.jobs import JobListOut, JobOut
 
@@ -53,7 +53,7 @@ def cancel_job(request: Request, job_id: str, response: Response) -> dict:
     if job is None:
         raise HTTPException(status_code=404, detail=f"no job {job_id!r}")
 
-    if job.state in JobState.TERMINAL:
+    if job.state in TERMINAL_STATES:
         raise HTTPException(status_code=409,
                             detail=f"job {job_id} already {job.state}")
 
@@ -77,7 +77,7 @@ def _stream_job_events(job_id: str, store, registry):
     # Already over: one frame from Postgres and out. Never hang a client on
     # a job that will produce no further events.
     current = store.get(job_id)
-    if current is not None and current.state in JobState.TERMINAL:
+    if current is not None and current.state in TERMINAL_STATES:
         yield {"event": "state", "data": _to_out(current).model_dump_json()}
         # Confirmed terminal: no more subscribers will ever need this
         # snapshot. Safe to drop even though this generator never
@@ -98,7 +98,7 @@ def _stream_job_events(job_id: str, store, registry):
                 # frame keeps it open without pretending progress happened.
                 yield {"event": "heartbeat", "data": "{}"}
                 latest = store.get(job_id)
-                if latest is not None and latest.state in JobState.TERMINAL:
+                if latest is not None and latest.state in TERMINAL_STATES:
                     yield {"event": "state",
                            "data": _to_out(latest).model_dump_json()}
                     registry.drop(job_id)
@@ -107,7 +107,7 @@ def _stream_job_events(job_id: str, store, registry):
 
             yield {"event": "progress", "data": json.dumps(frame)}
             latest = store.get(job_id)
-            if latest is not None and latest.state in JobState.TERMINAL:
+            if latest is not None and latest.state in TERMINAL_STATES:
                 yield {"event": "state", "data": _to_out(latest).model_dump_json()}
                 registry.drop(job_id)
                 return

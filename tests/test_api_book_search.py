@@ -27,13 +27,19 @@ class FakeModel:
 
 class FakeBooks:
     def get(self, book_id):
-        return Book(id=2680, work_key="k", title="Meditations", languages=["en"],
-                    subjects=["Ethics", "Stoics"], gutenberg_url="https://x")
+        return Book(id=2680, work_key="k", title="Meditations", gutenberg_url="https://x")
 
     def metadata_for(self, book_id):
         return BookMetadata(id=2680, title="Meditations", subtitle="",
                             authors=["Marcus Aurelius"],
                             subjects=["Ethics", "Stoics"], languages=["en"])
+
+    def catalogue_for(self, book_id):
+        """Languages/subjects now come from the catalogue read, not the
+        (parser-provenance-free) `Book` row itself — kept in the fake's own
+        state, the same data `metadata_for` already carries above."""
+        return {"shelves": [], "subjects": ["Ethics", "Stoics"], "languages": ["en"],
+                "summaries": [], "formats": {}, "editors": []}
 
 
 class FakeDivisions:

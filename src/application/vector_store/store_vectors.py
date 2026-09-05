@@ -110,7 +110,6 @@ class StoreVectors:
                 "voice": fragment.voice,
                 "type": fragment.type,
                 "global_order": fragment.global_order,
-                "confidence": fragment.confidence,
                 "year": fragment.year,
                 "windows": window_texts,
                 "dense_vectors": dense_vectors,

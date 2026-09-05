@@ -32,8 +32,6 @@ class Fragment:
 
     word_count: int = 0
     page: str | None = None
-    confidence: float = 0.0
-    synthetic_division: bool = False
     indexable: bool = True
 
     @property

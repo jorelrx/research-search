@@ -3,22 +3,115 @@ CREATE EXTENSION IF NOT EXISTS unaccent;
 -- stays usable as the acervo grows.
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
+-- ---------------------------------------------------------------------------
+-- Vocabulary. Postgres owns it: every TEXT column that carries one of these
+-- values references the table below it. Python reads the lists from here
+-- (VocabularyRepository) rather than keeping a second copy.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS division_role (
+  role      TEXT PRIMARY KEY,
+  editorial BOOLEAN NOT NULL DEFAULT false      -- drives `voice`
+);
+INSERT INTO division_role (role, editorial) VALUES
+  ('content', false), ('title_page', false), ('colophon', false),
+  ('preface', true), ('introduction', true), ('prologue', true),
+  ('epilogue', true), ('afterword', true), ('appendix', true),
+  ('notes', true), ('glossary', true), ('index', true),
+  ('bibliography', true), ('dedication', true), ('epigraph', true),
+  ('acknowledgements', true), ('errata', true), ('biography', true),
+  ('table_of_contents', true), ('list_of_illustrations', true),
+  ('transcriber_note', true)
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS division_type (type TEXT PRIMARY KEY);
+INSERT INTO division_type (type) VALUES
+  ('division'), ('part'), ('book'), ('tome'), ('volume'), ('canto'),
+  ('chapter'), ('letter'), ('act'), ('scene'), ('section'), ('episode')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS voice (voice TEXT PRIMARY KEY);
+INSERT INTO voice (voice) VALUES
+  ('author'), ('translator'), ('editor'), ('unknown')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS fragment_type (type TEXT PRIMARY KEY);
+INSERT INTO fragment_type (type) VALUES
+  ('paragraph'), ('text'), ('quote'), ('verse'), ('pre'), ('list'), ('table')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS mark_type (type TEXT PRIMARY KEY);
+INSERT INTO mark_type (type) VALUES ('note'), ('page'), ('sidenote')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS contribution (contribution TEXT PRIMARY KEY);
+INSERT INTO contribution (contribution) VALUES ('author'), ('translator'), ('editor')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS shelf_kind (kind TEXT PRIMARY KEY);
+INSERT INTO shelf_kind (kind) VALUES ('category'), ('named')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS job_kind (kind TEXT PRIMARY KEY);
+INSERT INTO job_kind (kind) VALUES ('ingest'), ('reindex'), ('backfill'),
+  ('test')   -- tests/test_job_repository.py's live-DB isolation sentinel; not a real pipeline kind, do not remove
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS job_state (
+  state    TEXT PRIMARY KEY,
+  terminal BOOLEAN NOT NULL
+);
+INSERT INTO job_state (state, terminal) VALUES
+  ('queued', false), ('running', false),
+  ('completed', true), ('failed', true), ('cancelled', true)
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS ingestion_stage (stage TEXT PRIMARY KEY);
+INSERT INTO ingestion_stage (stage) VALUES ('text'), ('vectors'), ('completed')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS ingestion_status (status TEXT PRIMARY KEY);
+INSERT INTO ingestion_status (status) VALUES ('ok'), ('error')
+ON CONFLICT DO NOTHING;
+
+-- The only open vocabulary here: Gutendex returns any ISO code, and a book in
+-- an unseeded language would fail a foreign key. The six with a real FTS
+-- dictionary are seeded; the writer inserts the rest on demand with 'simple',
+-- which is the fallback the code already applied.
+CREATE TABLE IF NOT EXISTS language (
+  code       TEXT PRIMARY KEY,
+  fts_config TEXT NOT NULL
+);
+INSERT INTO language (code, fts_config) VALUES
+  ('pt', 'portuguese'), ('en', 'english'), ('es', 'spanish'),
+  ('fr', 'french'), ('de', 'german'), ('it', 'italian')
+ON CONFLICT DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- Catalogue
+-- ---------------------------------------------------------------------------
+
 CREATE TABLE IF NOT EXISTS book (
-  id                INTEGER PRIMARY KEY,
-  work_key          TEXT NOT NULL,
-  title             TEXT NOT NULL,
-  subtitle          TEXT NOT NULL DEFAULT '',
-  languages         TEXT[] NOT NULL,
-  publication_year  INTEGER,
-  publisher         TEXT,
-  subjects          TEXT[],
-  gutenberg_url     TEXT,
-  html_url          TEXT,
-  strategy          TEXT,
-  confidence        REAL,
-  coverage          REAL,
-  warnings          JSONB,
-  ingested_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+  id                   INTEGER PRIMARY KEY,
+  work_key             TEXT NOT NULL,
+  title                TEXT NOT NULL,
+  subtitle             TEXT NOT NULL DEFAULT '',
+  raw_title            TEXT NOT NULL DEFAULT '',
+  publication_year     INTEGER,
+  publisher            TEXT,
+  publication_place    TEXT,
+  original_publication TEXT,
+  release_date         TEXT,
+  credits              TEXT,
+  rights               TEXT,
+  copyright            BOOLEAN,
+  media_type           TEXT,
+  download_count       INTEGER,
+  gutenberg_url        TEXT,
+  html_url             TEXT,
+  source_metadata      JSONB,
+  source_fetched_at    TIMESTAMPTZ,
+  ingested_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS book_work ON book (work_key);
 
@@ -32,64 +125,124 @@ CREATE TABLE IF NOT EXISTS author (
 CREATE TABLE IF NOT EXISTS book_author (
   book_id      INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
   slug         TEXT    NOT NULL REFERENCES author(slug),
-  contribution TEXT    NOT NULL DEFAULT 'author',
+  contribution TEXT    NOT NULL REFERENCES contribution(contribution),
   PRIMARY KEY (book_id, slug, contribution)
 );
+
+CREATE TABLE IF NOT EXISTS book_language (
+  book_id  INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
+  code     TEXT    NOT NULL REFERENCES language(code),
+  position INTEGER NOT NULL,          -- Gutendex order; the first is the main one
+  PRIMARY KEY (book_id, code)
+);
+
+CREATE TABLE IF NOT EXISTS shelf (
+  label TEXT PRIMARY KEY,
+  kind  TEXT NOT NULL REFERENCES shelf_kind(kind)
+);
+CREATE TABLE IF NOT EXISTS book_shelf (
+  book_id INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
+  shelf   TEXT    NOT NULL REFERENCES shelf(label) ON UPDATE CASCADE,
+  PRIMARY KEY (book_id, shelf)
+);
+CREATE INDEX IF NOT EXISTS book_shelf_shelf ON book_shelf (shelf);
+
+CREATE TABLE IF NOT EXISTS subject (label TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS book_subject (
+  book_id INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
+  subject TEXT    NOT NULL REFERENCES subject(label) ON UPDATE CASCADE,
+  PRIMARY KEY (book_id, subject)
+);
+CREATE INDEX IF NOT EXISTS book_subject_subject ON book_subject (subject);
+
+CREATE TABLE IF NOT EXISTS book_format (
+  book_id INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
+  mime    TEXT    NOT NULL,
+  url     TEXT    NOT NULL,
+  PRIMARY KEY (book_id, mime)
+);
+
+CREATE TABLE IF NOT EXISTS book_summary (
+  book_id  INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  text     TEXT    NOT NULL,
+  PRIMARY KEY (book_id, position)
+);
+
+CREATE TABLE IF NOT EXISTS book_toc_entry (
+  book_id  INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  title    TEXT NOT NULL,
+  anchor   TEXT NOT NULL DEFAULT '',
+  level    INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (book_id, position)
+);
+
+-- ---------------------------------------------------------------------------
+-- Structure and text
+-- ---------------------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS division (
   book_id             INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
   path                TEXT NOT NULL,
   parent_path         TEXT,
-  "order"             INTEGER NOT NULL,
-  depth               INTEGER NOT NULL,
-  type                TEXT NOT NULL,
-  role                TEXT NOT NULL,
-  voice               TEXT NOT NULL,
+  "order"             INTEGER NOT NULL CHECK ("order" > 0),
+  depth               INTEGER NOT NULL CHECK (depth >= 0),
+  type                TEXT REFERENCES division_type(type),
+  role                TEXT NOT NULL REFERENCES division_role(role),
+  voice               TEXT NOT NULL REFERENCES voice(voice),
   title               TEXT NOT NULL DEFAULT '',
   label               TEXT NOT NULL DEFAULT '',
   detected_number     INTEGER,
   anchor              TEXT NOT NULL DEFAULT '',
-  origin              TEXT,
-  synthetic           BOOLEAN NOT NULL DEFAULT false,
-  confidence          REAL,
   summary             TEXT,
   summary_level       REAL,
   global_order_start  INTEGER,
   global_order_end    INTEGER,
   fragment_count      INTEGER NOT NULL DEFAULT 0,
+  paragraph_count     INTEGER NOT NULL DEFAULT 0,
   word_count          INTEGER NOT NULL DEFAULT 0,
   title_tsv           TSVECTOR,
-  PRIMARY KEY (book_id, path)
+  PRIMARY KEY (book_id, path),
+  FOREIGN KEY (book_id, parent_path) REFERENCES division(book_id, path) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS division_tsv ON division USING GIN (title_tsv);
 CREATE INDEX IF NOT EXISTS division_parent ON division (book_id, parent_path);
+
+CREATE TABLE IF NOT EXISTS illustration (
+  book_id       INTEGER NOT NULL,
+  division_path TEXT    NOT NULL,
+  position      INTEGER NOT NULL,
+  src           TEXT    NOT NULL,
+  alt           TEXT    NOT NULL DEFAULT '',
+  FOREIGN KEY (book_id, division_path) REFERENCES division(book_id, path) ON DELETE CASCADE,
+  PRIMARY KEY (book_id, division_path, position)
+);
 
 CREATE TABLE IF NOT EXISTS fragment (
   book_id            INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
   path               TEXT NOT NULL,
   division_path      TEXT NOT NULL,
   work_key           TEXT NOT NULL,
-  global_order       INTEGER NOT NULL,
+  global_order       INTEGER NOT NULL CHECK (global_order >= 0),
   breadcrumb         TEXT NOT NULL,
   division_title     TEXT NOT NULL DEFAULT '',
   text               TEXT NOT NULL,
-  type               TEXT NOT NULL,
-  role               TEXT NOT NULL,
-  voice              TEXT NOT NULL,
-  language           TEXT NOT NULL,
+  type               TEXT NOT NULL REFERENCES fragment_type(type),
+  role               TEXT NOT NULL REFERENCES division_role(role),
+  voice              TEXT NOT NULL REFERENCES voice(voice),
+  language           TEXT NOT NULL REFERENCES language(code),
   fts_config         TEXT NOT NULL,
   authors            TEXT[] NOT NULL DEFAULT '{}',
   year               INTEGER,
-  word_count         INTEGER NOT NULL,
+  word_count         INTEGER NOT NULL CHECK (word_count >= 0),
   page               TEXT,
   anchor             TEXT NOT NULL DEFAULT '',
-  confidence         REAL,
-  synthetic_division BOOLEAN NOT NULL DEFAULT false,
   indexable          BOOLEAN NOT NULL DEFAULT true,
   structure          JSONB,
-  marks              JSONB,
   tsv                TSVECTOR NOT NULL,
-  PRIMARY KEY (book_id, path)
+  PRIMARY KEY (book_id, path),
+  FOREIGN KEY (book_id, division_path) REFERENCES division(book_id, path) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS fragment_tsv      ON fragment USING GIN (tsv);
 CREATE INDEX IF NOT EXISTS fragment_text_trgm ON fragment USING GIN (text gin_trgm_ops);
@@ -99,19 +252,43 @@ CREATE INDEX IF NOT EXISTS fragment_language ON fragment (language);
 CREATE INDEX IF NOT EXISTS fragment_voice    ON fragment (voice);
 CREATE INDEX IF NOT EXISTS fragment_work     ON fragment (work_key);
 
+CREATE TABLE IF NOT EXISTS fragment_mark (
+  book_id     INTEGER NOT NULL,
+  path        TEXT    NOT NULL,
+  word_offset INTEGER NOT NULL CHECK (word_offset >= 0),
+  type        TEXT    NOT NULL REFERENCES mark_type(type),
+  value       TEXT    NOT NULL,
+  FOREIGN KEY (book_id, path) REFERENCES fragment(book_id, path) ON DELETE CASCADE,
+  PRIMARY KEY (book_id, path, word_offset, type)
+);
+CREATE INDEX IF NOT EXISTS fragment_mark_type ON fragment_mark (type, value);
+
 CREATE TABLE IF NOT EXISTS note (
-  book_id     INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
-  note_id     TEXT NOT NULL,
-  label       TEXT NOT NULL DEFAULT '',
-  text        TEXT NOT NULL,
-  "references" TEXT[] NOT NULL DEFAULT '{}',
+  book_id  INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
+  note_id  TEXT NOT NULL,
+  label    TEXT NOT NULL DEFAULT '',
+  text     TEXT NOT NULL,
+  anchor   TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (book_id, note_id)
 );
 
+CREATE TABLE IF NOT EXISTS note_reference (
+  book_id       INTEGER NOT NULL,
+  note_id       TEXT    NOT NULL,
+  fragment_path TEXT    NOT NULL,
+  FOREIGN KEY (book_id, note_id)       REFERENCES note(book_id, note_id) ON DELETE CASCADE,
+  FOREIGN KEY (book_id, fragment_path) REFERENCES fragment(book_id, path) ON DELETE CASCADE,
+  PRIMARY KEY (book_id, note_id, fragment_path)
+);
+
+-- ---------------------------------------------------------------------------
+-- Operational
+-- ---------------------------------------------------------------------------
+
 CREATE TABLE IF NOT EXISTS ingestion (
   book_id         INTEGER PRIMARY KEY REFERENCES book(id) ON DELETE CASCADE,
-  stage           TEXT NOT NULL,
-  status          TEXT NOT NULL,
+  stage           TEXT NOT NULL REFERENCES ingestion_stage(stage),
+  status          TEXT NOT NULL REFERENCES ingestion_status(status),
   error           TEXT,
   chunker_version TEXT NOT NULL,
   model_version   TEXT NOT NULL,
@@ -124,15 +301,15 @@ CREATE TABLE IF NOT EXISTS ingestion (
 -- backfill job is not about one book.
 CREATE TABLE IF NOT EXISTS job (
   id            TEXT PRIMARY KEY,
-  kind          TEXT NOT NULL,
+  kind          TEXT NOT NULL REFERENCES job_kind(kind),
   book_id       INTEGER,
   params        JSONB NOT NULL DEFAULT '{}',
-  state         TEXT NOT NULL,
+  state         TEXT NOT NULL REFERENCES job_state(state),
   stages        JSONB,
   stage         TEXT,
   stage_index   INTEGER,
-  done          INTEGER NOT NULL DEFAULT 0,
-  total         INTEGER,
+  done          INTEGER NOT NULL DEFAULT 0 CHECK (done >= 0),
+  total         INTEGER CHECK (total IS NULL OR total >= 0),
   detail        TEXT,
   notes         JSONB NOT NULL DEFAULT '[]',
   result        JSONB,
@@ -148,4 +325,13 @@ CREATE TABLE IF NOT EXISTS schema_version (
   version     TEXT PRIMARY KEY,
   applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-INSERT INTO schema_version (version) VALUES ('4.0') ON CONFLICT DO NOTHING;
+INSERT INTO schema_version (version) VALUES ('5.0') ON CONFLICT DO NOTHING;
+
+-- Derived, never stored: the source of truth is book<->subject and
+-- book<->author; this is a join.
+CREATE OR REPLACE VIEW author_subject AS
+  SELECT ba.slug, bs.subject, count(DISTINCT ba.book_id) AS books
+    FROM book_author ba
+    JOIN book_subject bs USING (book_id)
+   WHERE ba.contribution = 'author'
+   GROUP BY ba.slug, bs.subject;

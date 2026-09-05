@@ -112,9 +112,13 @@ def test_delete_is_allowed_when_the_dense_index_is_dead(state):
 
 
 def test_delete_is_allowed_when_coverage_is_below_the_gate(state):
+    """`_delete_book` reads coverage from a fresh `parse_book` call, not from
+    `get_book` — `GET /books/{id}` stopped carrying it once the schema-5.0
+    rewrite dropped parser-process state from `BookDetail`."""
     state.allow(2680, "stoicism")
     state.mark_ingested(2680)
-    acervo = FakeAcervo(get_book={"id": 2680, "dense": "ok", "coverage": 0.62},
+    acervo = FakeAcervo(get_book={"id": 2680, "dense": "ok"},
+                        parse_book={"coverage": 0.62},
                         delete_book={"book_id": 2680, "removed": True})
 
     assert box(acervo, state).call("delete_book", {"book_id": 2680})["removed"]

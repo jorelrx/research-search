@@ -38,6 +38,10 @@ from infrastructure.persistence.postgres.repositories.note_repository import Not
 from infrastructure.persistence.postgres.repositories.passage_hydration_repository import (
     PassageHydrationRepository,
 )
+from infrastructure.persistence.postgres.repositories.vocabulary_repository import (
+    VocabularyRepository,
+)
+from infrastructure.persistence.postgres.unit_of_work import PostgresUnitOfWork
 from infrastructure.persistence.qdrant.repositories.book_vector_repository import (
     BookVectorRepository,
 )
@@ -94,10 +98,25 @@ def build(progress: ProgressReporter | None = None,
         book_vectors=book_vectors,
     )
 
+    vocabulary = VocabularyRepository()
+    try:
+        editorial_roles = vocabulary.editorial_roles()
+        fts_configs = vocabulary.fts_configs()
+    except Exception as error:
+        raise RuntimeError(
+            "acervo-api cannot start: failed to read controlled vocabulary "
+            "from Postgres (editorial roles / FTS configs). Postgres may be "
+            "down or not yet on schema 5.0 — check `acervo infra status` "
+            f"and, if needed, `acervo infra reset`. Original error: {error}"
+        ) from error
+    chunking_policy = ChunkingPolicy(
+        target=s.fragment_target, ceiling=s.fragment_ceiling, minimum=s.fragment_minimum,
+        editorial_roles=editorial_roles,
+        fts_configs=fts_configs)
+
     ingest_book = IngestBook(
         fetch_book=FetchBook(source=source, parser=parser, progress=progress),
-        chunk_book=ChunkBook(ChunkingPolicy(
-            target=s.fragment_target, ceiling=s.fragment_ceiling, minimum=s.fragment_minimum)),
+        chunk_book=ChunkBook(chunking_policy),
         books=books, structure_writer=books, fragments=fragments,
         store_vectors=StoreVectors(
             vectors, embedding_model,
@@ -107,7 +126,8 @@ def build(progress: ProgressReporter | None = None,
         store_book_vector=store_book_vector,
         state=state, state_reader=state, remove_book=remove_book,
         chunker_version=s.chunker_version, model_version=s.embedding_model,
-        min_coverage=s.min_coverage, progress=progress,
+        min_coverage=s.min_coverage, notes=notes, progress=progress,
+        unit_of_work=PostgresUnitOfWork(),
     )
 
     # A rebuild reads the text Postgres already holds and distrusts what

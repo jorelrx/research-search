@@ -69,7 +69,8 @@ def search_books(
         books.append(BookMatch(
             book_id=book.id, title=book.title, subtitle=book.subtitle,
             authors=metadata.authors if metadata else [],
-            languages=book.languages, subjects=book.subjects,
+            languages=metadata.languages if metadata else [],
+            subjects=metadata.subjects if metadata else [],
             score=hit.score, url=book.gutenberg_url))
     return BookSearchOut(query=q, books=books)
 

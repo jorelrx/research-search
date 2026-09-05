@@ -289,3 +289,13 @@ def test_the_guard_names_the_window_that_is_zeroed() -> None:
         store([_fragment()])
 
     assert "window 2" in str(raised.value)
+
+
+def test_payload_carries_no_parser_confidence() -> None:
+    """Nothing filters on it, and it is parser provenance (spec §5)."""
+    import inspect
+
+    from application.vector_store import store_vectors
+
+    source = inspect.getsource(store_vectors)
+    assert '"confidence"' not in source

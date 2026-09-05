@@ -219,6 +219,17 @@ never fails.
    blocks never split, short groups merge forward).
 3. **write text** — `BookRepository`/`FragmentRepository`/`NoteRepository`
    (`infrastructure/persistence/postgres/repositories`) — text is the source of truth.
+   Os três writes do estágio 3 — book, estrutura, fragmentos, mais as notas —
+   correm numa transação só (`PostgresUnitOfWork`, `shared/contracts/unit_of_work.py`).
+   Antes eram três `connect()` independentes; com `fragment.division_path`
+   referenciando `division`, um crash no meio deixaria um banco que a próxima
+   escrita rejeita. As notas são escritas depois dos fragmentos, dentro da mesma
+   unidade, porque `note_reference` aponta para eles — e **passaram a ser escritas
+   de fato**: `NoteRepository.save_many` era código morto, então a tabela `note`
+   estava sempre vazia e a metade "notas citadas" do `Neighborhood` nunca devolveu
+   nada. `note_reference` é derivada de `fragment_mark` (marcas do tipo `note`),
+   não de um casamento direto contra o path do parágrafo que a chamou — os dois
+   esquemas de numeração nunca coincidem.
 4. **vectorise + write** — `StoreVectors` (`application/vector_store`) slices each
    indexable fragment into overlapping retrieval windows
    (`application/chunking/slice_windows.py`), encodes dense+sparse with BGE-M3
@@ -357,6 +368,12 @@ exaustão mas está catalogado só como "Ética" não aparece ali. O fluxo pensa
 duas chamadas: `GET /books/search` para achar o livro, `GET
 /search?book=<id>` para ler o conteúdo de fato.
 
+`subjects` vem de `book_subject`, não mais de um `TEXT[]` em `book`, ordenado
+alfabeticamente para que o texto embutido seja estável entre rebuilds. Os
+`summaries` que o Gutendex devolve são guardados em `book_summary` e servidos
+por `GET /books/{id}`, mas **não entram no vetor** — o contrato de
+`/books/search` continua sendo "casa como o livro está catalogado".
+
 Escrita pelos três jobs longos (etapa 5 do ingest, etapa 3 do reindex, e o
 dedicado `POST /admin/book-vectors/backfill`, que codifica só os livros que
 `StoreBookVector.missing()` acha ausentes, a menos que `all=true` peça para
@@ -456,19 +473,42 @@ sobre a *cobertura* do acervo; "toda estratégia falhou" diz algo sobre a sua
 ## Persisted data
 
 Postgres schema and column names are **English**, and so are the enumerated data
-values (`book_author.contribution` is `author`/`translator`) — `schema_version` is
-now `'4.0'`, and the nine tables in
-`infrastructure/persistence/postgres/schema.sql` are `book`, `author`,
-`book_author`, `division`, `fragment`, `note`, `ingestion`, `job` and
-`schema_version`. `job` is the newest: the queue and history behind
-`presentation/api/routers/jobs.py` (see "Jobs" above). The `assertion`,
-`enrichment` and `enrichment_batch` tables went away with the graph, along with
-the Portuguese-keyed JSONB blobs they held. The only Portuguese left in the
-stores is the book text itself, when the book is in Portuguese.
+values. `schema_version` is now `'5.0'` and
+`infrastructure/persistence/postgres/schema.sql` declares **32 tables**: 20 of
+data and 12 of vocabulary.
 
-**There is deliberately no migration.** A database provisioned before the removal
-keeps those three tables sitting there, orphaned and unread; nothing writes to them
-and nothing breaks. `acervo infra reset` is the way to get a clean schema.
+**As de dado:** `book`, `author`, `book_author`, `book_language`, `book_shelf`,
+`book_subject`, `book_format`, `book_summary`, `book_toc_entry`, `shelf`,
+`subject`, `division`, `illustration`, `fragment`, `fragment_mark`, `note`,
+`note_reference`, `ingestion`, `job`, `schema_version`.
+
+**As de vocabulário** — `division_role`, `division_type`, `voice`,
+`fragment_type`, `mark_type`, `contribution`, `shelf_kind`, `job_kind`,
+`job_state`, `ingestion_stage`, `ingestion_status`, `language` — são semeadas
+por `INSERT` no próprio `schema.sql`, e **toda coluna `TEXT` que carrega um
+desses valores as referencia por FK**. O Postgres é a única fonte do
+vocabulário: `VocabularyRepository` lê `division_role.editorial` e
+`language.fts_config` de lá, no lugar das duas cópias em Python que existiam.
+`language` é a única de vocabulário aberto — o Gutendex devolve qualquer código
+ISO, então o writer insere sob demanda com `fts_config = 'simple'`.
+
+**O payload cru do Gutendex fica em `book.source_metadata JSONB`.** Campo que
+o Gutendex inventar depois já estará gravado, e vira coluna com um `UPDATE`,
+sem rede e sem reingest. As coleções que eram array ou JSONB —
+`book.subjects`, `book.languages`, `note."references"`, `fragment.marks` — são
+tabelas com FK. `fragment.structure` continua JSONB de propósito:
+`lines`/`items`/`cells` mudam de forma por tipo de parágrafo e são sempre lidas
+inteiras.
+
+**Registro de processo do parser não é persistido.** `Diagnostics`,
+`Statistics`, `division.origin`, `division.synthetic`, `confidence` (nas três
+tabelas) e `confirmed_by_toc` existem durante o parse e morrem ali. `GET
+/books/{id}` não reporta mais `coverage`, `parse_strategy`, `confidence` nem
+`warnings`; o portão de `MIN_COVERAGE` continua funcionando porque roda sobre o
+parse fresco, nunca sobre o banco.
+
+**There is deliberately no migration.** `acervo infra reset` é o caminho, como
+sempre foi.
 
 ### O pool
 
