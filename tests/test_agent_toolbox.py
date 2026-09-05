@@ -67,6 +67,10 @@ def test_ingesting_a_book_the_acervo_already_has_is_refused(state):
 
 
 def test_ingesting_a_book_the_agent_itself_brought_in_is_refused(state):
+    """Prevents: the agent re-ingesting its own earlier work — the same book,
+    rediscovered by the same query in a later episode, would otherwise queue
+    a second job and a second polling wait for text already sitting in
+    Postgres, on top of a job the API would just no-op anyway."""
     acervo = FakeAcervo(ingest={"job_id": "job-1"})
     toolbox = box(acervo, state)
     state.allow(2680, "stoicism")
