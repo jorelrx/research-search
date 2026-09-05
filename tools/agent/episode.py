@@ -166,9 +166,24 @@ def _tool_result(call_id: str, result: dict) -> dict:
 
 
 def _short(result: dict, limit: int = 160) -> str:
-    if "error" in result:
+    # Truthiness, not presence: `JobOut.error` is a field every healthy job
+    # carries empty, so `"error" in result` read every successful poll as a
+    # failure and printed `error:` with nothing after it.
+    if result.get("error"):
         return f"error: {result['error']}"[:limit]
+    if "state" in result and "kind" in result:
+        return _job_summary(result)[:limit]
     for key in ("passages", "candidates", "books"):
         if key in result:
             return f"{len(result[key])} {key}"
     return json.dumps(result, ensure_ascii=False)[:limit]
+
+
+def _job_summary(job: dict) -> str:
+    """State, stage and counts — what a poll is actually asking for."""
+    parts = [str(job.get("state", ""))]
+    if job.get("stage"):
+        parts.append(f": {job['stage']}")
+    if job.get("total"):
+        parts.append(f" {job.get('done', 0)}/{job['total']}")
+    return "".join(parts)

@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from agent.episode import build_digest, run_episode
+from agent.episode import _short, build_digest, run_episode
 from agent.state import State
 from agent.toolbox import Toolbox
 
@@ -124,3 +124,27 @@ def test_tool_results_are_fed_back_with_the_matching_call_id(state):
     second_turn = llm.seen[1]
     results = [m for m in second_turn if m.get("role") == "tool"]
     assert results and results[0]["tool_call_id"] == "abc"
+
+
+def test_a_healthy_job_status_is_not_reported_as_an_error() -> None:
+    """`JobOut.error` is always present and empty while the job is fine, so a
+    presence check turned every successful poll into `error:` with nothing
+    after it — the log lying about a job that was merely queued."""
+    healthy = {"id": "j1", "kind": "ingest", "state": "running",
+               "stage": "4/5 vectors to Qdrant", "done": 812, "total": 1204,
+               "error": ""}
+    summary = _short(healthy)
+    assert not summary.startswith("error:")
+    assert "4/5 vectors to Qdrant" in summary
+    assert "812/1204" in summary
+
+
+def test_a_job_that_really_failed_is_still_reported_as_an_error() -> None:
+    failed = {"id": "j1", "kind": "ingest", "state": "failed",
+              "error": "coverage 0.71 below MIN_COVERAGE"}
+    assert _short(failed).startswith("error: coverage 0.71")
+
+
+def test_a_job_with_no_stage_yet_reports_its_state_alone() -> None:
+    queued = {"id": "j1", "kind": "ingest", "state": "queued", "error": ""}
+    assert _short(queued) == "queued"
