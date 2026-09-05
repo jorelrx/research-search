@@ -171,6 +171,7 @@ veredictos de `acervo infra status`: `ok`, `DEAD`, `N/256` ou `empty`.
 |---|---|---|
 | `q` | sim | Termo de busca — casa **título/autor** e **assunto/estante**, funde por id, ordena por `download_count`. |
 | `limit` | não (padrão 10, máx 50) | Quantos resultados trazer. |
+| `refresh` | não (padrão `false`) | `true` re-consulta o Gutendex e reescreve o cache em disco, em vez de responder do que já está lá. |
 
 ```bash
 curl -s "localhost:8000/discover?q=plato&limit=5"
@@ -187,6 +188,13 @@ curl -s "localhost:8000/discover?q=plato&limit=5"
 
 `ingested` é decidido contra o catálogo do próprio acervo (`GET /books`), nunca
 contra o Gutendex — que não faz ideia do que foi ingerido aqui.
+
+A resposta do Gutendex fica em cache em disco (`.cache_gutendex/queries/`), e o
+mesmo `q` na segunda vez não toca a rede: o endpoint de lista do Gutendex leva
+segundos para responder, e cada `/discover` faz **duas** chamadas (uma por
+`search`, uma por `topic`). O cache não expira — `refresh=true` é o que
+reescreve, para quando o catálogo lá tiver crescido. Ver
+[`GUTENDEX.md`](GUTENDEX.md).
 
 ### `GET /books/{book_id}/parse?tree=<bool>` — parseia sem gravar
 

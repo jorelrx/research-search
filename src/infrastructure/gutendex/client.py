@@ -1,12 +1,18 @@
 """Gutendex client: API paging, disk cache (`.cache_gutendex/`), ZIP->HTM fallback.
 
+Three things are cached, all under `.cache_gutendex/`: a book's metadata
+(`{id}.json`), its HTML body (`{id}-h.html`), and — the slow one — every list
+query, under `queries/`, one file per distinct request.
+
 `GutendexSource` only fetches raw bytes/JSON; it parses nothing. Parsing is
 `GutenbergParser`'s job (`infrastructure/parsing/gutenberg_parser.py`), invoked by
 `application.parsing.parse_document.ParseDocument`.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -19,6 +25,9 @@ ZIP_URL = "https://www.gutenberg.org/cache/epub/{id}/pg{id}-h.zip"
 HTM_URL = "https://www.gutenberg.org/files/{id}/{id}-h/{id}-h.htm"
 USER_AGENT = "acervo/2.0 (research script; contact: your-email@example.com)"
 TIMEOUT = 600
+# List responses live under their own subdirectory, named by a hash of the
+# request: the per-book files beside them are named by id and stay readable.
+QUERY_CACHE_DIR = "queries"
 
 
 class GutendexSource:
@@ -38,6 +47,42 @@ class GutendexSource:
         resp = self.session.get(url, params=params, timeout=self.timeout)
         resp.raise_for_status()
         return resp.json()
+
+    def _query_cache_path(self, url: str, params: Optional[dict]) -> Optional[Path]:
+        """One file per distinct request. Every parameter is part of the key, so
+        `search=stoicism` and `topic=stoicism` — the two fronts `discover` asks —
+        never collide, and neither do two pages of the same paged result."""
+        if not self.cache_dir:
+            return None
+        request = json.dumps({"url": url, "params": params or {}},
+                             sort_keys=True, ensure_ascii=False)
+        digest = hashlib.sha256(request.encode("utf-8")).hexdigest()
+        return self.cache_dir / QUERY_CACHE_DIR / f"{digest}.json"
+
+    def _get_json_cached(self, url: str, params: Optional[dict] = None,
+                         refresh: bool = False) -> dict:
+        """A list query, served from disk once it has been asked before.
+
+        The list endpoint is the slow one — seconds per call, and `discover`
+        makes two of them per term. Unlike a book's metadata the catalogue does
+        grow, so an entry never expires but `refresh=True` rewrites it.
+        """
+        cache = self._query_cache_path(url, params)
+        if cache and not refresh and cache.exists():
+            try:
+                return json.loads(cache.read_text(encoding="utf-8"))["response"]
+            except (ValueError, KeyError, OSError):
+                pass  # a half-written file refetches instead of poisoning every call
+        data = self._get_json(url, params)
+        if cache:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps({
+                "url": url,
+                "params": params or {},
+                "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "response": data,
+            }, ensure_ascii=False), encoding="utf-8")
+        return data
 
     # ---- BookSource protocol -----------------------------------------------
 
@@ -94,8 +139,13 @@ class GutendexSource:
         raise RuntimeError("HTML unavailable:\n  " + "\n  ".join(errors))
 
     def search(self, term: str = "", language: Optional[str] = None,
-              topic: Optional[str] = None, limit: int = 5) -> List[dict]:
-        """Raw search results (title/author via `term`, subject/shelf via `topic`)."""
+              topic: Optional[str] = None, limit: int = 5,
+              refresh: bool = False) -> List[dict]:
+        """Raw search results (title/author via `term`, subject/shelf via `topic`).
+
+        Each page is cached on its own, so following `next` costs the network
+        once and disk afterwards. `refresh=True` re-asks Gutendex.
+        """
         params: Dict[str, Any] = {}
         if term:
             params["search"] = term
@@ -106,26 +156,30 @@ class GutendexSource:
         raw: List[dict] = []
         url: Optional[str] = self.api_url
         while url and len(raw) < limit:
-            data = self._get_json(url, params=params if url == self.api_url else None)
+            data = self._get_json_cached(
+                url, params=params if url == self.api_url else None, refresh=refresh)
             raw.extend(data.get("results", []))
             url = data.get("next")
             params = {}
         return raw[:limit]
 
-    def search_one(self, term: str, language: Optional[str] = None) -> dict:
+    def search_one(self, term: str, language: Optional[str] = None,
+                   refresh: bool = False) -> dict:
         """First search result for a free-text reference. Raises `LookupError` if none."""
-        results = self.search(term, language=language, limit=1)
+        results = self.search(term, language=language, limit=1, refresh=refresh)
         if not results:
             raise LookupError(f"nothing found for {term!r}")
         return results[0]
 
-    def resolve_id(self, reference: Any, language: Optional[str] = None) -> int:
+    def resolve_id(self, reference: Any, language: Optional[str] = None,
+                   refresh: bool = False) -> int:
         """Numeric id as-is; a search term resolves to its top result's id."""
         if isinstance(reference, int) or str(reference).strip().isdigit():
             return int(reference)
-        return self.search_one(str(reference), language=language)["id"]
+        return self.search_one(str(reference), language=language, refresh=refresh)["id"]
 
-    def discover(self, term: str, language: Optional[str] = None, limit: int = 10) -> list[dict]:
+    def discover(self, term: str, language: Optional[str] = None, limit: int = 10,
+                 refresh: bool = False) -> list[dict]:
         """Search in two fronts (search and topic) and merge by id.
 
         `search` matches author and title; `topic` matches subject and shelf. A thematic
@@ -138,6 +192,7 @@ class GutendexSource:
                 language=language,
                 topic=term if param == "topic" else None,
                 limit=limit,
+                refresh=refresh,
             )
             for item in raw:
                 found.setdefault(item["id"], item)

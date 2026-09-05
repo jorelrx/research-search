@@ -9,7 +9,11 @@ from shared.exceptions import SourceNotFound
 
 
 class FakeDiscover:
-    def __call__(self, term, limit=5):
+    def __init__(self) -> None:
+        self.refresh = None
+
+    def __call__(self, term, limit=5, refresh=False):
+        self.refresh = refresh
         return [{"id": 2680, "title": "Meditations",
                  "authors": ["Marcus Aurelius"], "languages": ["en"],
                  "subjects": ["Ethics"], "download_count": 12000,
@@ -80,7 +84,7 @@ def test_discover_reports_real_ingestion_status(client, monkeypatch) -> None:
     from presentation.api.routers import gutendex
 
     class TwoCandidates:
-        def __call__(self, term, limit=5):
+        def __call__(self, term, limit=5, refresh=False):
             return [
                 {"id": 2680, "title": "Meditations"},
                 {"id": 1656, "title": "Mother Night"},
@@ -99,3 +103,28 @@ def test_discover_reports_real_ingestion_status(client, monkeypatch) -> None:
     body = client.get("/discover", params={"q": "stoicism"}).json()
     by_id = {c["id"]: c["ingested"] for c in body["candidates"]}
     assert by_id == {2680: True, 1656: False}
+
+
+def test_discover_serves_the_cached_answer_by_default(monkeypatch) -> None:
+    """The Gutendex list endpoint is slow; a repeated term must not re-ask it."""
+    from presentation.api.routers import gutendex
+
+    discover = FakeDiscover()
+    monkeypatch.setattr(gutendex, "_discover", lambda request: discover)
+    monkeypatch.setattr(gutendex, "_books", lambda request: FakeBooks())
+
+    TestClient(app).get("/discover", params={"q": "stoicism"})
+
+    assert discover.refresh is False
+
+
+def test_discover_refresh_asks_gutendex_again(monkeypatch) -> None:
+    from presentation.api.routers import gutendex
+
+    discover = FakeDiscover()
+    monkeypatch.setattr(gutendex, "_discover", lambda request: discover)
+    monkeypatch.setattr(gutendex, "_books", lambda request: FakeBooks())
+
+    TestClient(app).get("/discover", params={"q": "stoicism", "refresh": "true"})
+
+    assert discover.refresh is True
