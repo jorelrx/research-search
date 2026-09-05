@@ -153,6 +153,8 @@ comportamento pedido, e o número 10 é o botão para ajustá-lo.
 
 ## 4. Arquivos
 
+- `tools/agent/state.py` — uma leitura nova, `already_in_acervo`. Método, não
+  coluna: o esquema não muda.
 - `tools/agent/episode.py` — designação da pergunta, digest, `SYSTEM_PROMPT`.
 - `tools/agent/toolbox.py` — guarda de `end_episode`, contador de ciclos,
   guarda de re-`record`, recusa de reingestão, anotação `cached`, escrita em

@@ -102,13 +102,13 @@ corrige, não uma escrita indevida no acervo.
 | `list_books()` | leitura livre |
 | `get_book(id)` | leitura livre |
 | `get_fragment(id, path, radius)` | leitura livre |
-| `discover(q, limit)` | ids retornados entram na `allowlist` da sessão |
+| `discover(q)` | ids retornados entram na `allowlist` da sessão |
 | `parse_book(id)` | só id da `allowlist`. Dry-run: devolve `text_coverage` **antes** de ingerir |
 | `ingest(id, reingest)` | id **tem que** estar na `allowlist`. Id alucinado vira erro de tool, não requisição |
 | `reindex(id)` | só livro que o agente ingeriu |
 | `delete_book(id)` | só livro que o agente ingeriu **e** que reprovou: coverage abaixo do portão, ou `dense` em `DEAD`/`corrupt` no `GET /books/{id}` |
 | `job_status(id)` | leitura livre |
-| `record(question, language, verdict, note)` | grava currículo e veredito no `state.db` |
+| `record(question, language, verdict, note)` | grava currículo e veredito no `state.db`. Um **segundo** veredito sobre a mesma pergunta é recusado enquanto um job de ingest/reindex do próprio agente não terminou |
 | `end_episode(note)` | fecha o episódio e escreve a nota que semeia o próximo |
 
 Duas consequências de desenho que importam:
