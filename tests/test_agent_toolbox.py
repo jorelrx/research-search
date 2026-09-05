@@ -976,6 +976,45 @@ def test_blocking_job_does_not_repoll_a_job_already_seen_terminal(state):
     assert polls_of_job_a == 1
 
 
+# -- case-insensitive matching on the episode's own question ---------------
+
+
+def test_a_case_paraphrase_of_the_episode_question_answers_it(state):
+    """Prevents: the model retyping its own assigned question with different
+    case failing to register as answering the SAME question because the
+    bottom-of-`_record` comparison was exact-string. `question_answered`
+    would stay False forever, `end_episode` would keep refusing, and the
+    episode would burn to the 200-call ceiling on a question it actually
+    resolved."""
+    toolbox = box(FakeAcervo(), state)
+    toolbox.assign_question("What is amor fati?")
+
+    toolbox.call("record", {"question": "what IS   Amor Fati?",
+                            "language": "en", "kind": "concept",
+                            "verdict": "answered", "note": "found it"})
+
+    assert toolbox.question_answered is True
+    assert "error" not in toolbox.call("end_episode", {"note": "done"})
+
+
+def test_a_case_paraphrase_of_the_episode_question_is_still_gated_like_a_re_verdict(state):
+    """Prevents: `is_episode_question`'s exact-string comparison silently
+    exempting a case-paraphrased re-verdict from the ingestion gate — the
+    model could otherwise burn free re-verdicts on its own assigned question
+    just by retyping its case differently each time, never once tripping the
+    "ingest something first" refusal."""
+    toolbox = box(FakeAcervo(), state)
+    toolbox.assign_question("WHAT IS AMOR FATI?")
+    args = {"question": "what is amor fati?", "language": "en",
+            "kind": "concept", "verdict": "empty", "note": ""}
+    toolbox.call("record", args)
+
+    result = toolbox.call("record", {**args, "verdict": "weak"})
+
+    assert "error" in result
+    assert "ingest" in result["error"]
+
+
 # -- blank question text --------------------------------------------------
 
 

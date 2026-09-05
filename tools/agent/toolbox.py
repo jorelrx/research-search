@@ -48,6 +48,19 @@ UNANSWERED_FILE = Path("dados/unanswered_questions.txt")
 CACHE_DIR = Path(".cache_gutendex")
 
 
+def _normalised(text: str) -> str:
+    """Collapsed whitespace, casefolded — for *comparing* two renderings of
+    the same question, never for storage or for `State.find_question`'s SQL
+    (unchanged, still an exact match; widening that lookup is a `state.py`
+    concern out of scope here). A 9B model that retypes its own assigned
+    question with a different case must still be recognised as answering the
+    SAME question: `text == self.question_text` failing on case alone left
+    `question_answered` stuck False and the ingestion gate silently
+    unenforced for a paraphrased re-verdict.
+    """
+    return " ".join(text.split()).casefold()
+
+
 def _schema(name: str, description: str, properties: dict,
             required: list[str]) -> dict:
     return {"type": "function", "function": {
@@ -443,8 +456,12 @@ class Toolbox:
                              "whitespace-only string cannot be recorded or "
                              "assigned as the episode's question."}
         already_probed = self.state.find_question(text)
+        # Case-insensitive on purpose: a paraphrase that only differs in case
+        # (whitespace is already collapsed above, for both this text and
+        # whatever produced `self.question_text`) must still be recognised as
+        # the SAME question — see `_normalised`.
         is_episode_question = bool(self.question_text) and \
-            text == self.question_text
+            _normalised(text) == _normalised(self.question_text)
         if already_probed is not None:
             # Only a re-verification waits. A first verdict on a new question
             # is the step that finds gaps, and stopping it would idle the
@@ -468,7 +485,7 @@ class Toolbox:
                                 _coerce_str(args.get("top1_path")), verdict,
                                 str(args.get("note", "")))
         self.assign_question(text)
-        if text == self.question_text:
+        if _normalised(text) == _normalised(self.question_text):
             if verdict == "answered":
                 self.question_answered = True
             elif is_episode_question and already_probed is not None:
