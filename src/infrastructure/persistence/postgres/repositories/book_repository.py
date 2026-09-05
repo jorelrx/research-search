@@ -4,6 +4,9 @@ from __future__ import annotations
 import json
 
 from infrastructure.persistence.postgres.connection import connect
+from infrastructure.persistence.postgres.repositories.vocabulary_repository import (
+    VocabularyRepository,
+)
 
 from domain.documents.book import Book, BookMetadata
 from domain.chunking.fragment import Fragment
@@ -11,8 +14,29 @@ from domain.parsing.book_structure import BookStructure, Division
 from shared.utils.text import slug
 
 
+_BOOK_COLUMNS = """id, work_key, title, subtitle, raw_title,
+                   publication_year, publisher, publication_place,
+                   original_publication, release_date, credits, rights,
+                   copyright, media_type, download_count,
+                   gutenberg_url, html_url"""
+
+
+def _row_to_book(row) -> Book:
+    return Book(
+        id=row[0], work_key=row[1], title=row[2], subtitle=row[3], raw_title=row[4],
+        publication_year=row[5], publisher=row[6] or "", publication_place=row[7] or "",
+        original_publication=row[8] or "", release_date=row[9] or "",
+        credits=row[10] or "", rights=row[11] or "", copyright=row[12],
+        media_type=row[13] or "", download_count=row[14],
+        gutenberg_url=row[15] or "", html_url=row[16] or "",
+    )
+
+
 class BookRepository:
     """Book, author, and division CRUD."""
+
+    def __init__(self) -> None:
+        self._vocabulary = VocabularyRepository()
 
     def save(self, book: Book) -> None:
         """Save the book row. Call `save_structure` separately for authors/divisions —
@@ -136,8 +160,17 @@ class BookRepository:
 
     def _save_divisions(self, cursor, structure: BookStructure,
                          fragments: list[Fragment]) -> None:
-        cursor.execute(f"DELETE FROM division WHERE book_id = %s", (structure.id,))
+        cursor.execute("DELETE FROM division WHERE book_id = %s", (structure.id,))
+        cursor.execute("DELETE FROM book_toc_entry WHERE book_id = %s", (structure.id,))
+
+        for position, entry in enumerate(structure.original_toc):
+            cursor.execute(
+                "INSERT INTO book_toc_entry (book_id, position, title, anchor, level)"
+                " VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING",
+                (structure.id, position, entry.title, entry.anchor, entry.level))
+
         has_translator = bool(structure.translators)
+        fts_config = self._fts_config_of((structure.languages or ["en"])[0])
         ranges: dict[str, list[int]] = {}
         counts: dict[str, list[int]] = {}
         for fragment in fragments:
@@ -148,55 +181,58 @@ class BookRepository:
             count[0] += 1
             count[1] += fragment.word_count
 
+        illustrations: list[tuple] = []
+
         def descend(division: Division, parent: str | None, order: int) -> None:
             title = division.title or division.label or ""
             start, end = ranges.get(division.path, (None, None))
             n_fragments, n_words = counts.get(division.path, (0, 0))
             cursor.execute(
-                f"""
+                """
                 INSERT INTO division (
                     book_id, path, parent_path, "order",
                     depth, type, role, voice, title,
-                    label, detected_number, anchor, origin,
-                    synthetic, confidence, global_order_start,
-                    global_order_end, fragment_count, word_count,
+                    label, detected_number, anchor,
+                    global_order_start, global_order_end,
+                    fragment_count, paragraph_count, word_count,
                     title_tsv)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
                         to_tsvector(%s::regconfig, unaccent(%s)))
                 """,
                 (structure.id, division.path, parent, order, division.depth,
-                 division.type, division.role, self._voice_of(division.role, has_translator),
+                 division.type or None,                 # '' is not a type
+                 division.role, self._voice_of(division.role, has_translator),
                  title, division.label, division.detected_number, division.anchor,
-                 division.origin, division.synthetic, division.confidence,
-                 start, end, n_fragments, n_words,
-                 self._fts_config_of((structure.languages or ["en"])[0]), title),
+                 start, end, n_fragments, len(division.paragraphs), n_words,
+                 fts_config, title),
             )
+            for position, illustration in enumerate(division.illustrations):
+                illustrations.append((structure.id, division.path, position,
+                                      illustration.src, illustration.alt))
             for index, child in enumerate(division.divisions, start=1):
                 descend(child, division.path, index)
 
         for index, root in enumerate(structure.divisions, start=1):
             descend(root, None, index)
 
+        # After every division exists: the foreign key is composite.
+        for row in illustrations:
+            cursor.execute(
+                "INSERT INTO illustration (book_id, division_path, position, src, alt)"
+                " VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING", row)
+
     def _voice_of(self, role: str, has_translator: bool) -> str:
         if role == "content":
             return "author"
         if role == "title_page":
             return "editor"
-        editorial_roles = {
-            "preface", "introduction", "notes", "appendix", "glossary", "index",
-            "bibliography", "dedication", "epigraph", "acknowledgements",
-            "prologue", "epilogue",
-        }
-        if role in editorial_roles:
+        if role in self._vocabulary.editorial_roles():
             return "translator" if has_translator else "editor"
         return "unknown"
 
     def _fts_config_of(self, language: str) -> str:
-        dictionaries = {
-            "pt": "portuguese", "en": "english", "es": "spanish",
-            "fr": "french", "de": "german", "it": "italian",
-        }
-        return dictionaries.get((language or "").lower()[:2], "simple")
+        code = (language or "").lower()[:2]
+        return self._vocabulary.fts_configs().get(code, "simple")
 
     def _save_book(self, cursor, book: Book) -> None:
         cursor.execute(
@@ -248,75 +284,37 @@ class BookRepository:
     def get(self, book_id: int) -> Book | None:
         """Get book by ID."""
         with connect() as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    f"""
-                    SELECT id, work_key, title, subtitle,
-                           languages, publication_year, publisher,
-                           subjects, gutenberg_url, html_url,
-                           strategy, confidence, coverage, warnings
-                    FROM book
-                    WHERE id = %s
-                    """,
-                    (book_id,)
-                )
-                row = cursor.fetchone()
-                if not row:
-                    return None
-                
-                return Book(
-                    id=row[0], work_key=row[1], title=row[2], subtitle=row[3],
-                    languages=row[4], publication_year=row[5], publisher=row[6],
-                    subjects=row[7], gutenberg_url=row[8], html_url=row[9],
-                    strategy=row[10], confidence=row[11], coverage=row[12],
-                    warnings=row[13] if row[13] else [],
-                )
+            row = connection.execute(
+                f"SELECT {_BOOK_COLUMNS} FROM book WHERE id = %s", (book_id,)).fetchone()
+        return _row_to_book(row) if row else None
 
     def list_all(self) -> list[Book]:
         """List all books."""
         with connect() as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    f"""
-                    SELECT id, work_key, title, subtitle,
-                           languages, publication_year, publisher,
-                           subjects, gutenberg_url, html_url,
-                           strategy, confidence, coverage, warnings
-                    FROM book
-                    ORDER BY title
-                    """
-                )
-                
-                books = []
-                for row in cursor.fetchall():
-                    books.append(Book(
-                        id=row[0], work_key=row[1], title=row[2], subtitle=row[3],
-                        languages=row[4], publication_year=row[5], publisher=row[6],
-                        subjects=row[7], gutenberg_url=row[8], html_url=row[9],
-                        strategy=row[10], confidence=row[11], coverage=row[12],
-                        warnings=row[13] if row[13] else [],
-                    ))
-                return books
+            rows = connection.execute(
+                f"SELECT {_BOOK_COLUMNS} FROM book ORDER BY title").fetchall()
+        return [_row_to_book(row) for row in rows]
 
     def metadata_for(self, book_id: int) -> BookMetadata | None:
         """Implements domain.documents.ports.BookMetadataReader.
 
-        Authors come from `book_author` joined to `author`, ordered so the
-        embedded text is stable across rebuilds — an unordered join would
-        change the vector without the book changing.
+        Authors, subjects and languages all come from their own tables, each
+        ordered so the embedded text is stable across rebuilds — an unordered
+        aggregate would change the vector without the book changing.
         """
         with connect() as connection:
             row = connection.execute(
                 """
-                SELECT b.id, b.title, b.subtitle, b.subjects, b.languages,
-                       coalesce(array_agg(a.name ORDER BY a.name)
-                                FILTER (WHERE a.name IS NOT NULL), '{}') AS authors
+                SELECT b.id, b.title, b.subtitle,
+                       (SELECT coalesce(array_agg(bs.subject ORDER BY bs.subject), '{}')
+                          FROM book_subject bs WHERE bs.book_id = b.id),
+                       (SELECT coalesce(array_agg(bl.code ORDER BY bl.position), '{}')
+                          FROM book_language bl WHERE bl.book_id = b.id),
+                       (SELECT coalesce(array_agg(a.name ORDER BY a.name), '{}')
+                          FROM book_author ba JOIN author a ON a.slug = ba.slug
+                         WHERE ba.book_id = b.id AND ba.contribution = 'author')
                   FROM book b
-                  LEFT JOIN book_author ba
-                         ON ba.book_id = b.id AND ba.contribution = 'author'
-                  LEFT JOIN author a ON a.slug = ba.slug
                  WHERE b.id = %(book_id)s
-                 GROUP BY b.id, b.title, b.subtitle, b.subjects, b.languages
                 """,
                 {"book_id": book_id},
             ).fetchone()
