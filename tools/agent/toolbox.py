@@ -139,8 +139,15 @@ class Toolbox:
         self.question_answered = False
         self.cycles = 0
         self.ingestions_since_verdict = 0
-        self._ingest_jobs: set[str] = set()
+        self._ingest_jobs: dict[str, int] = {}
         self._counted_jobs: set[str] = set()
+        #: Book ids whose most recently observed ingest job died without
+        #: bringing in any text (`failed` or `cancelled`). `mark_ingested` is
+        #: written on the 202, before any outcome is known, so
+        #: `already_in_acervo` alone cannot tell "genuinely in the acervo"
+        #: from "the agent tried and the job died" — this set is what lets
+        #: `_ingest` retell the two apart and allow a retry for the second.
+        self._failed_ingests: set[int] = set()
         self.handlers: dict[str, Callable[[dict], dict]] = {
             "search": self._search,
             "search_books": lambda a: self.acervo.search_books(**a),
@@ -256,7 +263,8 @@ class Toolbox:
         if not self.state.is_allowed(book_id):
             print(f"[toolbox] ingest refused: {book_id} not allowlisted", flush=True)
             return {"error": _not_discovered(book_id)}
-        if self.state.already_in_acervo(book_id):
+        if self.state.already_in_acervo(book_id) and \
+                book_id not in self._failed_ingests:
             print(f"[toolbox] ingest refused: {book_id} already in the acervo",
                   flush=True)
             return {"error": f"the acervo already has book {book_id}. Ingest "
@@ -265,8 +273,9 @@ class Toolbox:
         result = self.acervo.ingest(book_id, bool(args.get("reingest", False)))
         self.state.mark_ingested(book_id)
         if result.get("job_id"):
-            self.state.set_pending_job(self.episode_id, str(result["job_id"]))
-            self._ingest_jobs.add(str(result["job_id"]))
+            job_id = str(result["job_id"])
+            self.state.set_pending_job(self.episode_id, job_id)
+            self._ingest_jobs[job_id] = book_id
         print(f"[toolbox] ingest -> {result}", flush=True)
         return result
 
@@ -338,18 +347,29 @@ class Toolbox:
         return job_id, state
 
     def _count_completion(self, job_id: str, job_state: str) -> None:
-        """Count one finished ingestion towards the next verdict.
+        """Count one finished ingestion towards the next verdict, and track
+        whether the book it was for is still safe to retry.
 
         Only `completed`, only a job this toolbox enqueued through `ingest`,
         and only once however many times it is polled. `failed` and
-        `cancelled` are excluded on purpose: a job that died brought no text
-        into the acervo, and letting it buy a verdict would spend a cycle —
-        and eventually make the agent write the question off — on a network
-        blip rather than on a real attempt.
+        `cancelled` are excluded from the verdict count on purpose: a job
+        that died brought no text into the acervo, and letting it buy a
+        verdict would spend a cycle — and eventually make the agent write the
+        question off — on a network blip rather than on a real attempt. Those
+        two states instead mark the book as safe to retry (see
+        `_failed_ingests`); a later `completed` for the same book clears that
+        mark, since the book is genuinely in the acervo again by then.
         """
+        book_id = self._ingest_jobs.get(job_id)
+        if book_id is None:
+            return
+        if job_state in ("failed", "cancelled"):
+            self._failed_ingests.add(book_id)
+            return
         if job_state != "completed":
             return
-        if job_id not in self._ingest_jobs or job_id in self._counted_jobs:
+        self._failed_ingests.discard(book_id)
+        if job_id in self._counted_jobs:
             return
         self._counted_jobs.add(job_id)
         self.ingestions_since_verdict += 1

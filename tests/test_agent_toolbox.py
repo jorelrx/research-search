@@ -822,6 +822,85 @@ def test_the_unanswered_file_does_not_repeat_a_question(state, tmp_path):
 # -- schema hygiene ------------------------------------------------------
 
 
+# -- a failed ingest must not lock its book out of retry -------------------
+
+
+def test_a_failed_ingest_does_not_lock_the_book_out_of_retry(state):
+    """Prevents: `_ingest` calling `state.mark_ingested` on the 202, before any
+    outcome is known, combined with the `already_in_acervo` refusal this
+    branch added, permanently blocking a retry of a book whose job later
+    failed. Before this branch the agent could simply call `ingest` again and
+    the API would resume the work; `delete_book` cannot heal this either, so
+    without a fix the book is stuck forever."""
+    acervo = FakeAcervo(ingest={"job_id": "job-1"},
+                        job_status={"state": "failed", "kind": "ingest"})
+    toolbox = box(acervo, state)
+    state.allow(2680, "stoicism")
+    toolbox.call("ingest", {"book_id": 2680})
+    toolbox.call("job_status", {"job_id": "job-1"})
+
+    result = toolbox.call("ingest", {"book_id": 2680})
+
+    assert "error" not in result
+
+
+def test_a_cancelled_ingest_does_not_lock_the_book_out_of_retry(state):
+    """Same protection for the other terminal state that brought no text into
+    the acervo — a cancelled job is as much "no attempt happened" as a failed
+    one, and must not lock the book out of a future retry either."""
+    acervo = FakeAcervo(ingest={"job_id": "job-1"},
+                        job_status={"state": "cancelled", "kind": "ingest"})
+    toolbox = box(acervo, state)
+    state.allow(2680, "stoicism")
+    toolbox.call("ingest", {"book_id": 2680})
+    toolbox.call("job_status", {"job_id": "job-1"})
+
+    result = toolbox.call("ingest", {"book_id": 2680})
+
+    assert "error" not in result
+
+
+def test_a_completed_retry_relocks_the_book_against_further_ingestion(state):
+    """The unlock is scoped to the failure: once a retried ingest genuinely
+    completes, the book really is in the acervo again, so the ordinary
+    already-in-acervo refusal must resume rather than staying lifted forever
+    because of the earlier failure."""
+    acervo = FakeAcervo(ingest={"job_id": "job-1"},
+                        job_status={"state": "failed", "kind": "ingest"})
+    toolbox = box(acervo, state)
+    state.allow(2680, "stoicism")
+    toolbox.call("ingest", {"book_id": 2680})
+    toolbox.call("job_status", {"job_id": "job-1"})
+
+    toolbox.acervo = FakeAcervo(ingest={"job_id": "job-2"},
+                                job_status={"state": "completed", "kind": "ingest"})
+    toolbox.call("ingest", {"book_id": 2680})
+    toolbox.call("job_status", {"job_id": "job-2"})
+
+    result = toolbox.call("ingest", {"book_id": 2680})
+
+    assert "error" in result
+
+
+def test_a_failed_job_for_a_different_book_does_not_unlock_this_one(state):
+    """The retry unlock must be keyed to the book the failed job was actually
+    enqueued for — a dict of job id to book id, not a bare set — otherwise
+    any failure anywhere would incorrectly unlock every already-ingested
+    book."""
+    acervo = FakeAcervo(ingest={"job_id": "job-1"},
+                        job_status={"state": "failed", "kind": "ingest"})
+    toolbox = box(acervo, state)
+    state.allow(2680, "stoicism")
+    state.allow(11, "meditations")
+    state.mark_preexisting(11)
+    toolbox.call("ingest", {"book_id": 2680})
+    toolbox.call("job_status", {"job_id": "job-1"})
+
+    result = toolbox.call("ingest", {"book_id": 11})
+
+    assert "error" in result
+
+
 # -- blank question text --------------------------------------------------
 
 
