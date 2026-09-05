@@ -148,6 +148,14 @@ class Toolbox:
         #: from "the agent tried and the job died" — this set is what lets
         #: `_ingest` retell the two apart and allow a retry for the second.
         self._failed_ingests: set[int] = set()
+        #: Job ids this toolbox has itself observed reach a terminal state,
+        #: through either `job_status` or `_blocking_job`'s own poll. Distinct
+        #: from `_counted_jobs` (which means "already counted towards a
+        #: verdict", true only for `completed`) because a `failed` or
+        #: `cancelled` job is just as done being tracked but must never be
+        #: counted — conflating the two would make `_blocking_job` re-poll a
+        #: dead job forever.
+        self._terminal_jobs: set[str] = set()
         self.handlers: dict[str, Callable[[dict], dict]] = {
             "search": self._search,
             "search_books": lambda a: self.acervo.search_books(**a),
@@ -317,34 +325,56 @@ class Toolbox:
         job_id = str(args["job_id"])
         result = self.acervo.job_status(job_id)
         job_state = str(result.get("state", ""))
+        self._observe_job(job_id, job_state)
+        return result
+
+    def _observe_job(self, job_id: str, job_state: str) -> None:
+        """Apply one freshly observed job state to every piece of toolbox
+        bookkeeping that cares: the completion tally (`_count_completion`),
+        the stored `pending_job` column, and — a job this toolbox itself
+        enqueued only — the set of jobs done being tracked. Shared by
+        `_job_status` (the model's own poll) and `_blocking_job` (the poll it
+        does on its own) so a job observed terminal through either path is
+        never polled again by the other.
+        """
         self._count_completion(job_id, job_state)
         if job_state in _TERMINAL_JOB_STATES:
             self.state.clear_pending_job(job_id)
-        return result
+            if job_id in self._ingest_jobs:
+                self._terminal_jobs.add(job_id)
 
     def _blocking_job(self) -> tuple[str, str]:
         """Id and state of an ingestion still writing to the acervo, or two
         empty strings.
 
-        Reads the id from state but does not trust it: it polls. A job the
-        model started and never polled would otherwise refuse every later
+        Considers every job this toolbox itself enqueued through `ingest`
+        (`self._ingest_jobs`), not only `state.pending_job()` — a single
+        column that a second `ingest` in the same cycle silently overwrites,
+        dropping the first job's id the moment a second is enqueued. A cycle
+        ingesting more than one book is explicitly sanctioned by the design,
+        so trusting that column alone would let a re-verdict through while an
+        earlier book was still being written.
+
+        Each candidate job is polled, not trusted from stored state — a job
+        the model started and never polled would otherwise refuse every later
         re-verification, and so would a `pending_job` left behind by a run
         that crashed. A poll that cannot be answered — the store is down, the
         job id is gone — is not evidence the job is still running, so it does
-        not block; the id stays pending for the next attempt to resolve.
+        not block, and checking moves on to the next candidate. A job already
+        observed terminal (by this method or by `job_status`) is skipped
+        rather than polled again. Returns the first job still found running.
         """
-        job_id = self.state.pending_job()
-        if not job_id:
-            return "", ""
-        try:
-            state = str(self.acervo.job_status(job_id).get("state", ""))
-        except Exception:
-            return "", ""
-        self._count_completion(job_id, state)
-        if state in _TERMINAL_JOB_STATES:
-            self.state.clear_pending_job(job_id)
-            return "", ""
-        return job_id, state
+        for job_id in self._ingest_jobs:
+            if job_id in self._terminal_jobs:
+                continue
+            try:
+                state = str(self.acervo.job_status(job_id).get("state", ""))
+            except Exception:
+                continue
+            self._observe_job(job_id, state)
+            if job_id not in self._terminal_jobs:
+                return job_id, state
+        return "", ""
 
     def _count_completion(self, job_id: str, job_state: str) -> None:
         """Count one finished ingestion towards the next verdict, and track

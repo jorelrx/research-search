@@ -901,6 +901,81 @@ def test_a_failed_job_for_a_different_book_does_not_unlock_this_one(state):
     assert "error" in result
 
 
+# -- a cycle that ingests more than one book -------------------------------
+
+
+class _TwoJobAcervo(FakeAcervo):
+    """Hands out a fresh job id per `ingest` call and answers `job_status`
+    differently per job id, the way the real API does — `FakeAcervo`'s own
+    `__getattr__` ignores arguments and always replays the same canned value,
+    which cannot express two jobs in two different states at once."""
+
+    def __init__(self, job_ids, states):
+        super().__init__()
+        self._job_ids = list(job_ids)
+        self._states = dict(states)
+
+    def ingest(self, book_id, reingest=False):
+        self.calls.append(("ingest", (book_id,), {}))
+        return {"job_id": self._job_ids.pop(0)}
+
+    def job_status(self, job_id):
+        self.calls.append(("job_status", (job_id,), {}))
+        return {"state": self._states.get(job_id, "unknown"), "kind": "ingest"}
+
+
+def test_blocking_job_sees_every_job_a_cycle_enqueued_not_only_the_last(state):
+    """Prevents: `_blocking_job` trusting `state.pending_job()`, a single
+    column that a second `ingest` in the same cycle silently overwrites — the
+    design explicitly sanctions ingesting more than one book per cycle.
+    Ingest A then B and finish B first: the stale column reads empty, so a
+    re-verdict would be wrongly allowed while A is still writing to the
+    acervo, and the verdict would judge a search that missed A's text."""
+    acervo = _TwoJobAcervo(["job-A", "job-B"],
+                          {"job-A": "running", "job-B": "completed"})
+    toolbox = box(acervo, state)
+    toolbox.assign_question("What is amor fati?")
+    args = {"question": "What is amor fati?", "language": "en",
+            "kind": "concept", "verdict": "empty", "note": ""}
+    toolbox.call("record", args)
+    state.allow(2680, "stoicism")
+    state.allow(11, "meditations")
+    toolbox.call("ingest", {"book_id": 2680})
+    toolbox.call("ingest", {"book_id": 11})
+    toolbox.call("job_status", {"job_id": "job-B"})
+
+    result = toolbox.call("record", {**args, "verdict": "weak"})
+
+    assert "error" in result
+    assert "job-A" in result["error"]
+
+
+def test_blocking_job_does_not_repoll_a_job_already_seen_terminal(state):
+    """A job observed `completed` once must not be polled again by a later
+    `_blocking_job` check — it is done being tracked, so the second cycle's
+    re-verdict should see only the still-running job."""
+    acervo = _TwoJobAcervo(["job-A", "job-B"],
+                          {"job-A": "completed", "job-B": "running"})
+    toolbox = box(acervo, state)
+    toolbox.assign_question("What is amor fati?")
+    args = {"question": "What is amor fati?", "language": "en",
+            "kind": "concept", "verdict": "empty", "note": ""}
+    toolbox.call("record", args)
+    state.allow(2680, "stoicism")
+    toolbox.call("ingest", {"book_id": 2680})
+    toolbox.call("job_status", {"job_id": "job-A"})
+
+    state.allow(11, "meditations")
+    toolbox.call("ingest", {"book_id": 11})
+    result = toolbox.call("record", {**args, "verdict": "weak"})
+    polls_of_job_a = len([c for c in acervo.calls
+                          if c[0] == "job_status" and c[1] == ("job-A",)])
+
+    assert "error" in result
+    assert "job-B" in result["error"]
+    assert polls_of_job_a == 1
+
+
 # -- blank question text --------------------------------------------------
 
 
