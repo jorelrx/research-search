@@ -10,6 +10,7 @@ from application.documents.fetch_book import FetchBook
 from application.vector_store.store_book_vector import StoreBookVector
 from application.vector_store.store_vectors import StoreVectors
 from domain.chunking.fragment import Fragment
+from domain.documents.note import Note
 from domain.documents.ports import (
     BookWriter, FragmentWriter, IngestionStateReader, IngestionStateWriter,
 )
@@ -40,6 +41,11 @@ class BookRemover(Protocol):
 
     def __call__(self, book_id: int) -> None: ...
 
+class NoteWriter(Protocol):
+    """See infrastructure.persistence.postgres.repositories.note_repository."""
+
+    def save_many(self, book_id: int, notes: list[Note]) -> None: ...
+
 @dataclass
 class IngestBook:
     fetch_book: FetchBook
@@ -57,6 +63,7 @@ class IngestBook:
     chunker_version: str
     model_version: str
     min_coverage: float
+    notes: NoteWriter | None = None
     # Owns the stage lifecycle. `store_vectors` shares this reporter but only
     # advances inside the stage opened for it here — the `n/4` numbering lives
     # in one place.
@@ -122,6 +129,9 @@ class IngestBook:
                 self.books.save(book)
                 self.structure_writer.save_structure(structure, fragments)
                 saved = self.fragments.save_many(fragments)
+                if self.notes is not None:
+                    self.notes.save_many(
+                        book_id, [Note.from_footnote(f) for f in structure.footnotes])
             self.state.mark_stage(book_id, stage.TEXT, stage.OK)
         except BaseException:
             self.progress.end_stage()

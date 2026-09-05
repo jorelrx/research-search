@@ -116,7 +116,7 @@ def build(progress: ProgressReporter | None = None,
         store_book_vector=store_book_vector,
         state=state, state_reader=state, remove_book=remove_book,
         chunker_version=s.chunker_version, model_version=s.embedding_model,
-        min_coverage=s.min_coverage, progress=progress,
+        min_coverage=s.min_coverage, notes=notes, progress=progress,
         unit_of_work=PostgresUnitOfWork(),
     )
 

@@ -11,3 +11,15 @@ class Note:
     label: str
     text: str
     references: list[str] = field(default_factory=list)  # paths of calling paragraphs
+    anchor: str = ""
+
+    @classmethod
+    def from_footnote(cls, footnote: object) -> "Note":
+        """Build a Note from a domain.parsing.paragraph.Footnote.
+
+        Typed as `object` rather than importing Footnote: `documents` and
+        `parsing` are sibling packages, and `Book.from_structure` already takes
+        the same approach for the same reason.
+        """
+        return cls(id=footnote.id, label=footnote.label, text=footnote.text,
+                   references=list(footnote.references), anchor=footnote.anchor)
