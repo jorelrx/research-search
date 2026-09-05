@@ -49,11 +49,24 @@ class JobRepository:
                 f"SELECT {_COLUMNS} FROM job WHERE id = %s", (job_id,)).fetchone()
         return _row_to_job(row) if row else None
 
-    def list_jobs(self, limit: int = 50) -> list[Job]:
+    def list_jobs(self, limit: int = 50, *, state: str | None = None,
+                  kind: str | None = None,
+                  book_id: int | None = None) -> list[Job]:
+        """The filters go in the WHERE, not into a slice of the page: the one
+        `queued` job behind fifty finished ones has to come back."""
+        clauses: list[str] = []
+        values: dict = {"limit": limit}
+        for name, value in (("state", state), ("kind", kind),
+                            ("book_id", book_id)):
+            if value is None:
+                continue
+            clauses.append(f"{name} = %({name})s")
+            values[name] = str(value) if name != "book_id" else int(value)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         with connect() as connection:
             rows = connection.execute(
-                f"SELECT {_COLUMNS} FROM job ORDER BY created_at DESC LIMIT %s",
-                (limit,)).fetchall()
+                f"SELECT {_COLUMNS} FROM job{where} "
+                f"ORDER BY created_at DESC LIMIT %(limit)s", values).fetchall()
         return [_row_to_job(row) for row in rows]
 
     def claim_next(self) -> Job | None:

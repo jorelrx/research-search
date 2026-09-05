@@ -21,6 +21,13 @@ def repository() -> JobRepository:
     return JobRepository()
 
 
+def _force_state(job_id: str, state: str) -> None:
+    """Move one known job, without disturbing the shared queue."""
+    with connect() as connection:
+        connection.execute("UPDATE job SET state = %s WHERE id = %s",
+                           (state, job_id))
+
+
 def test_enqueue_then_get_round_trips(repository: JobRepository) -> None:
     job_id = repository.enqueue(kind="test", book_id=2680, params={"reingest": True})
     job = repository.get(job_id)
@@ -72,3 +79,34 @@ def test_requeue_running_recovers_jobs_orphaned_by_a_restart(
     repository.claim_next()
     assert repository.requeue_running() >= 1
     assert repository.get(job_id).state == JobState.QUEUED
+
+
+def test_list_jobs_filters_by_state(repository: JobRepository) -> None:
+    """SQL, not a slice of the page: a `queued` job older than `limit` rows of
+    history has to come back, and it only does if the WHERE runs first.
+
+    The state is set with an UPDATE rather than `claim_next`, which takes the
+    oldest queued job *in the table* — on a live database that is somebody's
+    real ingest, not the sentinel this test enqueued.
+    """
+    queued = repository.enqueue(kind="test", book_id=1, params={})
+    running = repository.enqueue(kind="test", book_id=2, params={})
+    _force_state(running, JobState.RUNNING)
+
+    ids = {job.id for job in repository.list_jobs(state=JobState.RUNNING)}
+    assert running in ids and queued not in ids
+    assert all(job.state == JobState.RUNNING for job in
+               repository.list_jobs(state=JobState.RUNNING))
+
+
+def test_list_jobs_filters_by_kind_and_book(repository: JobRepository) -> None:
+    mine = repository.enqueue(kind="test", book_id=55752, params={})
+    other = repository.enqueue(kind="test", book_id=11, params={})
+    ids = {job.id for job in repository.list_jobs(kind="test", book_id=55752)}
+    assert mine in ids and other not in ids
+
+
+def test_list_jobs_without_filters_still_returns_everything(
+        repository: JobRepository) -> None:
+    job_id = repository.enqueue(kind="test", book_id=1, params={})
+    assert job_id in {job.id for job in repository.list_jobs()}

@@ -13,7 +13,7 @@ import queue
 from fastapi import APIRouter, HTTPException, Request, Response
 from sse_starlette.sse import EventSourceResponse
 
-from domain.jobs.job import TERMINAL_STATES, Job, JobState
+from domain.jobs.job import TERMINAL_STATES, Job, JobKind, JobState
 from presentation.api.deps import get_jobs, get_registry
 from presentation.api.schemas.jobs import JobListOut, JobOut
 
@@ -31,8 +31,18 @@ def _to_out(job: Job) -> JobOut:
 
 
 @router.get("/jobs", response_model=JobListOut)
-def list_jobs(request: Request, limit: int = 50) -> JobListOut:
-    return JobListOut(jobs=[_to_out(job) for job in _store(request).list_jobs(limit)])
+def list_jobs(request: Request, limit: int = 50,
+              state: JobState | None = None,
+              kind: JobKind | None = None,
+              book_id: int | None = None) -> JobListOut:
+    """Newest first, narrowed by the columns the job table actually has.
+
+    Typed as the enums on purpose: a misspelt `state` is a 422 rather than an
+    empty list, which a caller would read as "no such jobs" and believe.
+    """
+    jobs = _store(request).list_jobs(limit, state=state, kind=kind,
+                                     book_id=book_id)
+    return JobListOut(jobs=[_to_out(job) for job in jobs])
 
 
 @router.get("/jobs/{job_id}", response_model=JobOut)

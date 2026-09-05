@@ -17,14 +17,20 @@ from presentation.api.registry import JobRegistry
 class FakeStore:
     def __init__(self, jobs=None) -> None:
         self.jobs = {job.id: job for job in (jobs or [])}
+        self.filters: dict = {}
         self.cancelled: list[str] = []
         self.finished: list[tuple] = []
 
     def get(self, job_id):
         return self.jobs.get(job_id)
 
-    def list_jobs(self, limit=50):
-        return list(self.jobs.values())
+    def list_jobs(self, limit=50, *, state=None, kind=None, book_id=None):
+        self.filters = {"limit": limit, "state": state, "kind": kind,
+                        "book_id": book_id}
+        return [job for job in self.jobs.values()
+                if (state is None or job.state == state)
+                and (kind is None or job.kind == kind)
+                and (book_id is None or job.book_id == book_id)]
 
     def request_cancel(self, job_id):
         self.cancelled.append(job_id)
@@ -125,3 +131,34 @@ def test_a_disconnecting_subscriber_does_not_wipe_the_snapshot_for_another() -> 
     first.close()  # the first tab disconnects mid-stream, on a job still running
 
     assert registry.snapshot("j1") is not None
+
+
+def test_jobs_can_be_filtered_by_state(client, monkeypatch) -> None:
+    """The reason the filter exists: an agent holding four job ids wants the
+    unfinished ones back in one call, not four polls."""
+    store = FakeStore([_job("j1", state=JobState.RUNNING),
+                       _job("j2", state=JobState.COMPLETED)])
+    _install(monkeypatch, store)
+    body = client.get("/jobs", params={"state": "running"}).json()
+    assert [job["id"] for job in body["jobs"]] == ["j1"]
+    assert store.filters["state"] == JobState.RUNNING
+
+
+def test_jobs_can_be_filtered_by_kind_and_book(client, monkeypatch) -> None:
+    store = FakeStore([_job("j1")])
+    _install(monkeypatch, store)
+    client.get("/jobs", params={"kind": "reindex", "book_id": 2680, "limit": 5})
+    assert store.filters == {"limit": 5, "state": None, "kind": "reindex",
+                             "book_id": 2680}
+
+
+def test_an_unknown_state_is_422_rather_than_an_empty_list(
+        client, monkeypatch) -> None:
+    """Silently answering `[]` to a typo would read as \"no such jobs\"."""
+    _install(monkeypatch, FakeStore([_job("j1")]))
+    assert client.get("/jobs", params={"state": "runnning"}).status_code == 422
+
+
+def test_an_unknown_kind_is_422(client, monkeypatch) -> None:
+    _install(monkeypatch, FakeStore([_job("j1")]))
+    assert client.get("/jobs", params={"kind": "ingestion"}).status_code == 422

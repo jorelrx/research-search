@@ -517,6 +517,24 @@ curl -s "localhost:8000/jobs?limit=3"
 
 Devolve `{"jobs": [...]}`, cada item na mesma forma de `GET /jobs/{id}`.
 
+Três filtros, combináveis, aplicados no `WHERE` e não sobre a página já
+cortada — o único job `queued` atrás de cinquenta terminados volta assim
+mesmo:
+
+| parâmetro | valores | o que restringe |
+|---|---|---|
+| `state` | `queued`, `running`, `completed`, `failed`, `cancelled` | o estado |
+| `kind` | `ingest`, `reindex`, `backfill` | o tipo de trabalho |
+| `book_id` | um id de livro | os jobs daquele livro |
+
+```bash
+curl -s "localhost:8000/jobs?state=running"
+curl -s "localhost:8000/jobs?kind=ingest&book_id=2680&limit=5"
+```
+
+Um `state` ou `kind` fora da lista é **422**, não uma lista vazia: quem digita
+`runnning` lê `[]` como "nenhum job assim" e acredita.
+
 ### `GET /jobs/{job_id}` — o estado de um job
 
 ```bash

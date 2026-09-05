@@ -12,7 +12,10 @@ class JobStore(Protocol):
 
     def get(self, job_id: str) -> Job | None: ...
 
-    def list_jobs(self, limit: int = 50) -> list[Job]: ...
+    def list_jobs(self, limit: int = 50, *, state: str | None = None,
+                  kind: str | None = None,
+                  book_id: int | None = None) -> list[Job]:
+        """Newest first. The filters narrow before the limit, never after."""
 
     def claim_next(self) -> Job | None:
         """Take the oldest queued job and mark it running, atomically."""
