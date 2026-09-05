@@ -38,6 +38,15 @@ MAX_CYCLES = 10
 #: nothing from `src/`.
 UNANSWERED_FILE = Path("dados/unanswered_questions.txt")
 
+#: Where `GutendexSource` keeps the HTML it has already downloaded. Read
+#: straight off disk rather than asked of the API: the 2026-09-01 spec forbids
+#: the agent changing anything in `src/`, and `GET /discover` would need a new
+#: field otherwise. The cost is an assumption that the agent runs on the same
+#: machine as `acervo-api` — true of the whole design, which talks to
+#: `127.0.0.1`. If the API ever moves hosts, this annotation starts lying and
+#: the field has to migrate into `/discover`.
+CACHE_DIR = Path(".cache_gutendex")
+
 
 def _schema(name: str, description: str, properties: dict,
             required: list[str]) -> dict:
@@ -112,11 +121,13 @@ TOOLS: list[dict] = [
 
 class Toolbox:
     def __init__(self, acervo: Acervo, state: State, episode_id: int,
-                 unanswered_file: Path = UNANSWERED_FILE) -> None:
+                 unanswered_file: Path = UNANSWERED_FILE,
+                 cache_dir: Path = CACHE_DIR) -> None:
         self.acervo = acervo
         self.state = state
         self.episode_id = episode_id
         self.unanswered_file = unanswered_file
+        self.cache_dir = cache_dir
         self.finished = False
         self.closing_note = ""
         self.unavailable_streak = 0
@@ -213,6 +224,18 @@ class Toolbox:
                 # agent's own from an earlier episode; unconditional here on
                 # purpose. Still allowlisted for parse_book/ingest below.
                 self.state.mark_preexisting(book_id)
+        candidates = result.get("candidates", [])
+        for candidate in candidates:
+            candidate["cached"] = (
+                self.cache_dir / f"{int(candidate['id'])}-h.html").exists()
+        # Cheapest useful book first: not in the acervo and already on disk,
+        # then not in the acervo by popularity, then the ones `ingest` will
+        # refuse anyway.
+        candidates.sort(key=lambda c: (
+            bool(c.get("ingested")),
+            not c["cached"],
+            -int(c.get("download_count") or 0),
+        ))
         print(f"[toolbox] discover -> {len(result.get('candidates', []))} candidates",
               flush=True)
         return result

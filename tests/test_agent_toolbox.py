@@ -101,6 +101,71 @@ def test_discover_puts_its_candidates_on_the_allowlist(state):
         "job_id": "j1", "state": "queued"}
 
 
+def _discover_box(state, tmp_path, candidates):
+    acervo = FakeAcervo(discover={"query": "stoicism", "candidates": candidates})
+    return Toolbox(acervo=acervo, state=state,
+                   episode_id=state.start_episode(),
+                   unanswered_file=tmp_path / "unanswered.txt",
+                   cache_dir=tmp_path / "cache")
+
+
+def test_discover_marks_the_candidates_already_on_disk(state, tmp_path):
+    """Prevents: the agent picking a 3MB download over a book already sitting
+    in `.cache_gutendex/`. 51 of the 61 cached books had never been surfaced."""
+    (tmp_path / "cache").mkdir()
+    (tmp_path / "cache" / "2680-h.html").write_text("<html>", encoding="utf-8")
+    toolbox = _discover_box(state, tmp_path, [
+        {"id": 2680, "title": "Meditations", "download_count": 10},
+        {"id": 1656, "title": "Mother Night", "download_count": 99},
+    ])
+
+    result = toolbox.call("discover", {"q": "stoicism"})
+
+    by_id = {c["id"]: c["cached"] for c in result["candidates"]}
+    assert by_id == {2680: True, 1656: False}
+
+
+def test_discover_puts_the_cached_candidates_first(state, tmp_path):
+    """Even against a much more popular uncached book — popularity is not what
+    the agent is optimising when a book is already paid for."""
+    (tmp_path / "cache").mkdir()
+    (tmp_path / "cache" / "2680-h.html").write_text("<html>", encoding="utf-8")
+    toolbox = _discover_box(state, tmp_path, [
+        {"id": 1656, "title": "Mother Night", "download_count": 99},
+        {"id": 2680, "title": "Meditations", "download_count": 10},
+    ])
+
+    result = toolbox.call("discover", {"q": "stoicism"})
+
+    assert [c["id"] for c in result["candidates"]] == [2680, 1656]
+
+
+def test_discover_sinks_the_books_the_acervo_already_has(state, tmp_path):
+    """An ingested book is refused by `ingest`, so it is the least useful thing
+    the model can look at — cached or not."""
+    (tmp_path / "cache").mkdir()
+    (tmp_path / "cache" / "2680-h.html").write_text("<html>", encoding="utf-8")
+    toolbox = _discover_box(state, tmp_path, [
+        {"id": 2680, "title": "Meditations", "download_count": 10,
+         "ingested": True},
+        {"id": 1656, "title": "Mother Night", "download_count": 99},
+    ])
+
+    result = toolbox.call("discover", {"q": "stoicism"})
+
+    assert [c["id"] for c in result["candidates"]] == [1656, 2680]
+
+
+def test_a_missing_cache_directory_is_not_an_error(state, tmp_path):
+    """The agent may run before anything has ever been fetched."""
+    toolbox = _discover_box(state, tmp_path, [
+        {"id": 2680, "title": "Meditations", "download_count": 10}])
+
+    result = toolbox.call("discover", {"q": "stoicism"})
+
+    assert result["candidates"][0]["cached"] is False
+
+
 def test_parse_book_is_gated_by_the_same_allowlist(state):
     """Prevents: burning seconds of HTML fetch on an id the model invented."""
     acervo = FakeAcervo()
