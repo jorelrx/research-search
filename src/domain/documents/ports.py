@@ -61,3 +61,15 @@ class BookMetadataReader(Protocol):
     def metadata_for(self, book_id: int) -> "BookMetadata | None": ...
 
     def all_ids(self) -> list[int]: ...
+
+
+class VocabularyReader(Protocol):
+    """The controlled vocabularies Postgres owns.
+
+    Read once at composition time, not per call: the values change only when
+    `schema.sql` changes, and the process is restarted for that anyway.
+    """
+
+    def editorial_roles(self) -> frozenset[str]: ...
+
+    def fts_configs(self) -> dict[str, str]: ...

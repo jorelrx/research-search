@@ -38,6 +38,9 @@ from infrastructure.persistence.postgres.repositories.note_repository import Not
 from infrastructure.persistence.postgres.repositories.passage_hydration_repository import (
     PassageHydrationRepository,
 )
+from infrastructure.persistence.postgres.repositories.vocabulary_repository import (
+    VocabularyRepository,
+)
 from infrastructure.persistence.qdrant.repositories.book_vector_repository import (
     BookVectorRepository,
 )
@@ -94,10 +97,15 @@ def build(progress: ProgressReporter | None = None,
         book_vectors=book_vectors,
     )
 
+    vocabulary = VocabularyRepository()
+    chunking_policy = ChunkingPolicy(
+        target=s.fragment_target, ceiling=s.fragment_ceiling, minimum=s.fragment_minimum,
+        editorial_roles=vocabulary.editorial_roles(),
+        fts_configs=vocabulary.fts_configs())
+
     ingest_book = IngestBook(
         fetch_book=FetchBook(source=source, parser=parser, progress=progress),
-        chunk_book=ChunkBook(ChunkingPolicy(
-            target=s.fragment_target, ceiling=s.fragment_ceiling, minimum=s.fragment_minimum)),
+        chunk_book=ChunkBook(chunking_policy),
         books=books, structure_writer=books, fragments=fragments,
         store_vectors=StoreVectors(
             vectors, embedding_model,
