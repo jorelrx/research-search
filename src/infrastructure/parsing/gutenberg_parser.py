@@ -53,13 +53,19 @@ def _structure_from_metadata(data: dict) -> BookStructure:
     book_id = data.get("id", 0)
     return BookStructure(
         id=book_id, title=title.strip() or raw_title, subtitle=subtitle.strip(),
+        raw_title=raw_title,
         authors=[_person_from(a) for a in data.get("authors", [])],
         translators=[_person_from(t) for t in data.get("translators", [])],
+        editors=[_person_from(e) for e in data.get("editors", [])],
+        summaries=list(data.get("summaries") or []),
         languages=data.get("languages", []),
         subjects=sorted(data.get("subjects", [])),
         shelves=sorted(data.get("bookshelves", [])),
+        media_type=data.get("media_type", ""),
+        copyright=data.get("copyright"),
         rights="public domain" if data.get("copyright") is False else "verify",
         downloads=data.get("download_count", 0), formats=dict(data.get("formats") or {}),
+        source_metadata=dict(data),
         url_gutenberg=f"https://www.gutenberg.org/ebooks/{book_id}")
 
 
@@ -173,6 +179,7 @@ class GutenbergParser:
 
         soup = BeautifulSoup(html, "lxml")
         warnings: List[str] = []
+        matched_ids: set[int] = set()
 
         header_metadata = extract_header_metadata(soup)
         for selector in BOILERPLATE_SELECTORS:
@@ -201,7 +208,7 @@ class GutenbergParser:
         n_headings = len(_real_headings(body))
         if toc_entries and (n_headings < 2
                             or _toc_inverts_headings(body, toc_entries)):
-            result = _toc_strategy(body, toc_entries, warnings)
+            result = _toc_strategy(body, toc_entries, warnings, matched_ids)
             if result:
                 strategy = "toc"
         elif toc_entries:
@@ -222,7 +229,7 @@ class GutenbergParser:
                 strategy = "document"
             result = _build_from_headings(body)
             if toc_entries:
-                _reconcile_with_toc(result[1], toc_entries, warnings)
+                _reconcile_with_toc(result[1], toc_entries, warnings, matched_ids)
 
         preamble, roots = result
         levels = sorted({int(h.name[1]) for h in body.find_all(HEADINGS)})
@@ -234,7 +241,7 @@ class GutenbergParser:
             strategy=strategy,
             html_levels=[f"h{n}" for n in levels],
             toc_entries=len(toc_entries),
-            toc_entries_found=sum(1 for x in toc_entries if x.found_in_text),
+            toc_entries_found=sum(1 for x in toc_entries if id(x) in matched_ids),
             body_words=body_words,
             captured_words=captured,
             text_coverage=coverage,

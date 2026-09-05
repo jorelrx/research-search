@@ -95368,217 +95368,181 @@
   "original_toc": [
     {
       "anchor": "pref",
-      "found_in_text": true,
       "level": 1,
       "title": "Preface"
     },
     {
       "anchor": "intro",
-      "found_in_text": true,
       "level": 1,
       "title": "INTRODUCTION AND ANALYSIS"
     },
     {
       "anchor": "iaI",
-      "found_in_text": false,
       "level": 1,
       "title": "Analysis and Introduction, Book I"
     },
     {
       "anchor": "iaII",
-      "found_in_text": false,
       "level": 1,
       "title": "Analysis and Introduction, Book II"
     },
     {
       "anchor": "iaIII",
-      "found_in_text": false,
       "level": 1,
       "title": "Analysis and Introduction, Book III"
     },
     {
       "anchor": "iaIV",
-      "found_in_text": false,
       "level": 1,
       "title": "Analysis and Introduction, Book IV"
     },
     {
       "anchor": "iaV",
-      "found_in_text": false,
       "level": 1,
       "title": "Analysis and Introduction, Book V"
     },
     {
       "anchor": "iaVI",
-      "found_in_text": false,
       "level": 1,
       "title": "Analysis and Introduction, Book VI"
     },
     {
       "anchor": "iaVII",
-      "found_in_text": false,
       "level": 1,
       "title": "Analysis and Introduction, Book VII"
     },
     {
       "anchor": "iaVIII",
-      "found_in_text": false,
       "level": 1,
       "title": "Analysis and Introduction, Book VIII"
     },
     {
       "anchor": "iaIX",
-      "found_in_text": false,
       "level": 1,
       "title": "Analysis and Introduction, Book IX"
     },
     {
       "anchor": "iaX",
-      "found_in_text": false,
       "level": 1,
       "title": "Analysis and Introduction, Book X"
     },
     {
       "anchor": "pageclxix",
-      "found_in_text": false,
       "level": 1,
       "title": "Other Issues"
     },
     {
       "anchor": "inI",
-      "found_in_text": false,
       "level": 1,
       "title": "(I) the Janus-like character of the Republic"
     },
     {
       "anchor": "inII",
-      "found_in_text": false,
       "level": 1,
       "title": "(IIa) the paradoxes of the Republic: the community of property"
     },
     {
       "anchor": "inIIb",
-      "found_in_text": false,
       "level": 1,
       "title": "(IIb) the community of families"
     },
     {
       "anchor": "inIIc",
-      "found_in_text": false,
       "level": 1,
       "title": "(IIc) the rule of philosophers"
     },
     {
       "anchor": "inIId",
-      "found_in_text": false,
       "level": 1,
       "title": "(IId) the analogy of the individual and the State"
     },
     {
       "anchor": "inIII",
-      "found_in_text": false,
       "level": 1,
       "title": "(III) the subject of education"
     },
     {
       "anchor": "inIV",
-      "found_in_text": false,
       "level": 1,
       "title": "(IV) differences between ancient and modern politics"
     },
     {
       "anchor": "inV",
-      "found_in_text": false,
       "level": 1,
       "title": "(V) comparison of the Politicus and the Laws"
     },
     {
       "anchor": "inVI",
-      "found_in_text": false,
       "level": 1,
       "title": "(VI) influence exercised by Plato on his imitators"
     },
     {
       "anchor": "inVII",
-      "found_in_text": false,
       "level": 1,
       "title": "(VII) nature and value of political ideals"
     },
     {
       "anchor": "inIII",
-      "found_in_text": false,
       "level": 1,
       "title": "(VIII) nature and value of religious ideals"
     },
     {
       "anchor": "BookI",
-      "found_in_text": true,
       "level": 1,
       "title": "Book I"
     },
     {
       "anchor": "BookII",
-      "found_in_text": true,
       "level": 1,
       "title": "Book II"
     },
     {
       "anchor": "BookIII",
-      "found_in_text": true,
       "level": 1,
       "title": "Book III"
     },
     {
       "anchor": "BookIV",
-      "found_in_text": true,
       "level": 1,
       "title": "Book IV"
     },
     {
       "anchor": "BookV",
-      "found_in_text": true,
       "level": 1,
       "title": "Book V"
     },
     {
       "anchor": "BookVI",
-      "found_in_text": true,
       "level": 1,
       "title": "Book VI"
     },
     {
       "anchor": "BookVII",
-      "found_in_text": true,
       "level": 1,
       "title": "Book VII"
     },
     {
       "anchor": "BookVIII",
-      "found_in_text": true,
       "level": 1,
       "title": "Book VIII"
     },
     {
       "anchor": "BookIX",
-      "found_in_text": true,
       "level": 1,
       "title": "Book IX"
     },
     {
       "anchor": "BookX",
-      "found_in_text": true,
       "level": 1,
       "title": "Book X"
     },
     {
       "anchor": "Index",
-      "found_in_text": true,
       "level": 1,
       "title": "Index"
     },
     {
       "anchor": "indexA",
-      "found_in_text": true,
       "level": 1,
       "title": "A B C D E F G H I J K L M N O P Q R S T U V W X Y Z"
     }
