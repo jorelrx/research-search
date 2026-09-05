@@ -4,6 +4,17 @@
 `BookStructure.footnotes`, but nothing called `NoteRepository.save_many` — so
 the `note` table was always empty, and the "cited notes" half of the
 Neighborhood expansion never returned anything.
+
+`note_reference` is built from `fragment_mark`, not from `Note.references`
+(paragraph paths): the parser numbers paragraphs `{division}.p{i}` while
+`ChunkBook` numbers fragments `{division}.f{index}` independently, so a
+paragraph path can never equal a fragment path. `ChunkBook._marks_from`
+already copies each paragraph's `type="note"` call-site marks onto whichever
+fragment absorbed that paragraph, and `FragmentRepository.save_many` already
+persists those into `fragment_mark` (`type='note'`, `value=<note_id>`,
+`path=<fragment_path>`) before `NoteRepository.save_many` runs — so these
+tests build that same real shape (a fragment carrying a `type="note"` mark)
+rather than a paragraph-path string that never matched anything.
 """
 from __future__ import annotations
 
@@ -35,10 +46,11 @@ def test_notes_and_their_references_are_written(clean_book) -> None:
     FragmentRepository().save_many([Fragment(
         book_id=999999, path="1.f1", division_path="1", work_key="probe|anon",
         global_order=0, text="Socrates spoke.", type="paragraph", role="content",
-        voice="author", language="en", fts_config="english", word_count=2)])
+        voice="author", language="en", fts_config="english", word_count=2,
+        marks=[{"word_offset": 0, "type": "note", "value": "n1"}])])
 
     NoteRepository().save_many(999999, [
-        Note(id="n1", label="[1]", text="See Book II.", references=["1.f1"])])
+        Note(id="n1", label="[1]", text="See Book II.")])
 
     with connect() as connection:
         notes = connection.execute(
@@ -73,9 +85,10 @@ def test_notes_round_trip(clean_book) -> None:
     FragmentRepository().save_many([Fragment(
         book_id=999999, path="1.f1", division_path="1", work_key="probe|anon",
         global_order=0, text="t", type="paragraph", role="content", voice="author",
-        language="en", fts_config="english", word_count=1)])
+        language="en", fts_config="english", word_count=1,
+        marks=[{"word_offset": 0, "type": "note", "value": "n1"}])])
     NoteRepository().save_many(999999, [
-        Note(id="n1", label="[1]", text="See Book II.", references=["1.f1"])])
+        Note(id="n1", label="[1]", text="See Book II.")])
 
     [back] = NoteRepository().get_many(999999)
     assert back.id == "n1"
@@ -83,10 +96,10 @@ def test_notes_round_trip(clean_book) -> None:
 
 
 @pytest.mark.live
-def test_a_reference_to_a_missing_fragment_is_dropped_not_fatal(clean_book) -> None:
-    """The parser links a footnote to the paragraph that called it; chunking
-    then merges paragraphs into fragments, so a call site can land in no
-    fragment at all. That must not fail the ingestion."""
+def test_a_note_with_no_matching_mark_is_dropped_not_fatal(clean_book) -> None:
+    """A footnote whose call site never made it into any fragment's marks
+    (e.g. the paragraph it called from was boilerplate-stripped) must not
+    fail the ingestion — the note itself is still kept, just uncited."""
     from domain.documents.book import Book
     from domain.parsing.book_structure import BookStructure, Division
     from infrastructure.persistence.postgres.connection import connect
@@ -103,7 +116,7 @@ def test_a_reference_to_a_missing_fragment_is_dropped_not_fatal(clean_book) -> N
     BookRepository().save_structure(structure, [])
 
     NoteRepository().save_many(999999, [
-        Note(id="n1", label="[1]", text="orphan", references=["1.f404"])])
+        Note(id="n1", label="[1]", text="orphan")])
 
     with connect() as connection:
         notes = connection.execute(
@@ -111,4 +124,4 @@ def test_a_reference_to_a_missing_fragment_is_dropped_not_fatal(clean_book) -> N
         references = connection.execute(
             "SELECT count(*) FROM note_reference WHERE book_id = 999999").fetchone()[0]
     assert notes == 1, "the note itself is kept"
-    assert references == 0, "the dangling reference is dropped"
+    assert references == 0, "no fragment_mark row cites it, so no reference"

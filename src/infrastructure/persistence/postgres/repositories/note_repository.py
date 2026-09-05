@@ -23,9 +23,17 @@ class NoteRepository:
                 # note_reference cascades from note, so this clears both.
                 cursor.execute("DELETE FROM note WHERE book_id = %s", (book_id,))
 
+                # fragment_mark already knows which fragment absorbed each
+                # footnote's call site (FragmentRepository.save_many writes it
+                # from Fragment.marks, a moment ago in the same stage) — a
+                # paragraph path and a fragment path can never be string-equal,
+                # so note.references (paragraph paths) can't be used for this.
                 cursor.execute(
-                    "SELECT path FROM fragment WHERE book_id = %s", (book_id,))
-                known = {row[0] for row in cursor.fetchall()}
+                    "SELECT value, path FROM fragment_mark"
+                    " WHERE book_id = %s AND type = 'note'", (book_id,))
+                fragments_by_note: dict[str, set[str]] = {}
+                for value, path in cursor.fetchall():
+                    fragments_by_note.setdefault(value, set()).add(path)
 
                 for note in notes:
                     note_id = note.id or note.anchor or ""
@@ -38,13 +46,7 @@ class NoteRepository:
                         """,
                         (book_id, note_id, note.label, note.text, note.anchor),
                     )
-                    for path in note.references:
-                        # The parser links a footnote to the paragraph that
-                        # called it; chunking merges paragraphs into fragments,
-                        # so a call site can land in no fragment. Drop it rather
-                        # than fail the book.
-                        if path not in known:
-                            continue
+                    for path in fragments_by_note.get(note_id, ()):
                         cursor.execute(
                             """
                             INSERT INTO note_reference (book_id, note_id, fragment_path)
