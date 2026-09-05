@@ -12,8 +12,7 @@ _FRAGMENT_COLUMNS = """book_id, path, division_path, work_key,
                        text, type, role,
                        voice, language, fts_config, authors,
                        year, word_count, page, anchor,
-                       confidence, synthetic_division, indexable,
-                       structure, marks"""
+                       indexable, structure"""
 
 
 def _row_to_fragment(row) -> Fragment:
@@ -23,56 +22,87 @@ def _row_to_fragment(row) -> Fragment:
         text=row[7], type=row[8], role=row[9],
         voice=row[10], language=row[11], fts_config=row[12], authors=row[13],
         year=row[14], word_count=row[15], page=row[16], anchor=row[17],
-        confidence=row[18], synthetic_division=row[19], indexable=row[20],
-        structure=row[21] if row[21] else {}, marks=row[22] if row[22] else [],
+        indexable=row[18], structure=row[19] if row[19] else {},
     )
+
+
+_MARKS_FOR_BOOK = """
+SELECT path, word_offset, type, value
+  FROM fragment_mark
+ WHERE book_id = %s
+ ORDER BY path, word_offset
+"""
 
 
 class FragmentRepository:
     """Fragment CRUD operations."""
 
     def save_many(self, fragments: list[Fragment]) -> int:
-        """Save multiple fragments."""
+        """Save multiple fragments and their marks."""
         if not fragments:
             return 0
 
+        book_id = fragments[0].book_id
         with connect() as connection:
             with connection.cursor() as cursor:
-                # Delete existing fragments for this book
-                cursor.execute(
-                    f"DELETE FROM fragment WHERE book_id = %s",
-                    (fragments[0].book_id,)
-                )
+                # fragment_mark cascades from fragment, so this clears both.
+                cursor.execute("DELETE FROM fragment WHERE book_id = %s", (book_id,))
 
-                # Insert new fragments
                 for fragment in fragments:
                     cursor.execute(
                         f"""
-                        INSERT INTO fragment (
-                            book_id, path, division_path, work_key,
-                            global_order, breadcrumb, division_title,
-                            text, type, role,
-                            voice, language, fts_config, authors,
-                            year, word_count, page, anchor,
-                            confidence, synthetic_division, indexable,
-                            structure, marks, tsv
-                        )
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, to_tsvector(%s::regconfig, unaccent(%s)))
+                        INSERT INTO fragment ({_FRAGMENT_COLUMNS}, tsv)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                                to_tsvector(%s::regconfig, unaccent(%s)))
                         """,
                         (
-                            fragment.book_id, fragment.path, fragment.division_path, fragment.work_key,
-                            fragment.global_order, fragment.breadcrumb, fragment.division_title,
-                            fragment.text, fragment.type, fragment.role,
-                            fragment.voice, fragment.language, fragment.fts_config, fragment.authors,
-                            fragment.year, fragment.word_count, fragment.page, fragment.anchor,
-                            fragment.confidence, fragment.synthetic_division, fragment.indexable,
+                            fragment.book_id, fragment.path, fragment.division_path,
+                            fragment.work_key, fragment.global_order, fragment.breadcrumb,
+                            fragment.division_title, fragment.text, fragment.type,
+                            fragment.role, fragment.voice, fragment.language,
+                            fragment.fts_config, fragment.authors, fragment.year,
+                            fragment.word_count, fragment.page, fragment.anchor,
+                            fragment.indexable,
                             json.dumps(fragment.structure, ensure_ascii=False),
-                            json.dumps(fragment.marks, ensure_ascii=False),
                             fragment.fts_config, fragment.text,
                         ),
                     )
+                    for mark in fragment.marks:
+                        cursor.execute(
+                            """
+                            INSERT INTO fragment_mark (
+                                book_id, path, word_offset, type, value)
+                            VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING
+                            """,
+                            (fragment.book_id, fragment.path, mark["word_offset"],
+                             mark["type"], mark["value"]),
+                        )
 
         return len(fragments)
+
+    def _marks_for_book(self, book_id: int) -> dict[str, list[dict]]:
+        with connect() as connection:
+            rows = connection.execute(_MARKS_FOR_BOOK, (book_id,)).fetchall()
+        grouped: dict[str, list[dict]] = {}
+        for path, word_offset, type_, value in rows:
+            grouped.setdefault(path, []).append(
+                {"word_offset": word_offset, "type": type_, "value": value})
+        return grouped
+
+    def _attach_marks(self, fragments: list[Fragment]) -> list[Fragment]:
+        """Attach marks to fragments that may span more than one book.
+
+        `_marks_for_book` is scoped to a single book, so a multi-book result
+        (unlike `for_book`, which never mixes books) groups by `book_id`
+        first — otherwise a path that happens to repeat across books could
+        pick up another book's marks.
+        """
+        marks_by_book: dict[int, dict[str, list[dict]]] = {}
+        for fragment in fragments:
+            if fragment.book_id not in marks_by_book:
+                marks_by_book[fragment.book_id] = self._marks_for_book(fragment.book_id)
+            fragment.marks = marks_by_book[fragment.book_id].get(fragment.path, [])
+        return fragments
 
     def delete_for_book(self, book_id: int) -> None:
         """Delete all fragments for a book."""
@@ -118,7 +148,7 @@ class FragmentRepository:
                     if row:
                         fragments.append(_row_to_fragment(row))
 
-        return fragments
+        return self._attach_marks(fragments)
 
     def for_book(self, book_id: int) -> list[Fragment]:
         """Every fragment of a book, in reading order.
@@ -137,7 +167,12 @@ class FragmentRepository:
                     """,
                     (book_id,)
                 )
-                return [_row_to_fragment(row) for row in cursor.fetchall()]
+                fragments = [_row_to_fragment(row) for row in cursor.fetchall()]
+
+        marks = self._marks_for_book(book_id)
+        for fragment in fragments:
+            fragment.marks = marks.get(fragment.path, [])
+        return fragments
 
     def neighbours(self, book_id: int, global_order: int, radius: int) -> list[Fragment]:
         """Get neighbouring fragments around a given global order."""
@@ -153,7 +188,8 @@ class FragmentRepository:
                     """,
                     (book_id, global_order - radius, global_order + radius)
                 )
-                return [_row_to_fragment(row) for row in cursor.fetchall()]
+                fragments = [_row_to_fragment(row) for row in cursor.fetchall()]
+        return self._attach_marks(fragments)
 
     def one(self, book_id: int, path: str) -> Fragment | None:
         """A single passage by its canonical path — the citation lookup."""
