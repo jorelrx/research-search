@@ -76,10 +76,25 @@ def test_schema_version_is_five() -> None:
 
 def test_the_removed_columns_are_gone() -> None:
     """Parser provenance is not persisted (spec §5)."""
+    # Check book table
     book = re.search(r"CREATE TABLE IF NOT EXISTS book \((.*?)\n\);", SCHEMA, re.DOTALL)
     assert book
-    for column in ("strategy", "coverage", "warnings", "subjects TEXT[]", "languages TEXT[]"):
+    for column in ("strategy", "coverage", "warnings", "subjects TEXT[]", "languages TEXT[]", "confidence"):
         assert column not in book.group(1), f"book still declares {column}"
+
+    # Check division table
+    division = re.search(r"CREATE TABLE IF NOT EXISTS division \((.*?)\n\);", SCHEMA, re.DOTALL)
+    assert division
+    for column in ("origin", "synthetic", "confidence"):
+        assert column not in division.group(1), f"division still declares {column}"
+
+    # Check fragment table
+    fragment = re.search(r"CREATE TABLE IF NOT EXISTS fragment \((.*?)\n\);", SCHEMA, re.DOTALL)
+    assert fragment
+    for column in ("confidence",):
+        assert column not in fragment.group(1), f"fragment still declares {column}"
+
+    # Check whole schema
     assert "synthetic_division" not in SCHEMA
     assert '"references"' not in SCHEMA
 
