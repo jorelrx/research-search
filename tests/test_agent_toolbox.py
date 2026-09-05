@@ -321,6 +321,10 @@ def test_record_writes_the_question_and_its_verdict(state):
 
 def test_record_reuses_the_question_row_when_the_text_repeats(state):
     toolbox = box(FakeAcervo(), state)
+    # Assigns a different episode question first so this question's own
+    # second verdict is not the one Task 3 gates behind an ingestion — this
+    # test is about row reuse, not about that gate.
+    toolbox.assign_question("O que e ataraxia?")
     args = {"question": "What is amor fati?", "language": "en",
             "kind": "concept", "verdict": "empty", "note": ""}
     toolbox.call("record", args)
@@ -419,6 +423,10 @@ def test_an_unreachable_store_does_not_wedge_record_behind_a_pending_job(state):
     acervo = FakeAcervo(ingest={"job_id": "job-1"},
                         job_status=AcervoUnavailable(0, "connection refused"))
     toolbox = box(acervo, state)
+    # A store this broken can never report a completed job either, so PROBE
+    # is kept off the episode's own question — Task 3's ingestion gate is not
+    # what this test is about.
+    toolbox.assign_question("O que e ataraxia?")
     state.allow(2680, "stoicism")
     toolbox.call("ingest", {"book_id": 2680})
     toolbox.call("record", PROBE)
@@ -465,6 +473,140 @@ def test_assigning_a_second_question_does_not_replace_the_first(state):
     toolbox.assign_question("O que e ataraxia?")
 
     assert toolbox.question_text == "What is amor fati?"
+
+
+def _ingest_and_finish(toolbox, state, book_id=2680, job="job-1"):
+    """Enqueue an ingest job and let the model see it complete."""
+    state.allow(book_id, "stoicism")
+    toolbox.call("ingest", {"book_id": book_id})
+    toolbox.call("job_status", {"job_id": job})
+
+
+def test_a_second_verdict_without_an_ingestion_is_refused(state):
+    """Prevents: the model burning all ten cycles on re-runs of the same
+    search. A cycle is supposed to cost a book, not a re-read."""
+    acervo = FakeAcervo(ingest={"job_id": "job-1"},
+                        job_status={"state": "completed", "kind": "ingest"})
+    toolbox = box(acervo, state)
+    toolbox.assign_question("What is amor fati?")
+    args = {"question": "What is amor fati?", "language": "en",
+            "kind": "concept", "verdict": "empty", "note": ""}
+    toolbox.call("record", args)
+
+    result = toolbox.call("record", {**args, "verdict": "weak"})
+
+    assert "error" in result
+    assert "ingest" in result["error"]
+    assert toolbox.cycles == 0
+
+
+def test_a_second_verdict_after_a_completed_ingestion_counts_a_cycle(state):
+    acervo = FakeAcervo(ingest={"job_id": "job-1"},
+                        job_status={"state": "completed", "kind": "ingest"})
+    toolbox = box(acervo, state)
+    toolbox.assign_question("What is amor fati?")
+    args = {"question": "What is amor fati?", "language": "en",
+            "kind": "concept", "verdict": "empty", "note": ""}
+    toolbox.call("record", args)
+    _ingest_and_finish(toolbox, state)
+
+    result = toolbox.call("record", {**args, "verdict": "weak"})
+
+    assert "error" not in result
+    assert toolbox.cycles == 1
+
+
+def test_a_failed_ingestion_does_not_buy_a_verdict(state):
+    """Prevents: a network blip counting as an attempt, so the agent gives up
+    on a question it never actually tried to answer."""
+    acervo = FakeAcervo(ingest={"job_id": "job-1"},
+                        job_status={"state": "failed", "kind": "ingest"})
+    toolbox = box(acervo, state)
+    toolbox.assign_question("What is amor fati?")
+    args = {"question": "What is amor fati?", "language": "en",
+            "kind": "concept", "verdict": "empty", "note": ""}
+    toolbox.call("record", args)
+    _ingest_and_finish(toolbox, state)
+
+    assert "error" in toolbox.call("record", {**args, "verdict": "weak"})
+
+
+def test_one_completed_job_buys_exactly_one_verdict(state):
+    """Prevents: the model polling the same finished job ten times and
+    spending ten cycles on one book."""
+    acervo = FakeAcervo(ingest={"job_id": "job-1"},
+                        job_status={"state": "completed", "kind": "ingest"})
+    toolbox = box(acervo, state)
+    toolbox.assign_question("What is amor fati?")
+    args = {"question": "What is amor fati?", "language": "en",
+            "kind": "concept", "verdict": "empty", "note": ""}
+    toolbox.call("record", args)
+    _ingest_and_finish(toolbox, state)
+    toolbox.call("record", {**args, "verdict": "weak"})
+    toolbox.call("job_status", {"job_id": "job-1"})
+
+    result = toolbox.call("record", {**args, "verdict": "weak"})
+
+    assert "error" in result
+    assert toolbox.cycles == 1
+
+
+def test_answering_the_question_does_not_count_a_cycle(state):
+    """Cycles measure failure. An `answered` verdict ends the episode's work,
+    so counting it would be nonsense."""
+    acervo = FakeAcervo(ingest={"job_id": "job-1"},
+                        job_status={"state": "completed", "kind": "ingest"})
+    toolbox = box(acervo, state)
+    toolbox.assign_question("What is amor fati?")
+    args = {"question": "What is amor fati?", "language": "en",
+            "kind": "concept", "verdict": "empty", "note": ""}
+    toolbox.call("record", args)
+    _ingest_and_finish(toolbox, state)
+
+    toolbox.call("record", {**args, "verdict": "answered"})
+
+    assert toolbox.cycles == 0
+    assert toolbox.question_answered is True
+
+
+def test_end_episode_is_allowed_once_the_question_is_answered(state):
+    acervo = FakeAcervo(ingest={"job_id": "job-1"},
+                        job_status={"state": "completed", "kind": "ingest"})
+    toolbox = box(acervo, state)
+    toolbox.assign_question("What is amor fati?")
+    toolbox.call("record", {"question": "What is amor fati?", "language": "en",
+                            "kind": "concept", "verdict": "answered"})
+
+    result = toolbox.call("end_episode", {"note": "closed it"})
+
+    assert "error" not in result
+    assert toolbox.finished is True
+
+
+def test_a_verdict_on_another_question_does_not_count_a_cycle(state):
+    """The counter belongs to the episode's question. Probing a different one
+    is ordinary work, not an attempt at this one."""
+    toolbox = box(FakeAcervo(), state)
+    toolbox.assign_question("What is amor fati?")
+
+    toolbox.call("record", {"question": "O que e ataraxia?", "language": "pt",
+                            "kind": "concept", "verdict": "empty"})
+
+    assert toolbox.cycles == 0
+    assert toolbox.question_answered is False
+
+
+def test_the_first_question_recorded_becomes_the_episode_question(state):
+    """Bootstrapping: an empty curriculum has nothing for `run_episode` to
+    assign, so the model's own first question takes the slot — otherwise the
+    first episode of a fresh acervo would have no obligation at all."""
+    toolbox = box(FakeAcervo(), state)
+
+    toolbox.call("record", {"question": "What is amor fati?", "language": "en",
+                            "kind": "concept", "verdict": "empty"})
+
+    assert toolbox.question_text == "What is amor fati?"
+    assert "error" in toolbox.call("end_episode", {"note": "bye"})
 
 
 # -- schema hygiene ------------------------------------------------------

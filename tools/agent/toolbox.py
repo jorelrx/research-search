@@ -117,6 +117,9 @@ class Toolbox:
         self.question_text = ""
         self.question_answered = False
         self.cycles = 0
+        self.ingestions_since_verdict = 0
+        self._ingest_jobs: set[str] = set()
+        self._counted_jobs: set[str] = set()
         self.handlers: dict[str, Callable[[dict], dict]] = {
             "search": self._search,
             "search_books": lambda a: self.acervo.search_books(**a),
@@ -224,6 +227,7 @@ class Toolbox:
         self.state.mark_ingested(book_id)
         if result.get("job_id"):
             self.state.set_pending_job(self.episode_id, str(result["job_id"]))
+            self._ingest_jobs.add(str(result["job_id"]))
         print(f"[toolbox] ingest -> {result}", flush=True)
         return result
 
@@ -264,7 +268,9 @@ class Toolbox:
     def _job_status(self, args: dict) -> dict:
         job_id = str(args["job_id"])
         result = self.acervo.job_status(job_id)
-        if str(result.get("state", "")) in _TERMINAL_JOB_STATES:
+        job_state = str(result.get("state", ""))
+        self._count_completion(job_id, job_state)
+        if job_state in _TERMINAL_JOB_STATES:
             self.state.clear_pending_job(job_id)
         return result
 
@@ -286,10 +292,28 @@ class Toolbox:
             state = str(self.acervo.job_status(job_id).get("state", ""))
         except Exception:
             return "", ""
+        self._count_completion(job_id, state)
         if state in _TERMINAL_JOB_STATES:
             self.state.clear_pending_job(job_id)
             return "", ""
         return job_id, state
+
+    def _count_completion(self, job_id: str, job_state: str) -> None:
+        """Count one finished ingestion towards the next verdict.
+
+        Only `completed`, only a job this toolbox enqueued through `ingest`,
+        and only once however many times it is polled. `failed` and
+        `cancelled` are excluded on purpose: a job that died brought no text
+        into the acervo, and letting it buy a verdict would spend a cycle —
+        and eventually make the agent write the question off — on a network
+        blip rather than on a real attempt.
+        """
+        if job_state != "completed":
+            return
+        if job_id not in self._ingest_jobs or job_id in self._counted_jobs:
+            return
+        self._counted_jobs.add(job_id)
+        self.ingestions_since_verdict += 1
 
     def _record(self, args: dict) -> dict:
         verdict = str(args["verdict"])
@@ -297,6 +321,8 @@ class Toolbox:
             return {"error": f"verdict must be one of {', '.join(_VERDICTS)}"}
         text = str(args["question"])
         already_probed = self.state.find_question(text)
+        is_episode_question = bool(self.question_text) and \
+            text == self.question_text
         if already_probed is not None:
             # Only a re-verification waits. A first verdict on a new question
             # is the step that finds gaps, and stopping it would idle the
@@ -308,11 +334,24 @@ class Toolbox:
                                  f"re-verification: poll job_status("
                                  f"{job_id!r}) until it is done, search again, "
                                  f"and record that result instead."}
+            if is_episode_question and self.ingestions_since_verdict == 0:
+                return {"error": f"nothing has been ingested since your last "
+                                 f"verdict on {text!r}, so this verdict would "
+                                 f"be the same search twice. Discover and "
+                                 f"ingest a book that could answer it, wait "
+                                 f"for the job to finish, then record."}
         question_id = self._question_id(text, str(args["language"]),
                                         str(args["kind"]))
         self.state.record_probe(question_id, _coerce_int(args.get("top1_book")),
                                 _coerce_str(args.get("top1_path")), verdict,
                                 str(args.get("note", "")))
+        self.assign_question(text)
+        if text == self.question_text:
+            if verdict == "answered":
+                self.question_answered = True
+            elif already_probed is not None:
+                self.cycles += 1
+            self.ingestions_since_verdict = 0
         return {"question_id": question_id, "verdict": verdict}
 
     def _question_id(self, text: str, language: str, kind: str) -> int:
