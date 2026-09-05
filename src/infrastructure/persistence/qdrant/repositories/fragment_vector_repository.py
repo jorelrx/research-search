@@ -104,7 +104,6 @@ class FragmentVectorRepository:
                             "voice": fragment["voice"],
                             "type": fragment["type"],
                             "global_order": fragment["global_order"],
-                            "confidence": fragment["confidence"],
                             "year": fragment["year"],
                             "window_index": window_index,
                         },
