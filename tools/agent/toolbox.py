@@ -25,6 +25,11 @@ _VERDICTS = ("answered", "weak", "empty")
 #: `src/`, so the two lists are kept in step by hand.
 _TERMINAL_JOB_STATES = ("completed", "failed", "cancelled")
 
+#: Ingestion cycles the agent spends on one question before writing it off.
+#: A cycle is one round of "ingest something, then ask again"; the first
+#: verdict, the one that finds the gap, is not a cycle.
+MAX_CYCLES = 10
+
 
 def _schema(name: str, description: str, properties: dict,
             required: list[str]) -> dict:
@@ -105,6 +110,13 @@ class Toolbox:
         self.finished = False
         self.closing_note = ""
         self.unavailable_streak = 0
+        # The episode's question, and how far it has got. In memory on
+        # purpose: a crash mid-episode restarts the count rather than
+        # resuming a tally the next episode has no way to interpret — it
+        # would not know which books had already been tried.
+        self.question_text = ""
+        self.question_answered = False
+        self.cycles = 0
         self.handlers: dict[str, Callable[[dict], dict]] = {
             "search": self._search,
             "search_books": lambda a: self.acervo.search_books(**a),
@@ -152,6 +164,17 @@ class Toolbox:
                 result = {"error": f"{name} failed: {error}"}
         self.state.log_decision(self.episode_id, name, args, _summarise(result))
         return result
+
+    def assign_question(self, text: str) -> None:
+        """Name the one question this episode has to resolve.
+
+        First caller wins. `run_episode` assigns the oldest open question
+        before the model sees anything; on an empty curriculum there is
+        nothing to assign, and the first question the model records takes
+        the slot instead. Either way the episode ends up with exactly one.
+        """
+        if not self.question_text:
+            self.question_text = text
 
     # -- handlers ----------------------------------------------------------
 
@@ -299,6 +322,14 @@ class Toolbox:
         return self.state.add_question(text, language, kind)
 
     def _end_episode(self, args: dict) -> dict:
+        if self.question_text and not self.question_answered \
+                and self.cycles < MAX_CYCLES:
+            return {"error": f"you cannot end this episode yet. Its question "
+                             f"is {self.question_text!r} and it is still "
+                             f"unanswered after {self.cycles} of {MAX_CYCLES} "
+                             f"ingestion cycles. Discover and ingest a book "
+                             f"that could answer it, wait for the job, search "
+                             f"again, and record the new verdict."}
         self.finished = True
         self.closing_note = str(args.get("note", ""))
         return {"ok": True}

@@ -428,6 +428,45 @@ def test_an_unreachable_store_does_not_wedge_record_behind_a_pending_job(state):
     assert "error" not in result
 
 
+# -- the episode's question ----------------------------------------------
+
+
+def test_end_episode_is_refused_while_the_episode_question_is_open(state):
+    """Prevents: the failure this whole change exists for — the model ingesting
+    a book and closing the episode without ever checking whether that book
+    answered the question it was brought in for."""
+    toolbox = box(FakeAcervo(), state)
+    toolbox.assign_question("What is amor fati?")
+
+    result = toolbox.call("end_episode", {"note": "done for now"})
+
+    assert "error" in result
+    assert "What is amor fati?" in result["error"]
+    assert toolbox.finished is False
+
+
+def test_end_episode_is_free_when_no_question_was_assigned(state):
+    """An episode against an empty curriculum, or one where the model never
+    recorded anything, must still be able to end — otherwise a broken LM
+    Studio turns every episode into a run to the call ceiling."""
+    toolbox = box(FakeAcervo(), state)
+
+    result = toolbox.call("end_episode", {"note": "nothing to do"})
+
+    assert "error" not in result
+    assert toolbox.finished is True
+
+
+def test_assigning_a_second_question_does_not_replace_the_first(state):
+    """The assignment is the episode's contract. A later `record` of some other
+    question must not quietly move the goalposts."""
+    toolbox = box(FakeAcervo(), state)
+    toolbox.assign_question("What is amor fati?")
+    toolbox.assign_question("O que e ataraxia?")
+
+    assert toolbox.question_text == "What is amor fati?"
+
+
 # -- schema hygiene ------------------------------------------------------
 
 
