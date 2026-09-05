@@ -10,6 +10,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import time
+from pathlib import Path
 
 from infrastructure.config.settings import settings
 from infrastructure.persistence.postgres.connection import available as postgres_available
@@ -51,8 +52,19 @@ def wipe(progress: ProgressReporter | None = None) -> None:
     docker-compose.yml mounts `dados/{postgres,qdrant}` as host bind
     mounts, not named Docker volumes — `docker compose down -v` only removes
     named/anonymous volumes, so it leaves this data untouched. Without the
-    explicit rmtree below, `acervo infra reset` restarts the same containers
+    explicit removal below, `acervo infra reset` restarts the same containers
     against the same old data and looks like it worked.
+
+    The removal is verified rather than best-effort. On Windows, `down -v`
+    returns as soon as the containers are gone, but Docker Desktop's
+    file-sharing layer can still hold handles into the bind mount for a moment
+    — and a delete against an open handle is only *pending*: the entries
+    vanish once the handle closes, which can be well after `start()` has
+    initialised a fresh cluster in that same directory. That is what took
+    Postgres down on 2026-09-05 (`could not open file
+    "global/pg_filenode.map"`, then `data directory lock file is invalid`,
+    45s into a healthy new cluster). So retry until the paths are actually
+    gone, and raise if they are not — wiping half is worse than not wiping.
     """
     progress = progress or NullProgress()
     progress.begin_stage("WIPING containers and volumes")
@@ -61,9 +73,32 @@ def wipe(progress: ProgressReporter | None = None) -> None:
         # `neo4j` is a legacy directory: the service is gone, but an acervo
         # provisioned before its removal still has data on disk here.
         for name in ("postgres", "qdrant", "neo4j"):
-            shutil.rmtree(settings().root / "dados" / name, ignore_errors=True)
+            _remove_tree(settings().root / "dados" / name, progress=progress)
     finally:
         progress.end_stage()
+
+
+def _remove_tree(path: Path, progress: ProgressReporter, attempts: int = 10) -> None:
+    """Deletes `path` and waits until it is really gone.
+
+    See `wipe` for why a single `shutil.rmtree(..., ignore_errors=True)` is not
+    enough on a Docker bind mount.
+    """
+    for attempt in range(attempts):
+        if not path.exists():
+            return
+        shutil.rmtree(path, ignore_errors=True)
+        if not path.exists():
+            return
+        progress.detail(f"{path.name}: still held, retrying ({attempt + 1}/{attempts})")
+        time.sleep(1)
+    if path.exists():
+        raise RuntimeError(
+            f"could not remove {path}: something still holds it open. Stopping "
+            "before `start()` provisions a fresh cluster into a directory whose "
+            "deletion is still pending. Close anything reading it (Docker "
+            "Desktop, an editor, a shell) and run `acervo infra reset` again."
+        )
 
 
 def _wait_ready(progress: ProgressReporter | None = None) -> None:
