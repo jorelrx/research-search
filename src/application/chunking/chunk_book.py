@@ -63,8 +63,6 @@ class ChunkBook:
                     year=structure.publication_year,
                     word_count=word_count,
                     page=self._page_from(group),
-                    confidence=division.confidence,
-                    synthetic_division=division.synthetic,
                     indexable=word_count >= self.policy.minimum,
                 ))
                 global_order += 1

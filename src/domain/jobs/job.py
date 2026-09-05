@@ -3,22 +3,24 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
 
 
-class JobState:
+class JobState(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
 
-    TERMINAL = (COMPLETED, FAILED, CANCELLED)
 
-
-class JobKind:
+class JobKind(StrEnum):
     INGEST = "ingest"
     REINDEX = "reindex"
     BACKFILL = "backfill"
+
+
+TERMINAL_STATES = (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED)
 
 
 @dataclass
@@ -43,4 +45,4 @@ class Job:
     finished_at: datetime | None = None
 
     def finished(self) -> bool:
-        return self.state in JobState.TERMINAL
+        return self.state in TERMINAL_STATES

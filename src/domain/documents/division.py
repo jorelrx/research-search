@@ -17,10 +17,6 @@ class Division:
     anchor: str = ""
     source_tag: str = ""
     classes: list[str] = field(default_factory=list)
-    synthetic: bool = False
-    confirmed_by_toc: bool = False
-    origin: str = ""
-    confidence: float = 0.0
     depth: int = 0
     word_count: int = 0
     paragraph_count: int = 0

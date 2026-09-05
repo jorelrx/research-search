@@ -1,9 +1,24 @@
 """Ingestion pipeline stages."""
 from __future__ import annotations
 
-TEXT = "text"
-VECTORS = "vectors"
-COMPLETED = "completed"
+from enum import StrEnum
 
-OK = "ok"
-ERROR = "error"
+
+class IngestionStage(StrEnum):
+    TEXT = "text"
+    VECTORS = "vectors"
+    COMPLETED = "completed"
+
+
+class IngestionStatus(StrEnum):
+    OK = "ok"
+    ERROR = "error"
+
+
+# Module-level aliases: the pipeline imports this module as `stage` and writes
+# `stage.TEXT`, which must keep working.
+TEXT = IngestionStage.TEXT
+VECTORS = IngestionStage.VECTORS
+COMPLETED = IngestionStage.COMPLETED
+OK = IngestionStatus.OK
+ERROR = IngestionStatus.ERROR
