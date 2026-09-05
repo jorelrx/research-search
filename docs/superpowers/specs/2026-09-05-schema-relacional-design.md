@@ -262,8 +262,12 @@ Três dessas apagam duplicação de código real:
   vezes hoje, em
   `infrastructure/persistence/postgres/repositories/book_repository.py:110-114`
   e em `ChunkingPolicy` (`application/chunking/chunk_book.py:96-107`).
-- `language.fts_config` — o dicionário `{"pt": "portuguese", …}` também está
-  escrito duas vezes: `chunk_book.py:90-94` e `book_repository.py:121-126`.
+- `language.fts_config` — o dicionário `{"pt": "portuguese", …}` está escrito
+  **três** vezes: `chunk_book.py:90-94`, `book_repository.py:121-126` e
+  `infrastructure/config/settings.py:_DICTIONARIES`, esta última servindo
+  `fts_config_for` e `fts_config_case_sql`. A terceira gera um `CASE` SQL por
+  linha para `GET /divisions/search`, que com a tabela `language` vira um
+  `JOIN` — melhor que um `CASE` gerado, e sem cópia nenhuma.
 - `job_state.terminal` — hoje é a tupla `JobState.TERMINAL` em
   `domain/jobs/job.py`, o que torna "quantos jobs terminaram" uma pergunta que
   só o Python responde.
@@ -494,7 +498,7 @@ passam a morar. Só o que é relacionamento ou coleção é que virou tabela.
 | arquivo | mudança |
 |---|---|
 | `parsing/book_structure.py` | `BookStructure` += `editors`, `summaries`, `media_type`, `raw_title`, `copyright`, `source_metadata`; `TocEntry` −= `found_in_text` |
-| `documents/book.py` | `Book` −= `strategy`, `confidence`, `coverage`, `warnings`, `subjects`, `languages`; += `media_type`, `download_count`, `copyright`, `rights`, `credits`, `release_date`, `publication_place`, `original_publication`, `raw_title`, `source_metadata` |
+| `documents/book.py` | `Book` −= `strategy`, `confidence`, `coverage`, `warnings`, `subjects`, `languages`; += `media_type`, `download_count`, `copyright`, `rights`, `credits`, `release_date`, `publication_place`, `original_publication`, `raw_title`. **Não** ganha `source_metadata`: o payload cru é do `BookStructure`, e quem o grava é `save_structure`, não a conversão. |
 | `documents/division.py` | `Division` −= `origin`, `synthetic`, `confidence`, `confirmed_by_toc` |
 | `chunking/fragment.py` | `Fragment` −= `confidence`, `synthetic_division` |
 | `jobs/job.py`, `ingestion/ingestion_stage.py` | classes de constante → `enum.StrEnum` |
@@ -524,8 +528,11 @@ valendo.
   `_save_divisions` sem 3 colunas, com `paragraph_count`, TOC e ilustrações;
   `_voice_of` e `_fts_config_of` deixam de existir
 - `repositories/vocabulary_repository.py`: novo, implementa `VocabularyReader`
-- `repositories/fragment_repository.py`: grava `fragment_mark`, sem
-  `confidence`/`synthetic_division`
+- `repositories/division_repository.py`: a projeção de `tree()` perde
+  `synthetic` e `confidence`; `search_titles` deixa de montar
+  `fts_config_case_sql("b.languages[1]")` e passa a juntar com `language`
+- `config/settings.py`: `_DICTIONARIES`, `fts_config_for` e
+  `fts_config_case_sql` saem — a tabela `language` os substitui
 - `repositories/note_repository.py`: grava `note_reference`
 - `repositories/passage_hydration_repository.py`: `marks` vira join
 - `qdrant/repositories/fragment_vector_repository.py`: payload sem `confidence`
