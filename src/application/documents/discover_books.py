@@ -10,9 +10,16 @@ from domain.parsing.ports import BookSource
 class DiscoverBooks:
     source: BookSource
 
-    def __call__(self, term: str, language: str | None = None, limit: int = 10) -> list[dict]:
-        """Search Gutendex and return raw API results."""
+    def __call__(self, term: str, language: str | None = None, limit: int = 10,
+                 refresh: bool = False) -> list[dict]:
+        """Search Gutendex and return raw API results.
+
+        `refresh` is carried across without being interpreted: whether a query
+        is answered from disk or from the network is the adapter's business,
+        not this use case's.
+        """
         if not hasattr(self.source, 'discover'):
             raise NotImplementedError("BookSource does not implement discover()")
-        
-        return self.source.discover(term, language=language, limit=limit)
+
+        return self.source.discover(term, language=language, limit=limit,
+                                    refresh=refresh)
