@@ -23,7 +23,7 @@ class BookRepository:
                 self._save_book(cursor, book)
 
     def save_structure(self, structure: BookStructure, fragments: list[Fragment]) -> None:
-        """Save authors/translators and the division tree for a parsed book.
+        """Save the catalogue, authors/translators/editors and the division tree.
 
         Divisions are aggregated from `fragments` (word/fragment counts per
         division path) because that is where those totals are computed —
@@ -31,8 +31,82 @@ class BookRepository:
         """
         with connect() as connection:
             with connection.cursor() as cursor:
+                self._save_catalogue(cursor, structure)
                 self._save_authors(cursor, structure)
                 self._save_divisions(cursor, structure, fragments)
+
+    _CATEGORY_PREFIX = "Category: "
+
+    @staticmethod
+    def _shelf_kind(label: str) -> tuple[str, str]:
+        """(label without the prefix, kind).
+
+        Gutendex ships two shelf taxonomies in one list: `Category: X` is
+        Project Gutenberg's browse tree, a bare label is a curated bookshelf
+        (`Harvard Classics`, `PT Contos`). Reading the literal prefix, not
+        guessing.
+        """
+        if label.startswith(BookRepository._CATEGORY_PREFIX):
+            return label[len(BookRepository._CATEGORY_PREFIX):].strip(), "category"
+        return label.strip(), "named"
+
+    def _save_catalogue(self, cursor, structure: BookStructure) -> None:
+        """Shelves, subjects, languages, formats and summaries — all as relations."""
+        book_id = structure.id
+        for table in ("book_shelf", "book_subject", "book_language",
+                      "book_format", "book_summary"):
+            cursor.execute(f"DELETE FROM {table} WHERE book_id = %s", (book_id,))
+
+        for raw in structure.shelves:
+            label, kind = self._shelf_kind(raw)
+            if not label:
+                continue
+            cursor.execute(
+                "INSERT INTO shelf (label, kind) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                (label, kind))
+            cursor.execute(
+                "INSERT INTO book_shelf (book_id, shelf) VALUES (%s,%s)"
+                " ON CONFLICT DO NOTHING", (book_id, label))
+
+        for label in structure.subjects:
+            label = label.strip()
+            if not label:
+                continue
+            cursor.execute(
+                "INSERT INTO subject (label) VALUES (%s) ON CONFLICT DO NOTHING",
+                (label,))
+            cursor.execute(
+                "INSERT INTO book_subject (book_id, subject) VALUES (%s,%s)"
+                " ON CONFLICT DO NOTHING", (book_id, label))
+
+        for position, code in enumerate(structure.languages):
+            code = (code or "").strip().lower()
+            if not code:
+                continue
+            # Gutendex returns any ISO code; a language with no FTS dictionary
+            # falls back to 'simple', which is what the old code did anyway.
+            cursor.execute(
+                "INSERT INTO language (code, fts_config) VALUES (%s,'simple')"
+                " ON CONFLICT (code) DO NOTHING", (code,))
+            cursor.execute(
+                "INSERT INTO book_language (book_id, code, position) VALUES (%s,%s,%s)"
+                " ON CONFLICT DO NOTHING", (book_id, code, position))
+
+        for mime, url in (structure.formats or {}).items():
+            cursor.execute(
+                "INSERT INTO book_format (book_id, mime, url) VALUES (%s,%s,%s)"
+                " ON CONFLICT (book_id, mime) DO UPDATE SET url = EXCLUDED.url",
+                (book_id, mime, url))
+
+        for position, text in enumerate(structure.summaries):
+            cursor.execute(
+                "INSERT INTO book_summary (book_id, position, text) VALUES (%s,%s,%s)"
+                " ON CONFLICT DO NOTHING", (book_id, position, text))
+
+        cursor.execute(
+            "UPDATE book SET source_metadata = %s, source_fetched_at = now()"
+            " WHERE id = %s",
+            (json.dumps(structure.source_metadata, ensure_ascii=False), book_id))
 
     def _save_authors(self, cursor, structure: BookStructure) -> None:
         """Save authors and translators."""
@@ -41,7 +115,8 @@ class BookRepository:
             (structure.id,)
         )
         for contribution, people in (("author", structure.authors),
-                                      ("translator", structure.translators)):
+                                      ("translator", structure.translators),
+                                      ("editor", structure.editors)):
             for person in people:
                 key = slug(person.name)
                 if not key:
@@ -125,35 +200,39 @@ class BookRepository:
 
     def _save_book(self, cursor, book: Book) -> None:
         cursor.execute(
-            f"""
+            """
             INSERT INTO book (
-                id, work_key, title, subtitle,
-                languages, publication_year, publisher,
-                subjects, gutenberg_url, html_url,
-                strategy, confidence, coverage, warnings
+                id, work_key, title, subtitle, raw_title,
+                publication_year, publisher, publication_place,
+                original_publication, release_date, credits, rights,
+                copyright, media_type, download_count,
+                gutenberg_url, html_url
             )
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             ON CONFLICT (id) DO UPDATE SET
                 work_key=EXCLUDED.work_key,
                 title=EXCLUDED.title,
                 subtitle=EXCLUDED.subtitle,
-                languages=EXCLUDED.languages,
+                raw_title=EXCLUDED.raw_title,
                 publication_year=EXCLUDED.publication_year,
                 publisher=EXCLUDED.publisher,
-                subjects=EXCLUDED.subjects,
+                publication_place=EXCLUDED.publication_place,
+                original_publication=EXCLUDED.original_publication,
+                release_date=EXCLUDED.release_date,
+                credits=EXCLUDED.credits,
+                rights=EXCLUDED.rights,
+                copyright=EXCLUDED.copyright,
+                media_type=EXCLUDED.media_type,
+                download_count=EXCLUDED.download_count,
                 gutenberg_url=EXCLUDED.gutenberg_url,
-                html_url=EXCLUDED.html_url,
-                strategy=EXCLUDED.strategy,
-                confidence=EXCLUDED.confidence,
-                coverage=EXCLUDED.coverage,
-                warnings=EXCLUDED.warnings
+                html_url=EXCLUDED.html_url
             """,
             (
-                book.id, book.work_key, book.title, book.subtitle,
-                book.languages, book.publication_year, book.publisher,
-                book.subjects, book.gutenberg_url, book.html_url,
-                book.strategy, book.confidence, book.coverage,
-                json.dumps(book.warnings, ensure_ascii=False),
+                book.id, book.work_key, book.title, book.subtitle, book.raw_title,
+                book.publication_year, book.publisher, book.publication_place,
+                book.original_publication, book.release_date, book.credits, book.rights,
+                book.copyright, book.media_type, book.download_count,
+                book.gutenberg_url, book.html_url,
             ),
         )
 
