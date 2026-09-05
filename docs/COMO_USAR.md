@@ -112,7 +112,7 @@ mostra a mesma saúde de um jeito mais resumido, sem precisar da API no ar.
 ## 6. Encontrar livros
 
 ```bash
-curl -s "localhost:8000/discover?q=plato&limit=5"
+curl -s "localhost:8000/discover?q=plato"
 ```
 
 ```json
@@ -122,7 +122,9 @@ curl -s "localhost:8000/discover?q=plato&limit=5"
    "download_count":34962,"ingested":true},
   {"id":1636,"title":"Phaedrus","authors":["Plato"],"languages":["en"],
    "subjects":["..."],"download_count":30436,"ingested":false}
-]}
+],
+ "fronts":{"search":{"count":312,"next":"https://gutendex.com/books/?page=2&search=plato"},
+           "topic":{"count":41,"next":"https://gutendex.com/books/?page=2&topic=plato"}}}
 ```
 
 `/discover` consulta o Gutendex em **duas frentes** e funde os resultados por id:
@@ -132,8 +134,13 @@ palavras no título — eles aparecem só pela busca por assunto. O resultado é
 ordenado por `download_count` (popularidade); `ingested` é decidido contra o
 catálogo do próprio acervo, nunca contra o Gutendex.
 
-Flags: `language` filtra por idioma (ex. `pt`, `en`); `limit` muda quantos
-resultados vêm da API (padrão 10, máx 50).
+Não há como limitar quantos resultados vêm: o Gutendex não tem parâmetro de
+tamanho de página (é fixa em 32), então um teto só jogaria fora resultados já
+baixados. `fronts` conta quanto cada frente tem no total (`count`) e onde está
+a página seguinte (`next`), para você decidir se vale refinar o termo.
+
+Flag: `refresh=true` re-consulta o Gutendex em vez de responder do cache em
+disco.
 
 Quer ver a estrutura de um livro antes de se comprometer com ele, sem gravar
 nada?

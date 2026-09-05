@@ -97,16 +97,17 @@ def _tree_of(structure) -> list[dict]:
 
 @router.get("/discover", response_model=DiscoverOut)
 def discover(request: Request, q: str = Query(min_length=1),
-             limit: int = Query(default=10, ge=1, le=50),
              refresh: bool = Query(
                  default=False,
                  description="Re-ask Gutendex instead of serving the cached "
                              "answer, and rewrite the cache entry.")) -> DiscoverOut:
-    results = _discover(request)(q, limit=limit, refresh=refresh)
+    answer = _discover(request)(q, refresh=refresh)
     ingested_ids = set(_books(request).all_ids())
     return DiscoverOut(
         query=q,
-        candidates=[_candidate_of(row, ingested_ids) for row in results],
+        candidates=[_candidate_of(row, ingested_ids)
+                    for row in answer.get("results", [])],
+        fronts=answer.get("fronts", {}),
     )
 
 

@@ -63,19 +63,61 @@ def test_the_digest_of_an_empty_state_says_the_acervo_is_empty(state):
     assert "empty" in digest.lower()
 
 
-def test_an_episode_runs_tools_until_the_model_ends_it(state):
+def test_the_digest_names_the_question_this_episode_must_resolve(state):
+    """The model has to be told which question it is being held to, or the
+    `end_episode` refusal reads as arbitrary."""
+    toolbox = Toolbox(acervo=FakeAcervo(), state=state,
+                      episode_id=state.start_episode())
+    toolbox.call("record", {"question": "What is amor fati?", "language": "en",
+                            "kind": "concept", "verdict": "empty"})
+
+    digest = build_digest(state, state.open_questions(limit=1)[0])
+
+    assert "This episode's question" in digest
+    assert "What is amor fati?" in digest
+
+
+def test_the_digest_of_an_empty_curriculum_asks_for_a_question(state):
+    digest = build_digest(state, None)
+
+    assert "write one" in digest
+
+
+def test_running_an_episode_assigns_the_oldest_open_question(state):
+    """Prevents: the episode holding the model to a question it never saw."""
+    seed = Toolbox(acervo=FakeAcervo(), state=state,
+                   episode_id=state.start_episode())
+    seed.call("record", {"question": "What is amor fati?", "language": "en",
+                         "kind": "concept", "verdict": "empty"})
+    toolbox = Toolbox(acervo=FakeAcervo(), state=state,
+                      episode_id=state.start_episode())
+
+    run_episode(ScriptedLLM([tool_call("end_episode", {"note": "bye"})]),
+                toolbox, state, max_calls=2)
+
+    assert toolbox.question_text == "What is amor fati?"
+
+
+def test_an_episode_runs_tools_until_the_model_answers_and_ends_it(state):
+    """`run_episode` drives tool calls until the model ends the episode and
+    hands back the closing note. The scripted verdict has to be "answered":
+    under Task 3's contract, the very first `record` call on a fresh
+    curriculum becomes the episode's own question, and `end_episode` refuses
+    to close while that question is unanswered — a verdict of "empty" here
+    would (correctly) be rejected rather than end the episode, which is the
+    behaviour this whole plan exists to enforce."""
     llm = ScriptedLLM([
         tool_call("search", {"q": "amor fati"}),
         tool_call("record", {"question": "amor fati", "language": "en",
-                             "kind": "concept", "verdict": "empty"}),
-        tool_call("end_episode", {"note": "nothing ingested yet"}),
+                             "kind": "concept", "verdict": "answered"}),
+        tool_call("end_episode", {"note": "answered it"}),
     ])
     toolbox = Toolbox(FakeAcervo(search={"passages": []}), state,
                       state.start_episode())
 
     note = run_episode(llm, toolbox, state)
 
-    assert note == "nothing ingested yet"
+    assert note == "answered it"
     assert state.decision_counts()["search"] == 1
     assert state.counts()["questions"] == 1
 

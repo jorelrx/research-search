@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 
 from .llm import parse_tool_calls
-from .state import State
+from .state import Question, State
 from .toolbox import TOOLS, Toolbox
 
 MAX_BROKEN = 3
@@ -19,38 +19,48 @@ SYSTEM_PROMPT = """\
 You curate a semantic library of public-domain books. Its niche is philosophy \
 and personal development, in several languages.
 
-You work alone, through tools. Your job, every episode:
+You work alone, through tools. Every episode is ONE question, carried to the \
+end. The digest names it. Your job:
 
-1. Write questions a reader of this niche would actually ask. Ask in whichever \
-language suits the material; the library is multilingual and you should not \
-let one language dominate.
-2. Search the library for each question.
+1. If the digest has no question yet, write one a reader of this niche would \
+actually ask. Ask in whichever language suits the material; the library is \
+multilingual and you should not let one language dominate. The first question \
+you record becomes this episode's question.
+2. Search the library for it.
 3. Judge the answer and call `record` with your verdict: `answered` if a \
 returned passage really answers it, `weak` if the passages are related but do \
 not answer, `empty` if nothing came back.
-4. Where the library falls short, `discover` books on Project Gutenberg, \
-`parse_book` a candidate to see its text coverage, and `ingest` the ones worth \
-having. Ingestion returns a job — poll it with `job_status` until it finishes.
-5. After an ingestion finishes, search the same question AGAIN and record the \
-new verdict. An ingestion you did not verify did not close anything.
-6. Remove what came in bad: `delete_book` works only on books you ingested \
+4. If it is not answered, `discover` books on Project Gutenberg, `parse_book` \
+a candidate to see its text coverage, and `ingest` the ones worth having. \
+Prefer a candidate marked `cached` — its text is already on this machine and \
+ingesting it costs no download. Skip any candidate marked `ingested`: the \
+library already has it and the tool will refuse it. Ingestion returns a job — \
+poll it with `job_status` until it finishes.
+5. Once the job is done, search the SAME question again and record the new \
+verdict. You cannot record a second verdict on this episode's question \
+without having ingested something since the last one — the tools enforce \
+that, so do not try to record twice on one search.
+6. Repeat 4 and 5 until the question is answered, or until ten cycles have \
+failed. `end_episode` is refused until one of those happens.
+7. Remove what came in bad: `delete_book` works only on books you ingested \
 that have low coverage or a dead dense index.
 
 Rules the tools enforce, so do not fight them: you cannot ingest a book id \
-that did not come from your own `discover` call, and you cannot remove a book \
-you did not ingest or one that is healthy.
+that did not come from your own `discover` call, you cannot ingest a book the \
+library already has, and you cannot remove a book you did not ingest or one \
+that is healthy.
 
 An empty search result means the library lacks the material. A tool error \
 saying the acervo is unavailable means the store is broken — it says nothing \
 about coverage, so do not record a verdict from it.
 
-When you have done a useful stretch of work, call `end_episode` with a note to \
-your future self: what you did, and what to pick up next. You will read that \
-note at the start of the next episode.
+When the question is settled, call `end_episode` with a note to your future \
+self: what you did, and what to pick up next. You will read that note at the \
+start of the next episode.
 """
 
 
-def build_digest(state: State) -> str:
+def build_digest(state: State, assignment: Question | None = None) -> str:
     counts = state.counts()
     languages = state.language_coverage()
     lines = [
@@ -65,14 +75,28 @@ def build_digest(state: State) -> str:
     lines.append("questions by language: " + (
         ", ".join(f"{code}={n}" for code, n in languages.items()) or "none yet"))
 
-    opened = state.open_questions(limit=10)
     lines.append("")
-    lines.append("## Open questions (oldest first)")
-    if opened:
+    lines.append("## This episode's question")
+    if assignment is None:
+        lines.append("- none in the curriculum yet. The first question you "
+                     "record becomes this episode's question, so write one "
+                     "that matters and then answer it.")
+    else:
+        lines.append(f"- [{assignment.language}] {assignment.text}")
+        lines.append(f"  (last verdict: {assignment.last_verdict or 'never probed'})")
+        lines.append("  You cannot end this episode until this question is "
+                     "answered, or until ten ingestion cycles have failed to "
+                     "answer it.")
+
+    others = [q for q in state.open_questions(limit=10)
+              if assignment is None or q.id != assignment.id]
+    lines.append("")
+    lines.append("## Other open questions, for context only")
+    if others:
         lines.extend(
             f"- [{question.language}] {question.text} "
             f"(last verdict: {question.last_verdict or 'never probed'})"
-            for question in opened)
+            for question in others)
     else:
         lines.append("- none")
 
@@ -98,9 +122,14 @@ def run_episode(llm, toolbox: Toolbox, state: State,
     `llm` only has to expose `chat(messages, tools) -> dict`, which is what
     lets the tests script it without touching LM Studio.
     """
+    opened = state.open_questions(limit=1)
+    assignment = opened[0] if opened else None
+    if assignment is not None:
+        toolbox.assign_question(assignment.text)
+
     messages: list[dict] = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": build_digest(state) +
+        {"role": "user", "content": build_digest(state, assignment) +
                                     "\n\nContinue the work. Use your tools."},
     ]
     calls_made = 0

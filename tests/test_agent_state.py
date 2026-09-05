@@ -143,3 +143,41 @@ def test_reopening_the_same_file_keeps_everything(state, tmp_path):
     state.add_question("Q1", "en", "concept")
 
     assert State(tmp_path / "state.db").counts()["questions"] == 1
+
+
+def test_a_book_the_agent_ingested_is_in_the_acervo(tmp_path):
+    """Prevents: the agent queueing a second ingest job for a book it brought
+    in itself an hour ago."""
+    state = State(tmp_path / "state.db")
+    state.mark_ingested(2680)
+
+    assert state.already_in_acervo(2680) is True
+
+
+def test_a_book_the_acervo_already_had_is_in_the_acervo(tmp_path):
+    """Prevents: the same waste for a book a human ingested — `preexisting`
+    books never get `ingested_at`, so a check on that column alone misses
+    them."""
+    state = State(tmp_path / "state.db")
+    state.mark_preexisting(1656)
+
+    assert state.already_in_acervo(1656) is True
+
+
+def test_a_book_the_agent_removed_is_not_in_the_acervo(tmp_path):
+    """A book removed for bad coverage must be ingestable again — otherwise a
+    bad parse would lock the acervo out of that book forever."""
+    state = State(tmp_path / "state.db")
+    state.mark_ingested(2680)
+    state.mark_removed(2680)
+
+    assert state.already_in_acervo(2680) is False
+
+
+def test_a_merely_discovered_book_is_not_in_the_acervo(tmp_path):
+    """`discover` writes a row per candidate. A row is not an ingestion."""
+    state = State(tmp_path / "state.db")
+    state.allow(11, "alice")
+    state.note_book(11, "Alice", "alice")
+
+    assert state.already_in_acervo(11) is False

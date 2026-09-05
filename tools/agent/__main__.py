@@ -38,7 +38,7 @@ def should_stop(stop_file: Path) -> bool:
 def run_forever(llm, acervo, state: State, stop_file: Path,
                 sleep: Callable[[float], None] = time.sleep,
                 between_episodes: Callable[[], None] | None = None,
-                max_calls: int = 40, pause: float = 2.0,
+                max_calls: int = 200, pause: float = 2.0,
                 backoff_start: float = 5.0, backoff_max: float = 300.0) -> int:
     """Run episodes back to back until told to stop. Returns episodes run.
 
@@ -122,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default="qwen3.8-9b-distill")
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE)
     parser.add_argument("--stop-file", type=Path, default=DEFAULT_STOP)
-    parser.add_argument("--max-calls", type=int, default=40)
+    parser.add_argument("--max-calls", type=int, default=200)
     args = parser.parse_args(argv)
 
     state = State(args.state)

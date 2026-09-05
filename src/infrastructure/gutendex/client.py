@@ -139,12 +139,18 @@ class GutendexSource:
         raise RuntimeError("HTML unavailable:\n  " + "\n  ".join(errors))
 
     def search(self, term: str = "", language: Optional[str] = None,
-              topic: Optional[str] = None, limit: int = 5,
-              refresh: bool = False) -> List[dict]:
-        """Raw search results (title/author via `term`, subject/shelf via `topic`).
+              topic: Optional[str] = None,
+              refresh: bool = False) -> Dict[str, Any]:
+        """One page, whole, as Gutendex answered it (title/author via `term`,
+        subject/shelf via `topic`).
 
-        Each page is cached on its own, so following `next` costs the network
-        once and disk afterwards. `refresh=True` re-asks Gutendex.
+        The envelope is returned rather than just `results`, because `count`
+        and `next` are how a caller learns there is more without paying for
+        another request. There is no page-size parameter to pass on — a list
+        response carries up to 32 results and that is fixed — so the old
+        `limit` was a truncation applied here, after the page had already been
+        fetched. It is gone: nothing paid for is discarded, and `next` is
+        reported rather than followed. `refresh=True` re-asks Gutendex.
         """
         params: Dict[str, Any] = {}
         if term:
@@ -153,20 +159,13 @@ class GutendexSource:
             params["languages"] = language
         if topic:
             params["topic"] = topic
-        raw: List[dict] = []
-        url: Optional[str] = self.api_url
-        while url and len(raw) < limit:
-            data = self._get_json_cached(
-                url, params=params if url == self.api_url else None, refresh=refresh)
-            raw.extend(data.get("results", []))
-            url = data.get("next")
-            params = {}
-        return raw[:limit]
+        return self._get_json_cached(self.api_url, params=params, refresh=refresh)
 
     def search_one(self, term: str, language: Optional[str] = None,
                    refresh: bool = False) -> dict:
         """First search result for a free-text reference. Raises `LookupError` if none."""
-        results = self.search(term, language=language, limit=1, refresh=refresh)
+        results = self.search(term, language=language,
+                              refresh=refresh).get("results", [])
         if not results:
             raise LookupError(f"nothing found for {term!r}")
         return results[0]
@@ -178,26 +177,32 @@ class GutendexSource:
             return int(reference)
         return self.search_one(str(reference), language=language, refresh=refresh)["id"]
 
-    def discover(self, term: str, language: Optional[str] = None, limit: int = 10,
-                 refresh: bool = False) -> list[dict]:
+    def discover(self, term: str, language: Optional[str] = None,
+                 refresh: bool = False) -> Dict[str, Any]:
         """Search in two fronts (search and topic) and merge by id.
 
         `search` matches author and title; `topic` matches subject and shelf. A thematic
         term like "stoic philosophy" only appears via the latter.
+
+        Two requests, one per front, and every row they returned. `fronts`
+        carries each front's `count` and `next` — what a caller used to learn
+        by asking for a bigger `limit` and paying for another page.
         """
         found: dict[int, dict] = {}
+        fronts: Dict[str, Any] = {}
         for param in ("search", "topic"):
-            raw = self.search(
+            answer = self.search(
                 term if param == "search" else "",
                 language=language,
                 topic=term if param == "topic" else None,
-                limit=limit,
                 refresh=refresh,
             )
-            for item in raw:
+            fronts[param] = {"count": answer.get("count", 0),
+                             "next": answer.get("next")}
+            for item in answer.get("results", []):
                 found.setdefault(item["id"], item)
 
         ordered = sorted(
             found.values(), key=lambda d: d.get("download_count", 0), reverse=True
         )
-        return ordered[:limit]
+        return {"results": ordered, "fronts": fronts}
