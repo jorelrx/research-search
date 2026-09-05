@@ -50,6 +50,43 @@ def test_ingest_of_a_book_discover_never_returned_is_refused(state):
     assert acervo.calls == []
 
 
+def test_ingesting_a_book_the_acervo_already_has_is_refused(state):
+    """Prevents: a wasted cycle. The API would no-op the job (`IngestBook`
+    skips a `completed` book), but the agent would still spend a tool call, a
+    job and a polling wait to find that out."""
+    acervo = FakeAcervo(ingest={"job_id": "job-1"})
+    toolbox = box(acervo, state)
+    state.allow(2680, "stoicism")
+    state.mark_preexisting(2680)
+
+    result = toolbox.call("ingest", {"book_id": 2680})
+
+    assert "error" in result
+    assert "another" in result["error"]
+    assert acervo.calls == []
+
+
+def test_ingesting_a_book_the_agent_itself_brought_in_is_refused(state):
+    acervo = FakeAcervo(ingest={"job_id": "job-1"})
+    toolbox = box(acervo, state)
+    state.allow(2680, "stoicism")
+    state.mark_ingested(2680)
+
+    assert "error" in toolbox.call("ingest", {"book_id": 2680})
+
+
+def test_a_removed_book_can_be_ingested_again(state):
+    """A book removed for bad coverage must stay ingestable — a reparse may
+    well succeed where the first one failed."""
+    acervo = FakeAcervo(ingest={"job_id": "job-1"})
+    toolbox = box(acervo, state)
+    state.allow(2680, "stoicism")
+    state.mark_ingested(2680)
+    state.mark_removed(2680)
+
+    assert "error" not in toolbox.call("ingest", {"book_id": 2680})
+
+
 def test_discover_puts_its_candidates_on_the_allowlist(state):
     acervo = FakeAcervo(discover={"query": "stoicism", "candidates": [
         {"id": 2680, "title": "Meditations", "authors": ["Aurelius"],

@@ -233,6 +233,12 @@ class Toolbox:
         if not self.state.is_allowed(book_id):
             print(f"[toolbox] ingest refused: {book_id} not allowlisted", flush=True)
             return {"error": _not_discovered(book_id)}
+        if self.state.already_in_acervo(book_id):
+            print(f"[toolbox] ingest refused: {book_id} already in the acervo",
+                  flush=True)
+            return {"error": f"the acervo already has book {book_id}. Ingest "
+                             f"another candidate from your discover results "
+                             f"instead — one whose `ingested` is false."}
         result = self.acervo.ingest(book_id, bool(args.get("reingest", False)))
         self.state.mark_ingested(book_id)
         if result.get("job_id"):
