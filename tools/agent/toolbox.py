@@ -46,7 +46,7 @@ TOOLS: list[dict] = [
             {"q": {"type": "string"}, "book": {"type": "integer"}}, ["q"]),
     _schema("list_books", "Every book in the acervo, with ingestion stage and "
                           "dense-index health.", {}, []),
-    _schema("get_book", "One book's detail: coverage, warnings, dense health.",
+    _schema("get_book", "One book's detail: title, authors, dense index health.",
             {"book_id": {"type": "integer"}}, ["book_id"]),
     _schema("get_fragment", "Read one passage in full, with its neighbours.",
             {"book_id": {"type": "integer"}, "path": {"type": "string"},
@@ -216,7 +216,12 @@ class Toolbox:
                              f"cannot remove it."}
         detail = self.acervo.get_book(book_id)
         dense = str(detail.get("dense", ""))
-        coverage = detail.get("coverage")
+        # `GET /books/{id}` no longer carries `coverage` (it stopped being
+        # persisted state) — re-parse to get a fresh reading, the same way
+        # `_parse_book` does. A live fetch+parse, but this tool is a rarely
+        # invoked admin action, not a hot path.
+        parsed = self.acervo.parse_book(book_id)
+        coverage = parsed.get("coverage")
         dead = _dense_is_dead(dense)
         thin = coverage is not None and float(coverage) < MIN_COVERAGE
         if not (dead or thin):

@@ -66,11 +66,11 @@ def search_books(
             # right — the alternative is a result nothing can be read from.
             continue
         metadata = repository.metadata_for(hit.book_id)
-        catalogue = repository.catalogue_for(hit.book_id)
         books.append(BookMatch(
             book_id=book.id, title=book.title, subtitle=book.subtitle,
             authors=metadata.authors if metadata else [],
-            languages=catalogue["languages"], subjects=catalogue["subjects"],
+            languages=metadata.languages if metadata else [],
+            subjects=metadata.subjects if metadata else [],
             score=hit.score, url=book.gutenberg_url))
     return BookSearchOut(query=q, books=books)
 

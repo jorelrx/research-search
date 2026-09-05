@@ -99,10 +99,20 @@ def build(progress: ProgressReporter | None = None,
     )
 
     vocabulary = VocabularyRepository()
+    try:
+        editorial_roles = vocabulary.editorial_roles()
+        fts_configs = vocabulary.fts_configs()
+    except Exception as error:
+        raise RuntimeError(
+            "acervo-api cannot start: failed to read controlled vocabulary "
+            "from Postgres (editorial roles / FTS configs). Postgres may be "
+            "down or not yet on schema 5.0 — check `acervo infra status` "
+            f"and, if needed, `acervo infra reset`. Original error: {error}"
+        ) from error
     chunking_policy = ChunkingPolicy(
         target=s.fragment_target, ceiling=s.fragment_ceiling, minimum=s.fragment_minimum,
-        editorial_roles=vocabulary.editorial_roles(),
-        fts_configs=vocabulary.fts_configs())
+        editorial_roles=editorial_roles,
+        fts_configs=fts_configs)
 
     ingest_book = IngestBook(
         fetch_book=FetchBook(source=source, parser=parser, progress=progress),
