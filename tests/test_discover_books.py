@@ -13,16 +13,18 @@ class _RecordingSource:
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
-    def discover(self, term, language=None, limit=10, refresh=False):
+    def discover(self, term, language=None, refresh=False):
         self.calls.append({"term": term, "language": language,
-                           "limit": limit, "refresh": refresh})
-        return [{"id": 2680, "title": "Meditations"}]
+                           "refresh": refresh})
+        return {"results": [{"id": 2680, "title": "Meditations"}],
+                "fronts": {"search": {"count": 1, "next": None},
+                           "topic": {"count": 0, "next": None}}}
 
 
 def test_discover_defaults_to_the_cached_answer() -> None:
     source = _RecordingSource()
 
-    DiscoverBooks(source)("stoicism", limit=5)
+    DiscoverBooks(source)("stoicism")
 
     assert source.calls[0]["refresh"] is False
 
@@ -30,13 +32,21 @@ def test_discover_defaults_to_the_cached_answer() -> None:
 def test_refresh_reaches_the_source() -> None:
     source = _RecordingSource()
 
-    DiscoverBooks(source)("stoicism", limit=5, refresh=True)
+    DiscoverBooks(source)("stoicism", refresh=True)
 
     assert source.calls[0]["refresh"] is True
 
 
 def test_results_pass_through_untouched() -> None:
     """The use case returns the raw Gutendex rows; shaping is the router's job."""
-    results = DiscoverBooks(_RecordingSource())("stoicism")
+    answer = DiscoverBooks(_RecordingSource())("stoicism")
 
-    assert results == [{"id": 2680, "title": "Meditations"}]
+    assert answer["results"] == [{"id": 2680, "title": "Meditations"}]
+
+
+def test_the_fronts_envelope_reaches_the_caller() -> None:
+    """`count` and `next` are the whole replacement for the old `limit` — a
+    use case that dropped them would put the caller back to guessing."""
+    answer = DiscoverBooks(_RecordingSource())("stoicism")
+
+    assert answer["fronts"]["search"] == {"count": 1, "next": None}

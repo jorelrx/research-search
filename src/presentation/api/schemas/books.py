@@ -112,9 +112,21 @@ class CandidateOut(BaseModel):
     ingested: bool = False
 
 
+class FrontOut(BaseModel):
+    """What one Gutendex front answered beyond the rows themselves.
+
+    `count` is everything it has for the term, `next` the page after the one
+    served. Together they replace the old `limit`: the caller sees how deep
+    the catalogue goes without a second request being made on its behalf.
+    """
+    count: int = 0
+    next: str | None = None
+
+
 class DiscoverOut(BaseModel):
     query: str
     candidates: list[CandidateOut] = []
+    fronts: dict[str, FrontOut] = {}
 
 
 class ParseOut(BaseModel):

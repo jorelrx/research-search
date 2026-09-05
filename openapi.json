@@ -399,16 +399,16 @@
                         }
                     },
                     {
-                        "name": "limit",
+                        "name": "refresh",
                         "in": "query",
                         "required": false,
                         "schema": {
-                            "type": "integer",
-                            "maximum": 50,
-                            "minimum": 1,
-                            "default": 10,
-                            "title": "Limit"
-                        }
+                            "type": "boolean",
+                            "description": "Re-ask Gutendex instead of serving the cached answer, and rewrite the cache entry.",
+                            "default": false,
+                            "title": "Refresh"
+                        },
+                        "description": "Re-ask Gutendex instead of serving the cached answer, and rewrite the cache entry."
                     }
                 ],
                 "responses": {
@@ -981,6 +981,7 @@
                     "jobs"
                 ],
                 "summary": "List Jobs",
+                "description": "Newest first, narrowed by the columns the job table actually has.\n\nTyped as the enums on purpose: a misspelt `state` is a 422 rather than an\nempty list, which a caller would read as \"no such jobs\" and believe.",
                 "operationId": "list_jobs_jobs_get",
                 "parameters": [
                     {
@@ -991,6 +992,54 @@
                             "type": "integer",
                             "default": 50,
                             "title": "Limit"
+                        }
+                    },
+                    {
+                        "name": "state",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/components/schemas/JobState"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "State"
+                        }
+                    },
+                    {
+                        "name": "kind",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/components/schemas/JobKind"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Kind"
+                        }
+                    },
+                    {
+                        "name": "book_id",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "anyOf": [
+                                {
+                                    "type": "integer"
+                                },
+                                {
+                                    "type": "null"
+                                }
+                            ],
+                            "title": "Book Id"
                         }
                     }
                 ],
@@ -1218,45 +1267,42 @@
                         ],
                         "title": "Publication Year"
                     },
-                    "coverage": {
-                        "anyOf": [
-                            {
-                                "type": "number"
-                            },
-                            {
-                                "type": "null"
-                            }
-                        ],
-                        "title": "Coverage"
-                    },
-                    "parse_strategy": {
-                        "type": "string",
-                        "title": "Parse Strategy",
-                        "default": ""
-                    },
-                    "confidence": {
-                        "anyOf": [
-                            {
-                                "type": "number"
-                            },
-                            {
-                                "type": "null"
-                            }
-                        ],
-                        "title": "Confidence"
-                    },
-                    "warnings": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array",
-                        "title": "Warnings",
-                        "default": []
-                    },
                     "url": {
                         "type": "string",
                         "title": "Url",
                         "default": ""
+                    },
+                    "editors": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Editors",
+                        "default": []
+                    },
+                    "shelves": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Shelves",
+                        "default": []
+                    },
+                    "summaries": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "title": "Summaries",
+                        "default": []
+                    },
+                    "formats": {
+                        "additionalProperties": {
+                            "type": "string"
+                        },
+                        "type": "object",
+                        "title": "Formats",
+                        "default": {}
                     }
                 },
                 "type": "object",
@@ -1502,6 +1548,14 @@
                         "type": "array",
                         "title": "Candidates",
                         "default": []
+                    },
+                    "fronts": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/FrontOut"
+                        },
+                        "type": "object",
+                        "title": "Fronts",
+                        "default": {}
                     }
                 },
                 "type": "object",
@@ -1577,22 +1631,6 @@
                         "title": "Voice",
                         "default": ""
                     },
-                    "synthetic": {
-                        "type": "boolean",
-                        "title": "Synthetic",
-                        "default": false
-                    },
-                    "confidence": {
-                        "anyOf": [
-                            {
-                                "type": "number"
-                            },
-                            {
-                                "type": "null"
-                            }
-                        ],
-                        "title": "Confidence"
-                    },
                     "fragment_count": {
                         "type": "integer",
                         "title": "Fragment Count"
@@ -1600,6 +1638,11 @@
                     "word_count": {
                         "type": "integer",
                         "title": "Word Count"
+                    },
+                    "paragraph_count": {
+                        "type": "integer",
+                        "title": "Paragraph Count",
+                        "default": 0
                     },
                     "children": {
                         "items": {
@@ -1760,6 +1803,29 @@
                 ],
                 "title": "FragmentPageOut"
             },
+            "FrontOut": {
+                "properties": {
+                    "count": {
+                        "type": "integer",
+                        "title": "Count",
+                        "default": 0
+                    },
+                    "next": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "title": "Next"
+                    }
+                },
+                "type": "object",
+                "title": "FrontOut",
+                "description": "What one Gutendex front answered beyond the rows themselves.\n\n`count` is everything it has for the term, `next` the page after the one\nserved. Together they replace the old `limit`: the caller sees how deep\nthe catalogue goes without a second request being made on its behalf."
+            },
             "HTTPValidationError": {
                 "properties": {
                     "detail": {
@@ -1807,6 +1873,15 @@
                     "events"
                 ],
                 "title": "JobAccepted"
+            },
+            "JobKind": {
+                "type": "string",
+                "enum": [
+                    "ingest",
+                    "reindex",
+                    "backfill"
+                ],
+                "title": "JobKind"
             },
             "JobListOut": {
                 "properties": {
@@ -1969,6 +2044,17 @@
                     "state"
                 ],
                 "title": "JobOut"
+            },
+            "JobState": {
+                "type": "string",
+                "enum": [
+                    "queued",
+                    "running",
+                    "completed",
+                    "failed",
+                    "cancelled"
+                ],
+                "title": "JobState"
             },
             "ParseOut": {
                 "properties": {

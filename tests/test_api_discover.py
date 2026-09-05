@@ -12,12 +12,16 @@ class FakeDiscover:
     def __init__(self) -> None:
         self.refresh = None
 
-    def __call__(self, term, limit=5, refresh=False):
+    def __call__(self, term, refresh=False):
         self.refresh = refresh
-        return [{"id": 2680, "title": "Meditations",
-                 "authors": ["Marcus Aurelius"], "languages": ["en"],
-                 "subjects": ["Ethics"], "download_count": 12000,
-                 "ingested": False}]
+        return {
+            "results": [{"id": 2680, "title": "Meditations",
+                         "authors": ["Marcus Aurelius"], "languages": ["en"],
+                         "subjects": ["Ethics"], "download_count": 12000,
+                         "ingested": False}],
+            "fronts": {"search": {"count": 1287, "next": "https://x/?page=2"},
+                       "topic": {"count": 8, "next": None}},
+        }
 
 
 class FakeParse:
@@ -55,6 +59,15 @@ def test_discover_returns_candidates(client) -> None:
     assert body["candidates"][0]["ingested"] is False
 
 
+def test_discover_reports_how_much_each_front_has(client) -> None:
+    """The replacement for the `limit` this endpoint used to take: instead of
+    capping the list, it says what Gutendex holds and where the next page is."""
+    body = client.get("/discover", params={"q": "stoicism"}).json()
+
+    assert body["fronts"]["search"] == {"count": 1287, "next": "https://x/?page=2"}
+    assert body["fronts"]["topic"] == {"count": 8, "next": None}
+
+
 def test_discover_needs_a_term(client) -> None:
     assert client.get("/discover").status_code == 422
 
@@ -84,11 +97,10 @@ def test_discover_reports_real_ingestion_status(client, monkeypatch) -> None:
     from presentation.api.routers import gutendex
 
     class TwoCandidates:
-        def __call__(self, term, limit=5, refresh=False):
-            return [
-                {"id": 2680, "title": "Meditations"},
-                {"id": 1656, "title": "Mother Night"},
-            ]
+        def __call__(self, term, refresh=False):
+            return {"results": [{"id": 2680, "title": "Meditations"},
+                                {"id": 1656, "title": "Mother Night"}],
+                    "fronts": {}}
 
     class OneIngested:
         def get(self, book_id):
