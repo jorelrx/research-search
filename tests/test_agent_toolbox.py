@@ -822,6 +822,53 @@ def test_the_unanswered_file_does_not_repeat_a_question(state, tmp_path):
 # -- schema hygiene ------------------------------------------------------
 
 
+# -- blank question text --------------------------------------------------
+
+
+def test_recording_a_blank_question_is_refused(state):
+    """Prevents: an empty question creating a curriculum row. That row would
+    become the oldest open question forever (never answerable to
+    'answered'), so every later `run_episode` bootstraps onto it via
+    `assign_question("")` — a no-op, since `question_text` starts falsy —
+    which durably disables `_end_episode`'s gate (`if self.question_text and
+    ...` is falsy for "") in every future episode."""
+    toolbox = box(FakeAcervo(), state)
+
+    result = toolbox.call("record", {"question": "", "language": "en",
+                                     "kind": "concept", "verdict": "empty"})
+
+    assert "error" in result
+    assert state.counts()["questions"] == 0
+
+
+def test_recording_a_whitespace_only_question_is_refused(state):
+    """Same damage as the empty-string case: `"" == "   "` is False, but both
+    are equally meaningless as a curriculum entry, and both leave
+    `question_text` permanently falsy through `assign_question`."""
+    toolbox = box(FakeAcervo(), state)
+
+    result = toolbox.call("record", {"question": "   \t  ", "language": "en",
+                                     "kind": "concept", "verdict": "empty"})
+
+    assert "error" in result
+    assert state.counts()["questions"] == 0
+
+
+def test_record_normalises_incidental_whitespace_in_the_question_text(state):
+    """Prevents: a question stored with stray leading/trailing/doubled
+    whitespace creating a second curriculum row later when the model (or a
+    human reading the digest back) retypes the same question with different
+    incidental spacing — the same normalisation `_log_unanswered` already
+    applies to the write-off file, extended to what gets stored."""
+    toolbox = box(FakeAcervo(), state)
+
+    toolbox.call("record", {"question": "  What   is amor fati?  ",
+                            "language": "en", "kind": "concept",
+                            "verdict": "empty"})
+
+    assert state.open_questions()[0].text == "What is amor fati?"
+
+
 def test_every_declared_tool_is_callable_and_every_callable_is_declared(state):
     toolbox = box(FakeAcervo(), state)
     declared = {tool["function"]["name"] for tool in TOOLS}

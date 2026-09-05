@@ -380,7 +380,18 @@ class Toolbox:
         verdict = str(args["verdict"])
         if verdict not in _VERDICTS:
             return {"error": f"verdict must be one of {', '.join(_VERDICTS)}"}
-        text = str(args["question"])
+        # Normalised the same way `_log_unanswered` already normalises its own
+        # input, and checked before anything below reads `text`: an empty or
+        # whitespace-only question would otherwise create a curriculum row
+        # that stays open forever (never answerable) and, once `run_episode`
+        # bootstraps onto it, permanently disables the `end_episode` gate —
+        # `assign_question("")` is a no-op since `question_text` starts
+        # falsy, and `if self.question_text and ...` is falsy for "".
+        text = " ".join(str(args["question"]).split())
+        if not text:
+            return {"error": "the question needs actual text — an empty or "
+                             "whitespace-only string cannot be recorded or "
+                             "assigned as the episode's question."}
         already_probed = self.state.find_question(text)
         is_episode_question = bool(self.question_text) and \
             text == self.question_text
