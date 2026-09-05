@@ -586,6 +586,12 @@ voltam.
   `FlagEmbedding`, `torch`, `requests`, `openai`, `dotenv`, `spacy`, `gliner`,
   `glirel`, `rich`) inside `domain/`. `tests/test_stores.py` guards the same line for
   the whole of `src/`.
+- **Nenhum teste chama gutendex.com ou gutenberg.org.** A regra é imposta, não
+  combinada: a fixture autouse `no_external_calls` (`tests/conftest.py`) remenda
+  o transporte do `requests` e do `urllib` e levanta `ExternalCallInTest` para
+  esses dois hosts. Quem exercita a fonte substitui o fetch (`_get_json`,
+  `fetch_html`) ou lê de `.cache_gutendex/`. Postgres, Qdrant, `acervo-api` e o
+  LM Studio continuam alcançáveis — é dos testes `live` que eles vivem.
 - `presentation/container.py` is the single composition root — new use cases get
   wired there, not scattered `if __name__ == "__main__"` instantiation.
 - New dependencies go in `requirements.txt`; `domain/` itself stays stdlib-only even
