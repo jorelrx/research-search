@@ -8,7 +8,7 @@ import pytest
 
 from agent.acervo import AcervoError, AcervoUnavailable
 from agent.state import State
-from agent.toolbox import TOOLS, Toolbox
+from agent.toolbox import MAX_CYCLES, TOOLS, Toolbox
 
 
 class FakeAcervo:
@@ -633,6 +633,84 @@ def test_bootstrapping_onto_a_question_probed_in_an_earlier_episode_does_not_buy
                             "kind": "concept", "verdict": "weak", "note": ""})
 
     assert toolbox.cycles == 0
+
+
+# -- giving up after ten cycles ------------------------------------------
+
+
+def _exhaust(toolbox, state, question="What is amor fati?"):
+    """Drive the episode's question through MAX_CYCLES failed cycles."""
+    args = {"question": question, "language": "en", "kind": "concept",
+            "verdict": "empty", "note": ""}
+    toolbox.call("record", args)
+    for n in range(MAX_CYCLES):
+        state.allow(1000 + n, "stoicism")
+        toolbox.call("ingest", {"book_id": 1000 + n})
+        toolbox.call("job_status", {"job_id": f"job-{n}"})
+        toolbox.call("record", {**args, "verdict": "weak"})
+
+
+def _exhausting_acervo(job_ids):
+    """An acervo whose `ingest` hands out a fresh job id each time."""
+    class _Acervo(FakeAcervo):
+        def ingest(self, book_id, reingest=False):
+            self.calls.append(("ingest", (book_id,), {}))
+            return {"job_id": job_ids.pop(0)}
+    return _Acervo(job_status={"state": "completed", "kind": "ingest"})
+
+
+def test_ten_failed_cycles_release_the_episode(state, tmp_path):
+    """The escape hatch: a question the acervo cannot answer must not hold the
+    agent forever."""
+    acervo = _exhausting_acervo([f"job-{n}" for n in range(MAX_CYCLES)])
+    toolbox = Toolbox(acervo=acervo, state=state,
+                      episode_id=state.start_episode(),
+                      unanswered_file=tmp_path / "unanswered.txt")
+    toolbox.assign_question("What is amor fati?")
+    _exhaust(toolbox, state)
+
+    assert toolbox.cycles == MAX_CYCLES
+    assert "error" not in toolbox.call("end_episode", {"note": "gave up"})
+
+
+def test_a_question_written_off_lands_in_the_unanswered_file(state, tmp_path):
+    """Prevents: the give-up being invisible. A `weak` verdict is never logged
+    by the API — only an empty 200 is — so for those this write is the only
+    record that the acervo was asked and could not answer."""
+    path = tmp_path / "unanswered.txt"
+    acervo = _exhausting_acervo([f"job-{n}" for n in range(MAX_CYCLES)])
+    toolbox = Toolbox(acervo=acervo, state=state,
+                      episode_id=state.start_episode(), unanswered_file=path)
+    toolbox.assign_question("What is amor fati?")
+    _exhaust(toolbox, state)
+
+    assert path.read_text(encoding="utf-8") == "What is amor fati?\n"
+
+
+def test_the_written_off_question_stays_open_in_the_curriculum(state, tmp_path):
+    """The acervo grows. What cannot be answered today may be answerable in
+    twenty books, so giving up is not a terminal verdict."""
+    acervo = _exhausting_acervo([f"job-{n}" for n in range(MAX_CYCLES)])
+    toolbox = Toolbox(acervo=acervo, state=state,
+                      episode_id=state.start_episode(),
+                      unanswered_file=tmp_path / "unanswered.txt")
+    toolbox.assign_question("What is amor fati?")
+    _exhaust(toolbox, state)
+
+    assert [q.text for q in state.open_questions()] == ["What is amor fati?"]
+
+
+def test_the_unanswered_file_does_not_repeat_a_question(state, tmp_path):
+    """Same contract as `FileUnansweredLog`: one line per question, ever."""
+    path = tmp_path / "unanswered.txt"
+    path.write_text("What is amor fati?\n", encoding="utf-8")
+    acervo = _exhausting_acervo([f"job-{n}" for n in range(MAX_CYCLES)])
+    toolbox = Toolbox(acervo=acervo, state=state,
+                      episode_id=state.start_episode(), unanswered_file=path)
+    toolbox.assign_question("What is amor fati?")
+    _exhaust(toolbox, state)
+
+    assert path.read_text(encoding="utf-8") == "What is amor fati?\n"
 
 
 # -- schema hygiene ------------------------------------------------------

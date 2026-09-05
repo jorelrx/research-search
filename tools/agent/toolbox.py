@@ -8,6 +8,7 @@ whole reason this file exists rather than a longer system prompt.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Callable
 
 from .acervo import Acervo, AcervoError, AcervoUnavailable
@@ -29,6 +30,13 @@ _TERMINAL_JOB_STATES = ("completed", "failed", "cancelled")
 #: A cycle is one round of "ingest something, then ask again"; the first
 #: verdict, the one that finds the gap, is not a cycle.
 MAX_CYCLES = 10
+
+#: Where a question written off after `MAX_CYCLES` is recorded. Same file and
+#: same format as `src/infrastructure/logging/unanswered_log.py`, which the
+#: API writes on an empty 200 from `GET /search`: one bare question per line,
+#: no timestamp, deduplicated. Kept in step by hand — `tools/agent/` imports
+#: nothing from `src/`.
+UNANSWERED_FILE = Path("dados/unanswered_questions.txt")
 
 
 def _schema(name: str, description: str, properties: dict,
@@ -103,10 +111,12 @@ TOOLS: list[dict] = [
 
 
 class Toolbox:
-    def __init__(self, acervo: Acervo, state: State, episode_id: int) -> None:
+    def __init__(self, acervo: Acervo, state: State, episode_id: int,
+                 unanswered_file: Path = UNANSWERED_FILE) -> None:
         self.acervo = acervo
         self.state = state
         self.episode_id = episode_id
+        self.unanswered_file = unanswered_file
         self.finished = False
         self.closing_note = ""
         self.unavailable_streak = 0
@@ -315,6 +325,28 @@ class Toolbox:
         self._counted_jobs.add(job_id)
         self.ingestions_since_verdict += 1
 
+    def _log_unanswered(self, question: str) -> None:
+        """Record a question the agent could not answer in ten cycles.
+
+        Deduplicating on read rather than tracking what was written: the API
+        writes to this same file from its own process, so the only honest
+        check is against the file as it stands right now.
+        """
+        clean = " ".join(question.split())
+        if not clean:
+            return
+        path = self.unanswered_file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        existing = set()
+        if path.exists():
+            existing = {line.strip() for line
+                        in path.read_text(encoding="utf-8").splitlines()
+                        if line.strip()}
+        if clean in existing:
+            return
+        with path.open("a", encoding="utf-8") as file:
+            file.write(clean + "\n")
+
     def _record(self, args: dict) -> dict:
         verdict = str(args["verdict"])
         if verdict not in _VERDICTS:
@@ -351,6 +383,8 @@ class Toolbox:
                 self.question_answered = True
             elif is_episode_question and already_probed is not None:
                 self.cycles += 1
+                if self.cycles >= MAX_CYCLES:
+                    self._log_unanswered(text)
             self.ingestions_since_verdict = 0
         return {"question_id": question_id, "verdict": verdict}
 
