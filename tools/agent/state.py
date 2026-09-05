@@ -236,6 +236,22 @@ class State:
             "AND removed_at IS NULL AND preexisting = 0",
             (book_id,)).fetchone() is not None
 
+    def already_in_acervo(self, book_id: int) -> bool:
+        """True when the acervo holds this book right now, however it got there.
+
+        Deliberately wider than `agent_ingested`, which answers a question
+        about *provenance* (may the agent reindex or remove this?). Here the
+        question is about *presence*, and the two flags that carry it are
+        disjoint: `mark_ingested` sets `ingested_at` and leaves `preexisting`
+        at 0, `mark_preexisting` sets `preexisting` and never sets
+        `ingested_at`. Checking either column alone misses half the books.
+        """
+        return self.db.execute(
+            "SELECT 1 FROM book WHERE id = ? AND ("
+            "  preexisting = 1"
+            "  OR (ingested_at IS NOT NULL AND removed_at IS NULL))",
+            (book_id,)).fetchone() is not None
+
     def books(self) -> list[dict]:
         return [dict(row) for row in self.db.execute(
             "SELECT * FROM book ORDER BY id").fetchall()]
