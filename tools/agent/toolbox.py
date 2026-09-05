@@ -349,7 +349,7 @@ class Toolbox:
         if text == self.question_text:
             if verdict == "answered":
                 self.question_answered = True
-            elif already_probed is not None:
+            elif is_episode_question and already_probed is not None:
                 self.cycles += 1
             self.ingestions_since_verdict = 0
         return {"question_id": question_id, "verdict": verdict}

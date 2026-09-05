@@ -501,6 +501,9 @@ def test_a_second_verdict_without_an_ingestion_is_refused(state):
 
 
 def test_a_second_verdict_after_a_completed_ingestion_counts_a_cycle(state):
+    """Prevents: the ingestion gate silently blocking every re-verdict forever
+    — a completed ingestion must actually unlock the next verdict, not just
+    keep refusing it under a different excuse."""
     acervo = FakeAcervo(ingest={"job_id": "job-1"},
                         job_status={"state": "completed", "kind": "ingest"})
     toolbox = box(acervo, state)
@@ -570,6 +573,9 @@ def test_answering_the_question_does_not_count_a_cycle(state):
 
 
 def test_end_episode_is_allowed_once_the_question_is_answered(state):
+    """Prevents: an `answered` verdict on the episode's question failing to
+    lift the end-episode gate, leaving the agent stuck driving cycles against
+    a question it already resolved."""
     acervo = FakeAcervo(ingest={"job_id": "job-1"},
                         job_status={"state": "completed", "kind": "ingest"})
     toolbox = box(acervo, state)
@@ -607,6 +613,26 @@ def test_the_first_question_recorded_becomes_the_episode_question(state):
 
     assert toolbox.question_text == "What is amor fati?"
     assert "error" in toolbox.call("end_episode", {"note": "bye"})
+
+
+def test_bootstrapping_onto_a_question_probed_in_an_earlier_episode_does_not_buy_a_free_cycle(state):
+    """Prevents: a question already probed (but not answered) in an earlier
+    episode bootstrapping into this episode's question through a plain
+    re-verdict, and that re-verdict spending a cycle for free. Because
+    `is_episode_question` is computed before the bootstrap happens, it is
+    False the moment the ingestion gate is checked — so without gating the
+    cycle increment on it too, this path recorded a verdict, took the
+    episode's slot, and counted a cycle in the same call, without the gate
+    ever getting a chance to refuse it. One of the ten cycles gone for
+    nothing ingested, every episode that starts against a question like this."""
+    question_id = state.add_question("What is amor fati?", "en", "concept")
+    state.record_probe(question_id, None, None, "weak", "from an earlier episode")
+    toolbox = box(FakeAcervo(), state)
+
+    toolbox.call("record", {"question": "What is amor fati?", "language": "en",
+                            "kind": "concept", "verdict": "weak", "note": ""})
+
+    assert toolbox.cycles == 0
 
 
 # -- schema hygiene ------------------------------------------------------
