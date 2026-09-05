@@ -126,8 +126,8 @@ class Acervo:
     def get_fragment(self, book_id: int, path: str, radius: int = 1) -> dict:
         return self._get(f"/books/{book_id}/fragments/{path}", {"radius": radius})
 
-    def discover(self, q: str, limit: int = 10) -> dict:
-        return self._get("/discover", {"q": q, "limit": limit})
+    def discover(self, q: str) -> dict:
+        return self._get("/discover", {"q": q})
 
     def parse_book(self, book_id: int, tree: bool = False) -> dict:
         return self._get(f"/books/{book_id}/parse", {"tree": tree})

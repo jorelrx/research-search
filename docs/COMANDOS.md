@@ -170,11 +170,15 @@ veredictos de `acervo infra status`: `ok`, `DEAD`, `N/256` ou `empty`.
 | Parâmetro | Obrigatório | O que faz |
 |---|---|---|
 | `q` | sim | Termo de busca — casa **título/autor** e **assunto/estante**, funde por id, ordena por `download_count`. |
-| `limit` | não (padrão 10, máx 50) | Quantos resultados trazer. |
 | `refresh` | não (padrão `false`) | `true` re-consulta o Gutendex e reescreve o cache em disco, em vez de responder do que já está lá. |
 
+Não há `limit`: o Gutendex não tem parâmetro de tamanho de página (fixa em 32),
+então qualquer teto seria uma truncagem de uma página já baixada. Vem tudo o
+que as duas frentes responderam, e `fronts` diz quanto cada uma tem no total e
+onde está a página seguinte.
+
 ```bash
-curl -s "localhost:8000/discover?q=plato&limit=5"
+curl -s "localhost:8000/discover?q=plato"
 ```
 
 ```json
@@ -183,7 +187,9 @@ curl -s "localhost:8000/discover?q=plato&limit=5"
    "subjects":["Justice -- Early works to 1800","..."],"download_count":34962,"ingested":true},
   {"id":1636,"title":"Phaedrus","authors":["Plato"],"languages":["en"],"subjects":["..."],
    "download_count":30436,"ingested":false}
-]}
+],
+ "fronts":{"search":{"count":312,"next":"https://gutendex.com/books/?page=2&search=plato"},
+           "topic":{"count":41,"next":"https://gutendex.com/books/?page=2&topic=plato"}}}
 ```
 
 `ingested` é decidido contra o catálogo do próprio acervo (`GET /books`), nunca

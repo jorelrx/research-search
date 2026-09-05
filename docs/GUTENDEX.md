@@ -188,7 +188,7 @@ lista de tentativas: primeiro toda URL de `formats` cujo MIME comece com
 descompactadas em memória (`extract_html_from_zip`). Só levanta `RuntimeError`
 quando **todas** falham, e a mensagem lista cada erro.
 
-**Busca em duas frentes.** `discover(term, language, limit)` chama a API duas
+**Busca em duas frentes.** `discover(term, language)` chama a API duas
 vezes — uma com `search=<term>`, outra com `topic=<term>` — funde por id e
 ordena por `download_count` decrescente. É a resposta direta ao fato de que
 `search` só vê autor/título e `topic` só vê assunto/estante: sem as duas
@@ -196,13 +196,22 @@ chamadas, metade das perguntas plausíveis não acha nada. São duas entradas de
 cache distintas, então o segundo `discover` do mesmo termo não faz nenhuma das
 duas.
 
+Devolve `{"results": [...], "fronts": {"search": {...}, "topic": {...}}}`, onde
+cada frente carrega o `count` e o `next` que o Gutendex respondeu.
+
 **Referência textual → id.** `resolve_id` aceita um id numérico e o devolve
 como está, ou trata a entrada como termo de busca e devolve o `id` do primeiro
 resultado.
 
-A paginação fica dentro de `search`: ele segue `next` até juntar `limit`
-resultados, mandando os parâmetros **só na primeira requisição** (as URLs de
-`next` já os carregam).
+**Uma requisição por consulta, e nenhum resultado descartado.** `search`
+devolve o envelope inteiro (`count`, `next`, `previous`, `results`) de uma
+única página. Não segue `next` e não corta a lista: como o tamanho da página é
+fixo em 32 e não existe parâmetro para mudá-lo, qualquer teto seria uma
+truncagem de uma página **já paga** — jogar fora 27 dos 32 resultados e
+precisar de outra requisição para tê-los de volta. Havia um argumento `limit`
+que fazia exatamente isso (e, quando pequeno, ainda mandava `search` seguir
+`next` para juntar linhas que depois descartava); foi removido. Quem quer saber
+o que ficou para trás lê `count` e `next` da resposta.
 
 ### Pela API HTTP daqui
 
@@ -210,7 +219,7 @@ Dois endpoints do `acervo-api` alcançam o Gutendex; todo o resto é local.
 
 ```bash
 # busca no catálogo do Gutendex (as duas frentes), marcando o que já foi ingerido
-curl "http://127.0.0.1:8000/discover?q=stoic%20philosophy&limit=10"
+curl "http://127.0.0.1:8000/discover?q=stoic%20philosophy"
 
 # o mesmo, ignorando o cache em disco e re-consultando o Gutendex
 curl "http://127.0.0.1:8000/discover?q=stoic%20philosophy&refresh=true"
@@ -222,7 +231,9 @@ curl "http://127.0.0.1:8000/books/11/parse"
 `GET /discover` (`src/presentation/api/routers/gutendex.py`) achata `authors`
 de `Person` para uma lista de nomes e acrescenta um campo `ingested` — que é
 decidido contra o catálogo **deste** acervo, nunca lido da resposta do
-Gutendex, que não tem como saber o que foi ingerido aqui.
+Gutendex, que não tem como saber o que foi ingerido aqui. Não aceita `limit`:
+devolve todos os candidatos das duas frentes e, em `fronts`, o `count` e o
+`next` de cada uma.
 
 O payload cru do Gutendex é preservado na ingestão em
 `book.source_metadata JSONB`: campo que o Gutendex vier a inventar já estará

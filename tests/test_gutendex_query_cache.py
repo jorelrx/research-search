@@ -49,9 +49,9 @@ def _query_files(tmp_path) -> list:
 def test_first_search_fetches_and_writes_a_cache_entry(tmp_path) -> None:
     source = _CountingSource(str(tmp_path), payload=_envelope(2680, 55317))
 
-    results = source.search("Meditations", limit=5)
+    answer = source.search("Meditations")
 
-    assert [row["id"] for row in results] == [2680, 55317]
+    assert [row["id"] for row in answer["results"]] == [2680, 55317]
     assert len(source.calls) == 1
     files = _query_files(tmp_path)
     assert len(files) == 1
@@ -66,18 +66,18 @@ def test_first_search_fetches_and_writes_a_cache_entry(tmp_path) -> None:
 def test_second_search_reads_the_cache_and_skips_the_network(tmp_path) -> None:
     source = _CountingSource(str(tmp_path), payload=_envelope(2680))
 
-    source.search("Meditations", limit=5)
-    again = source.search("Meditations", limit=5)
+    source.search("Meditations")
+    again = source.search("Meditations")
 
     assert len(source.calls) == 1, "second search must not touch the network"
-    assert [row["id"] for row in again] == [2680]
+    assert [row["id"] for row in again["results"]] == [2680]
 
 
 def test_a_different_term_is_a_different_entry(tmp_path) -> None:
     source = _CountingSource(str(tmp_path))
 
-    source.search("Meditations", limit=5)
-    source.search("Republic", limit=5)
+    source.search("Meditations")
+    source.search("Republic")
 
     assert len(source.calls) == 2
     assert len(_query_files(tmp_path)) == 2
@@ -87,8 +87,8 @@ def test_the_same_term_in_another_language_is_a_different_entry(tmp_path) -> Non
     """Every parameter is part of the key, not just the search term."""
     source = _CountingSource(str(tmp_path))
 
-    source.search("Meditations", limit=5)
-    source.search("Meditations", language="pt", limit=5)
+    source.search("Meditations")
+    source.search("Meditations", language="pt")
 
     assert len(source.calls) == 2
     assert len(_query_files(tmp_path)) == 2
@@ -98,54 +98,50 @@ def test_search_and_topic_are_different_entries(tmp_path) -> None:
     """`discover` asks both fronts for the same word; they must not collide."""
     source = _CountingSource(str(tmp_path))
 
-    source.search("stoicism", limit=5)
-    source.search("", topic="stoicism", limit=5)
+    source.search("stoicism")
+    source.search("", topic="stoicism")
 
     assert len(source.calls) == 2
     assert len(_query_files(tmp_path)) == 2
 
 
-def test_each_page_of_a_paginated_search_is_its_own_entry(tmp_path) -> None:
-    page_two = "https://gutendex.com/books/?page=2"
-    source = _CountingSource(str(tmp_path), pages={
-        API_URL: _envelope(1, 2, next_url=page_two),
-        page_two: _envelope(3, 4),
-    })
+def test_a_page_that_has_a_successor_is_one_entry_not_two(tmp_path) -> None:
+    """`search` reports `next`; it does not follow it (see
+    `tests/test_gutendex_paging.py`), so one query is one cache entry however
+    much Gutendex has behind it."""
+    source = _CountingSource(str(tmp_path), payload=_envelope(
+        1, 2, next_url="https://gutendex.com/books/?page=2"))
 
-    first = source.search("meditations", limit=4)
+    source.search("meditations")
+    again = source.search("meditations")
 
-    assert [row["id"] for row in first] == [1, 2, 3, 4]
-    assert len(source.calls) == 2
-    assert len(_query_files(tmp_path)) == 2
-
-    again = source.search("meditations", limit=4)
-
-    assert len(source.calls) == 2, "both pages must come from disk"
-    assert [row["id"] for row in again] == [1, 2, 3, 4]
+    assert len(source.calls) == 1, "the second call must come off disk"
+    assert len(_query_files(tmp_path)) == 1
+    assert [row["id"] for row in again["results"]] == [1, 2]
 
 
 def test_refresh_bypasses_the_cache_and_rewrites_it(tmp_path) -> None:
     source = _CountingSource(str(tmp_path), payload=_envelope(2680))
 
-    source.search("Meditations", limit=5)
+    source.search("Meditations")
     source.payload = _envelope(2680, 55317)
-    refreshed = source.search("Meditations", limit=5, refresh=True)
+    refreshed = source.search("Meditations", refresh=True)
 
     assert len(source.calls) == 2
-    assert [row["id"] for row in refreshed] == [2680, 55317]
+    assert [row["id"] for row in refreshed["results"]] == [2680, 55317]
     assert len(_query_files(tmp_path)) == 1, "refresh rewrites, it does not add"
 
-    after = source.search("Meditations", limit=5)
+    after = source.search("Meditations")
 
     assert len(source.calls) == 2, "the rewritten entry serves the next call"
-    assert [row["id"] for row in after] == [2680, 55317]
+    assert [row["id"] for row in after["results"]] == [2680, 55317]
 
 
 def test_discover_reuses_both_fronts_on_the_second_call(tmp_path) -> None:
     source = _CountingSource(str(tmp_path), payload=_envelope(2680))
 
-    source.discover("stoicism", limit=5)
-    source.discover("stoicism", limit=5)
+    source.discover("stoicism")
+    source.discover("stoicism")
 
     assert len(source.calls) == 2, "one call per front, then nothing"
 
@@ -153,8 +149,8 @@ def test_discover_reuses_both_fronts_on_the_second_call(tmp_path) -> None:
 def test_discover_refresh_reaches_the_network_again(tmp_path) -> None:
     source = _CountingSource(str(tmp_path), payload=_envelope(2680))
 
-    source.discover("stoicism", limit=5)
-    source.discover("stoicism", limit=5, refresh=True)
+    source.discover("stoicism")
+    source.discover("stoicism", refresh=True)
 
     assert len(source.calls) == 4
 
@@ -163,8 +159,8 @@ def test_no_cache_dir_means_no_query_caching(tmp_path) -> None:
     source = _CountingSource(str(tmp_path))
     source.cache_dir = None
 
-    source.search("Meditations", limit=5)
-    source.search("Meditations", limit=5)
+    source.search("Meditations")
+    source.search("Meditations")
 
     assert len(source.calls) == 2
 
@@ -172,13 +168,13 @@ def test_no_cache_dir_means_no_query_caching(tmp_path) -> None:
 def test_a_corrupt_entry_is_refetched_instead_of_raising(tmp_path) -> None:
     """A half-written file (a crash mid-write) must not poison every later call."""
     source = _CountingSource(str(tmp_path), payload=_envelope(2680))
-    source.search("Meditations", limit=5)
+    source.search("Meditations")
     _query_files(tmp_path)[0].write_text("{not json", encoding="utf-8")
 
-    results = source.search("Meditations", limit=5)
+    answer = source.search("Meditations")
 
     assert len(source.calls) == 2
-    assert [row["id"] for row in results] == [2680]
+    assert [row["id"] for row in answer["results"]] == [2680]
 
 
 def test_non_ascii_round_trips(tmp_path) -> None:
@@ -188,11 +184,11 @@ def test_non_ascii_round_trips(tmp_path) -> None:
                      "subjects": ["Adultério -- Ficção"]}],
     })
 
-    source.search("Machado de Assis", limit=5)
-    again = source.search("Machado de Assis", limit=5)
+    source.search("Machado de Assis")
+    again = source.search("Machado de Assis")
 
     assert len(source.calls) == 1, "the second call must come off disk"
-    assert again[0]["subjects"] == ["Adultério -- Ficção"]
+    assert again["results"][0]["subjects"] == ["Adultério -- Ficção"]
 
 
 def test_an_empty_result_is_cached_like_any_other(tmp_path) -> None:
@@ -200,10 +196,10 @@ def test_an_empty_result_is_cached_like_any_other(tmp_path) -> None:
     answer will not change, and re-asking costs the same seconds as a hit."""
     source = _CountingSource(str(tmp_path), payload=_envelope())
 
-    first = source.search("qwertyuiop", limit=5)
-    again = source.search("qwertyuiop", limit=5)
+    first = source.search("qwertyuiop")
+    again = source.search("qwertyuiop")
 
-    assert first == [] and again == []
+    assert first["results"] == [] and again["results"] == []
     assert len(source.calls) == 1, "an empty answer must not be re-asked"
     assert len(_query_files(tmp_path)) == 1
     entry = json.loads(_query_files(tmp_path)[0].read_text(encoding="utf-8"))
@@ -214,8 +210,8 @@ def test_an_empty_result_is_cached_like_any_other(tmp_path) -> None:
 def test_discover_does_not_re_ask_either_front_after_an_empty_answer(tmp_path) -> None:
     source = _CountingSource(str(tmp_path), payload=_envelope())
 
-    source.discover("qwertyuiop", limit=5)
-    source.discover("qwertyuiop", limit=5)
+    source.discover("qwertyuiop")
+    source.discover("qwertyuiop")
 
     assert len(source.calls) == 2, "one call per front, then nothing"
 
@@ -238,6 +234,6 @@ def test_a_response_without_a_results_key_is_still_cached(tmp_path) -> None:
     all. That is still an answer, and re-asking it changes nothing."""
     source = _CountingSource(str(tmp_path), payload={"detail": "Not found."})
 
-    assert source.search("qwertyuiop", limit=5) == []
-    assert source.search("qwertyuiop", limit=5) == []
+    assert source.search("qwertyuiop") == {"detail": "Not found."}
+    assert source.search("qwertyuiop") == {"detail": "Not found."}
     assert len(source.calls) == 1
