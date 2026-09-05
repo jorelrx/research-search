@@ -20,6 +20,11 @@ MIN_COVERAGE = 0.90
 
 _VERDICTS = ("answered", "weak", "empty")
 
+#: Job states past which nothing more will happen. Mirrors
+#: `domain.jobs.job.TERMINAL_STATES` — the agent imports nothing from
+#: `src/`, so the two lists are kept in step by hand.
+_TERMINAL_JOB_STATES = ("completed", "failed", "cancelled")
+
 
 def _schema(name: str, description: str, properties: dict,
             required: list[str]) -> dict:
@@ -53,8 +58,9 @@ TOOLS: list[dict] = [
              "radius": {"type": "integer"}}, ["book_id", "path"]),
     _schema("discover", "Search Project Gutenberg for books NOT yet in the "
                         "acervo. You must call this before you can parse or "
-                        "ingest a book.",
-            {"q": {"type": "string"}, "limit": {"type": "integer"}}, ["q"]),
+                        "ingest a book. Returns everything Gutendex answered "
+                        "for the term.",
+            {"q": {"type": "string"}}, ["q"]),
     _schema("parse_book", "Parse a candidate WITHOUT writing anything, to see "
                           "its text coverage before committing to ingest it.",
             {"book_id": {"type": "integer"}}, ["book_id"]),
@@ -112,7 +118,7 @@ class Toolbox:
             "ingest": self._ingest,
             "reindex": self._reindex,
             "delete_book": self._delete_book,
-            "job_status": lambda a: self.acervo.job_status(str(a["job_id"])),
+            "job_status": self._job_status,
             "record": self._record,
             "end_episode": self._end_episode,
         }
@@ -159,9 +165,8 @@ class Toolbox:
 
     def _discover(self, args: dict) -> dict:
         query = str(args["q"])
-        print(f"[toolbox] discover(q={query!r}, limit={int(args.get('limit', 10))})",
-              flush=True)
-        result = self.acervo.discover(query, int(args.get("limit", 10)))
+        print(f"[toolbox] discover(q={query!r})", flush=True)
+        result = self.acervo.discover(query)
         for candidate in result.get("candidates", []):
             book_id = int(candidate["id"])
             self.state.allow(book_id, query)
@@ -233,11 +238,53 @@ class Toolbox:
         self.state.mark_removed(book_id)
         return result
 
+    def _job_status(self, args: dict) -> dict:
+        job_id = str(args["job_id"])
+        result = self.acervo.job_status(job_id)
+        if str(result.get("state", "")) in _TERMINAL_JOB_STATES:
+            self.state.clear_pending_job(job_id)
+        return result
+
+    def _blocking_job(self) -> tuple[str, str]:
+        """Id and state of an ingestion still writing to the acervo, or two
+        empty strings.
+
+        Reads the id from state but does not trust it: it polls. A job the
+        model started and never polled would otherwise refuse every later
+        re-verification, and so would a `pending_job` left behind by a run
+        that crashed. A poll that cannot be answered — the store is down, the
+        job id is gone — is not evidence the job is still running, so it does
+        not block; the id stays pending for the next attempt to resolve.
+        """
+        job_id = self.state.pending_job()
+        if not job_id:
+            return "", ""
+        try:
+            state = str(self.acervo.job_status(job_id).get("state", ""))
+        except Exception:
+            return "", ""
+        if state in _TERMINAL_JOB_STATES:
+            self.state.clear_pending_job(job_id)
+            return "", ""
+        return job_id, state
+
     def _record(self, args: dict) -> dict:
         verdict = str(args["verdict"])
         if verdict not in _VERDICTS:
             return {"error": f"verdict must be one of {', '.join(_VERDICTS)}"}
         text = str(args["question"])
+        already_probed = self.state.find_question(text)
+        if already_probed is not None:
+            # Only a re-verification waits. A first verdict on a new question
+            # is the step that finds gaps, and stopping it would idle the
+            # agent for the minutes an ingestion takes.
+            job_id, job_state = self._blocking_job()
+            if job_id:
+                return {"error": f"job {job_id} is {job_state}. You asked this "
+                                 f"question before, so this is a "
+                                 f"re-verification: poll job_status("
+                                 f"{job_id!r}) until it is done, search again, "
+                                 f"and record that result instead."}
         question_id = self._question_id(text, str(args["language"]),
                                         str(args["kind"]))
         self.state.record_probe(question_id, _coerce_int(args.get("top1_book")),

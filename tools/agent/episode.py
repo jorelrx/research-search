@@ -32,7 +32,10 @@ not answer, `empty` if nothing came back.
 `parse_book` a candidate to see its text coverage, and `ingest` the ones worth \
 having. Ingestion returns a job — poll it with `job_status` until it finishes.
 5. After an ingestion finishes, search the same question AGAIN and record the \
-new verdict. An ingestion you did not verify did not close anything.
+new verdict. An ingestion you did not verify did not close anything. `record` \r
+refuses a second verdict on a question you already asked while an ingest \r
+or reindex job is still running, so poll `job_status` until it is done \r
+first.
 6. Remove what came in bad: `delete_book` works only on books you ingested \
 that have low coverage or a dead dense index.
 

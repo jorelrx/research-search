@@ -339,6 +339,95 @@ def test_end_episode_sets_the_closing_note_and_finishes(state):
     assert toolbox.closing_note == "ingested 2680, verify next"
 
 
+# -- the pending job -----------------------------------------------------
+
+
+def _mid_ingest(state, job_state: str):
+    """A toolbox that has just started an ingest job in `job_state`."""
+    acervo = FakeAcervo(ingest={"job_id": "job-1"},
+                        job_status={"state": job_state, "kind": "ingest"})
+    toolbox = box(acervo, state)
+    state.allow(2680, "stoicism")
+    toolbox.call("ingest", {"book_id": 2680})
+    return toolbox, acervo
+
+
+PROBE = {"question": "What is amor fati?", "language": "en",
+         "kind": "concept", "verdict": "empty", "note": ""}
+
+
+def test_a_second_verdict_on_the_same_question_is_refused_while_the_job_runs(state):
+    """Prevents: the agent closing a question on a search that ran while the
+    very book meant to answer it was still being written to the acervo."""
+    toolbox, _ = _mid_ingest(state, "running")
+    toolbox.call("record", PROBE)
+
+    result = toolbox.call("record", {**PROBE, "verdict": "answered"})
+
+    assert "error" in result
+    assert "job-1" in result["error"]
+    assert state.open_questions()[0].last_verdict == "empty"
+
+
+def test_a_first_verdict_on_a_new_question_is_allowed_while_the_job_runs(state):
+    """Prevents: the guard stalling the whole episode — probing questions the
+    running ingestion has nothing to do with is real work."""
+    toolbox, _ = _mid_ingest(state, "running")
+
+    result = toolbox.call("record", {**PROBE, "question": "O que e ataraxia?",
+                                     "language": "pt"})
+
+    assert "error" not in result
+    assert state.counts()["questions"] == 1
+
+
+def test_a_second_verdict_is_allowed_once_the_job_finished(state):
+    """The guard is a wait, not a ban: a completed job releases it, and the
+    job stops being pending."""
+    toolbox, _ = _mid_ingest(state, "completed")
+    toolbox.call("record", PROBE)
+
+    result = toolbox.call("record", {**PROBE, "verdict": "answered"})
+
+    assert "error" not in result
+    assert state.open_questions() == []
+    assert state.pending_job() == ""
+
+
+def test_polling_a_finished_job_clears_the_pending_job(state):
+    """Prevents: `pending_job` never returning to empty — nothing ever wrote
+    it back, so one ingest id stayed "pending" for the rest of the run and
+    would refuse every re-verification after it."""
+    toolbox, _ = _mid_ingest(state, "failed")
+
+    toolbox.call("job_status", {"job_id": "job-1"})
+
+    assert state.pending_job() == ""
+
+
+def test_polling_a_running_job_keeps_it_pending(state):
+    toolbox, _ = _mid_ingest(state, "running")
+
+    toolbox.call("job_status", {"job_id": "job-1"})
+
+    assert state.pending_job() == "job-1"
+
+
+def test_an_unreachable_store_does_not_wedge_record_behind_a_pending_job(state):
+    """Prevents: a broken store turning the guard into a permanent refusal —
+    a poll that cannot be answered is not evidence the job is still running."""
+    acervo = FakeAcervo(ingest={"job_id": "job-1"},
+                        job_status=AcervoUnavailable(0, "connection refused"))
+    toolbox = box(acervo, state)
+    state.allow(2680, "stoicism")
+    toolbox.call("ingest", {"book_id": 2680})
+    toolbox.call("record", PROBE)
+
+    result = toolbox.call("record", {**PROBE, "verdict": "answered"})
+
+    assert "error" not in result
+
+
 # -- schema hygiene ------------------------------------------------------
 
 

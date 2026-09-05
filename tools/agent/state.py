@@ -286,6 +286,17 @@ class State:
         self._write("UPDATE episode SET pending_job = ? WHERE id = ?",
                     (job_id, episode_id))
 
+    def clear_pending_job(self, job_id: str) -> None:
+        """Forget a job that reached a terminal state.
+
+        `set_pending_job` had no counterpart, so the column only ever moved
+        away from empty: one ingest id stayed "pending" for the rest of the
+        run. Cleared by job id, not by episode, because the job that resolves
+        may well have been started by an earlier one.
+        """
+        self._write("UPDATE episode SET pending_job = '' WHERE pending_job = ?",
+                    (job_id,))
+
     def pending_job(self) -> str:
         row = self.db.execute(
             "SELECT pending_job FROM episode WHERE pending_job <> '' "
