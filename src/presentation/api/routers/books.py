@@ -90,14 +90,17 @@ def _reported_stage(stage: str, dense: str) -> str:
 
 @router.get("/books", response_model=BookListOut)
 def list_books(request: Request) -> BookListOut:
-    books = _books(request).list_all()
+    books_repository = _books(request)
+    books = books_repository.list_all()
+    catalogue = books_repository.catalogue_for_all()
     summaries = []
     for b in books:
         dense = _dense_of(b.id)
+        entry = catalogue.get(b.id, {})
         summaries.append(BookSummary(
-            id=b.id, title=b.title, languages=b.languages,
-            subjects=b.subjects, stage=_reported_stage(_stage_of(b.id), dense),
-            dense=dense))
+            id=b.id, title=b.title, languages=entry.get("languages", []),
+            subjects=entry.get("subjects", []),
+            stage=_reported_stage(_stage_of(b.id), dense), dense=dense))
     return BookListOut(total=len(books), books=summaries)
 
 
@@ -108,13 +111,14 @@ def get_book(request: Request, book_id: int) -> BookDetail:
     if book is None:
         raise HTTPException(status_code=404, detail=f"book {book_id} not ingested")
     dense = _dense_of(book_id)
+    catalogue = books_repository.catalogue_for(book_id)
     return BookDetail(
         id=book.id, title=book.title, subtitle=book.subtitle,
         authors=_authors_of(books_repository, book_id),
-        languages=book.languages, subjects=book.subjects,
-        publication_year=book.publication_year, coverage=book.coverage,
-        parse_strategy=book.strategy, confidence=book.confidence,
-        warnings=list(book.warnings or []), url=book.gutenberg_url,
+        languages=catalogue["languages"], subjects=catalogue["subjects"],
+        shelves=catalogue["shelves"], summaries=catalogue["summaries"],
+        formats=catalogue["formats"], editors=catalogue["editors"],
+        publication_year=book.publication_year, url=book.gutenberg_url,
         stage=_reported_stage(_stage_of(book_id), dense), dense=dense,
     )
 

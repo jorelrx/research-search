@@ -22,8 +22,20 @@ def _fragment(path: str = "2.1.p3") -> Fragment:
 
 
 def _book() -> Book:
-    return Book(id=2680, work_key="meditations|marcus", title="Meditations",
-                languages=["en"], subjects=["Ethics", "Stoics"], coverage=0.97)
+    return Book(id=2680, work_key="meditations|marcus", title="Meditations")
+
+
+def _catalogue() -> dict:
+    """Catalogue data for book 2680 — kept in the fake's own state, never
+    passed into `Book(...)`, which no longer accepts it (spec Sec. 5)."""
+    return {"shelves": ["Harvard Classics"], "subjects": ["Ethics", "Stoics"],
+            "languages": ["en"], "summaries": ["A short summary."],
+            "formats": {"text/html": "https://example.org/2680.html"},
+            "editors": ["Some Editor"]}
+
+
+_EMPTY_CATALOGUE = {"shelves": [], "subjects": [], "languages": [],
+                    "summaries": [], "formats": {}, "editors": []}
 
 
 class FakeBooks:
@@ -32,6 +44,12 @@ class FakeBooks:
 
     def get(self, book_id):
         return _book() if book_id == 2680 else None
+
+    def catalogue_for(self, book_id):
+        return _catalogue() if book_id == 2680 else dict(_EMPTY_CATALOGUE)
+
+    def catalogue_for_all(self):
+        return {2680: _catalogue()}
 
 
 class FakeFragments:
@@ -78,10 +96,32 @@ def test_books_lists_what_is_ingested(client) -> None:
     assert body["books"][0]["dense"] == "ok"
 
 
-def test_book_detail_carries_subjects_and_coverage(client) -> None:
+def test_book_detail_carries_the_catalogue(client) -> None:
     body = client.get("/books/2680").json()
     assert body["subjects"] == ["Ethics", "Stoics"]
-    assert body["coverage"] == pytest.approx(0.97)
+    assert body["shelves"] == ["Harvard Classics"]
+    assert body["summaries"] == ["A short summary."]
+    assert body["formats"] == {"text/html": "https://example.org/2680.html"}
+    assert body["editors"] == ["Some Editor"]
+    assert "coverage" not in body
+
+
+def test_book_detail_no_longer_reports_parser_provenance() -> None:
+    from presentation.api.schemas.books import BookDetail
+    fields = set(BookDetail.model_fields)
+    assert not (fields & {"coverage", "parse_strategy", "confidence", "warnings"})
+
+
+def test_book_detail_reports_the_catalogue() -> None:
+    from presentation.api.schemas.books import BookDetail
+    fields = set(BookDetail.model_fields)
+    assert {"shelves", "formats", "summaries", "editors"} <= fields
+
+
+def test_division_out_no_longer_reports_provenance() -> None:
+    from presentation.api.schemas.books import DivisionOut
+    fields = set(DivisionOut.model_fields)
+    assert not (fields & {"synthetic", "confidence"})
 
 
 def test_an_unknown_book_is_404(client) -> None:

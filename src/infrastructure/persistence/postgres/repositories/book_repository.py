@@ -331,3 +331,65 @@ class BookRepository:
         with connect() as connection:
             rows = connection.execute("SELECT id FROM book ORDER BY id").fetchall()
         return [row[0] for row in rows]
+
+    def catalogue_for(self, book_id: int) -> dict:
+        """Shelves, subjects, languages, summaries, formats and editors of one book."""
+        with connect() as connection:
+            row = connection.execute(
+                """
+                SELECT (SELECT coalesce(array_agg(shelf ORDER BY shelf), '{}')
+                          FROM book_shelf WHERE book_id = %(id)s),
+                       (SELECT coalesce(array_agg(subject ORDER BY subject), '{}')
+                          FROM book_subject WHERE book_id = %(id)s),
+                       (SELECT coalesce(array_agg(code ORDER BY position), '{}')
+                          FROM book_language WHERE book_id = %(id)s),
+                       (SELECT coalesce(array_agg(text ORDER BY position), '{}')
+                          FROM book_summary WHERE book_id = %(id)s),
+                       (SELECT coalesce(jsonb_object_agg(mime, url), '{}'::jsonb)
+                          FROM book_format WHERE book_id = %(id)s),
+                       (SELECT coalesce(array_agg(a.name ORDER BY a.name), '{}')
+                          FROM book_author ba JOIN author a ON a.slug = ba.slug
+                         WHERE ba.book_id = %(id)s AND ba.contribution = 'editor')
+                """,
+                {"id": book_id},
+            ).fetchone()
+        return {"shelves": list(row[0] or []), "subjects": list(row[1] or []),
+                "languages": list(row[2] or []), "summaries": list(row[3] or []),
+                "formats": dict(row[4] or {}), "editors": list(row[5] or [])}
+
+    def catalogue_for_all(self) -> dict[int, dict]:
+        """Same shape as `catalogue_for`, for every book in the acervo, in one
+        query — the list endpoint reads this once instead of paying one
+        `catalogue_for` per book (an N+1 that would only get worse as the
+        acervo grows)."""
+        with connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT b.id,
+                       coalesce(sh.shelves, '{}'),
+                       coalesce(su.subjects, '{}'),
+                       coalesce(la.languages, '{}'),
+                       coalesce(sm.summaries, '{}'),
+                       coalesce(fo.formats, '{}'::jsonb),
+                       coalesce(ed.editors, '{}')
+                  FROM book b
+                  LEFT JOIN (SELECT book_id, array_agg(shelf ORDER BY shelf) AS shelves
+                               FROM book_shelf GROUP BY book_id) sh ON sh.book_id = b.id
+                  LEFT JOIN (SELECT book_id, array_agg(subject ORDER BY subject) AS subjects
+                               FROM book_subject GROUP BY book_id) su ON su.book_id = b.id
+                  LEFT JOIN (SELECT book_id, array_agg(code ORDER BY position) AS languages
+                               FROM book_language GROUP BY book_id) la ON la.book_id = b.id
+                  LEFT JOIN (SELECT book_id, array_agg(text ORDER BY position) AS summaries
+                               FROM book_summary GROUP BY book_id) sm ON sm.book_id = b.id
+                  LEFT JOIN (SELECT book_id, jsonb_object_agg(mime, url) AS formats
+                               FROM book_format GROUP BY book_id) fo ON fo.book_id = b.id
+                  LEFT JOIN (SELECT ba.book_id, array_agg(a.name ORDER BY a.name) AS editors
+                               FROM book_author ba JOIN author a ON a.slug = ba.slug
+                              WHERE ba.contribution = 'editor'
+                              GROUP BY ba.book_id) ed ON ed.book_id = b.id
+                """
+            ).fetchall()
+        return {row[0]: {"shelves": list(row[1] or []), "subjects": list(row[2] or []),
+                        "languages": list(row[3] or []), "summaries": list(row[4] or []),
+                        "formats": dict(row[5] or {}), "editors": list(row[6] or [])}
+                for row in rows}
