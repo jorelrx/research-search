@@ -41,6 +41,7 @@ from infrastructure.persistence.postgres.repositories.passage_hydration_reposito
 from infrastructure.persistence.postgres.repositories.vocabulary_repository import (
     VocabularyRepository,
 )
+from infrastructure.persistence.postgres.unit_of_work import PostgresUnitOfWork
 from infrastructure.persistence.qdrant.repositories.book_vector_repository import (
     BookVectorRepository,
 )
@@ -116,6 +117,7 @@ def build(progress: ProgressReporter | None = None,
         state=state, state_reader=state, remove_book=remove_book,
         chunker_version=s.chunker_version, model_version=s.embedding_model,
         min_coverage=s.min_coverage, progress=progress,
+        unit_of_work=PostgresUnitOfWork(),
     )
 
     # A rebuild reads the text Postgres already holds and distrusts what

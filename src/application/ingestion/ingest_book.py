@@ -16,6 +16,7 @@ from domain.documents.ports import (
 from domain.ingestion import ingestion_stage as stage
 from domain.parsing.book_structure import BookStructure
 from shared.contracts.progress import NullProgress, ProgressReporter
+from shared.contracts.unit_of_work import NullUnitOfWork, UnitOfWork
 from shared.exceptions import InsufficientCoverage
 
 # Kept short on purpose: a long label squeezes the bar's own columns, and the
@@ -60,6 +61,9 @@ class IngestBook:
     # advances inside the stage opened for it here — the `n/4` numbering lives
     # in one place.
     progress: ProgressReporter = field(default_factory=NullProgress)
+    # Spans the three writes of stage 3 (book, structure, fragments) so they
+    # commit or roll back together — see shared.contracts.unit_of_work.
+    unit_of_work: UnitOfWork = field(default_factory=NullUnitOfWork)
 
     def __call__(self, book_id: int, reingest: bool = False) -> dict:
         # Decided before anything is planned: a skipped book should not leave
@@ -114,9 +118,10 @@ class IngestBook:
 
         self.progress.begin_stage(_STAGE_LABELS[2])
         try:
-            self.books.save(book)
-            self.structure_writer.save_structure(structure, fragments)
-            saved = self.fragments.save_many(fragments)
+            with self.unit_of_work:
+                self.books.save(book)
+                self.structure_writer.save_structure(structure, fragments)
+                saved = self.fragments.save_many(fragments)
             self.state.mark_stage(book_id, stage.TEXT, stage.OK)
         except BaseException:
             self.progress.end_stage()
