@@ -13,6 +13,7 @@ from typing import Callable
 
 from .acervo import Acervo, AcervoError, AcervoUnavailable
 from .state import State
+from .terms import probes
 
 #: Below this parsed coverage a book is bad enough to remove. Matches the
 #: API's own `MIN_COVERAGE` default, so the agent and the ingestion gate agree
@@ -95,7 +96,13 @@ TOOLS: list[dict] = [
                         "acervo. You must call this before you can parse or "
                         "ingest a book. Returns everything Gutendex answered "
                         "for the term.",
-            {"q": {"type": "string"}}, ["q"]),
+            {"q": {"type": "string",
+                   "description": "TERMS, never a question: an author, a "
+                                  "title or a subject — 'Kant', "
+                                  "'stoicism', 'Marcus Aurelius'. Gutendex "
+                                  "matches every word literally against "
+                                  "author, title and subject, so a whole "
+                                  "sentence matches nothing."}}, ["q"]),
     _schema("parse_book", "Parse a candidate WITHOUT writing anything, to see "
                           "its text coverage before committing to ingest it.",
             {"book_id": {"type": "integer"}}, ["book_id"]),
@@ -239,9 +246,28 @@ class Toolbox:
         return result
 
     def _discover(self, args: dict) -> dict:
-        query = str(args["q"])
-        print(f"[toolbox] discover(q={query!r})", flush=True)
-        result = self.acervo.discover(query)
+        asked = str(args["q"])
+        print(f"[toolbox] discover(q={asked!r})", flush=True)
+        result = self.acervo.discover(asked)
+        query, note, tried = asked, "", []
+        if not result.get("candidates"):
+            # Gutendex ANDs every word of the query against author and title
+            # (`search=`) and against subject and shelf (`topic=`), so a whole
+            # question matches zero rows — which the model reads as "Project
+            # Gutenberg has nothing on this". Climb down to terms before
+            # believing that. First rung that answers wins: merging them all
+            # would mix subjects and pay for requests nobody needed.
+            for term in probes(asked):
+                tried.append(term)
+                print(f"[toolbox] discover fallback(q={term!r})", flush=True)
+                attempt = self.acervo.discover(term)
+                if attempt.get("candidates"):
+                    result, query = attempt, term
+                    result["searched_as"] = term
+                    break
+            note = _term_note(asked, query, tried)
+            result["query"] = asked
+            result["note"] = note
         for candidate in result.get("candidates", []):
             book_id = int(candidate["id"])
             self.state.allow(book_id, query)
@@ -264,8 +290,9 @@ class Toolbox:
             not c["cached"],
             -int(c.get("download_count") or 0),
         ))
-        print(f"[toolbox] discover -> {len(result.get('candidates', []))} candidates",
-              flush=True)
+        found = len(result.get("candidates", []))
+        print(f"[toolbox] discover -> {found} candidates"
+              + (f" via {query!r}" if query != asked else ""), flush=True)
         return result
 
     def _parse_book(self, args: dict) -> dict:
@@ -513,6 +540,26 @@ class Toolbox:
         self.finished = True
         self.closing_note = str(args.get("note", ""))
         return {"ok": True}
+
+
+def _term_note(asked: str, winner: str, tried: list[str]) -> str:
+    """What to tell the model after its question found nothing.
+
+    An empty result on its own teaches it nothing, so it asks the next
+    question the same way. This is the only place the rule is stated to the
+    model as prose — everywhere else it is a guard.
+    """
+    rule = ("Gutendex matches author, title and subject words literally, "
+            "not questions.")
+    if winner != asked:
+        return (f"{asked!r} matched nothing. {rule} These candidates came "
+                f"from the term {winner!r} — search with terms, not sentences.")
+    if tried:
+        terms = ", ".join(repr(term) for term in tried)
+        return (f"nothing matched {asked!r}, nor {terms}. {rule} Try a single "
+                f"author name or a subject.")
+    return (f"nothing matched {asked!r}. {rule} Try a single author name or "
+            f"a subject.")
 
 
 def _not_discovered(book_id: int) -> str:

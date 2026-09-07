@@ -32,6 +32,9 @@ returned passage really answers it, `weak` if the passages are related but do \
 not answer, `empty` if nothing came back.
 4. If it is not answered, `discover` books on Project Gutenberg, `parse_book` \
 a candidate to see its text coverage, and `ingest` the ones worth having. \
+Call `discover` with TERMS — an author, a title or a subject — never \
+with the question itself: Project Gutenberg matches every word literally, \
+so a whole sentence finds nothing. \
 Prefer a candidate marked `cached` — its text is already on this machine and \
 ingesting it costs no download. Skip any candidate marked `ingested`: the \
 library already has it and the tool will refuse it. Ingestion returns a job — \

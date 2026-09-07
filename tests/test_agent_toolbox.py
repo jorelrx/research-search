@@ -170,6 +170,95 @@ def test_a_missing_cache_directory_is_not_an_error(state, tmp_path):
     assert result["candidates"][0]["cached"] is False
 
 
+# -- discovering with terms instead of a question ------------------------
+
+
+class ScriptedAcervo:
+    """A `discover` that answers per query, so a fallback ladder is visible."""
+
+    def __init__(self, **by_query):
+        self.by_query = by_query
+        self.queries: list[str] = []
+
+    def discover(self, q: str) -> dict:
+        self.queries.append(q)
+        return {"query": q,
+                "candidates": self.by_query.get(q, []),
+                "fronts": {}}
+
+
+def _scripted_box(state, tmp_path, acervo):
+    return Toolbox(acervo=acervo, state=state,
+                   episode_id=state.start_episode(),
+                   unanswered_file=tmp_path / "unanswered.txt",
+                   cache_dir=tmp_path / "cache")
+
+
+def test_discover_does_not_fall_back_when_the_question_already_matched(
+        state, tmp_path):
+    """A term the model got right is left alone — the ladder costs requests."""
+    acervo = ScriptedAcervo(
+        stoicism=[{"id": 2680, "title": "Meditations", "download_count": 10}])
+
+    _scripted_box(state, tmp_path, acervo).call("discover", {"q": "stoicism"})
+
+    assert acervo.queries == ["stoicism"]
+
+
+def test_discover_retries_with_terms_when_the_question_matches_nothing(
+        state, tmp_path):
+    """Prevents: the agent reading Gutendex's AND-of-every-word as `Project
+    Gutenberg does not have this material`, and ingesting nothing all episode."""
+    acervo = ScriptedAcervo(
+        **{"Kant": [{"id": 5684, "title": "Kritik", "download_count": 10}]})
+    toolbox = _scripted_box(state, tmp_path, acervo)
+
+    result = toolbox.call("discover", {"q": "O que é o dever segundo Kant?"})
+
+    assert acervo.queries == ["O que é o dever segundo Kant?", "Kant"]
+    assert [c["id"] for c in result["candidates"]] == [5684]
+    assert result["searched_as"] == "Kant"
+
+
+def test_the_fallback_stops_at_the_first_term_that_answers(state, tmp_path):
+    """Merging every rung would mix subjects — `Kant` and `dever` are two
+    different shelves — and pay for requests the agent does not need."""
+    acervo = ScriptedAcervo(
+        **{"Kant": [{"id": 5684, "title": "Kritik", "download_count": 10}],
+           "dever": [{"id": 1, "title": "Duty", "download_count": 1}]})
+    toolbox = _scripted_box(state, tmp_path, acervo)
+
+    toolbox.call("discover", {"q": "O que é o dever segundo Kant?"})
+
+    assert "dever" not in acervo.queries
+
+
+def test_the_term_that_answered_is_the_provenance_recorded(state, tmp_path):
+    """The digest tells the model how a book was found. The question that
+    found nothing is a lie about that; the term that worked is not."""
+    acervo = ScriptedAcervo(
+        **{"Kant": [{"id": 5684, "title": "Kritik", "download_count": 10}]})
+    toolbox = _scripted_box(state, tmp_path, acervo)
+
+    toolbox.call("discover", {"q": "O que é o dever segundo Kant?"})
+
+    assert state.is_allowed(5684) is True
+    assert [b["discovered_by"] for b in state.books()] == ["Kant"]
+
+
+def test_a_discover_that_finds_nothing_at_all_says_why(state, tmp_path):
+    """An empty result alone teaches the model nothing, so it asks the next
+    question the same way. The note is what changes the next call."""
+    acervo = ScriptedAcervo()
+    toolbox = _scripted_box(state, tmp_path, acervo)
+
+    result = toolbox.call("discover", {"q": "O que é o dever segundo Kant?"})
+
+    assert result["candidates"] == []
+    assert "Kant" in result["note"]
+    assert "searched_as" not in result
+
+
 def test_parse_book_is_gated_by_the_same_allowlist(state):
     """Prevents: burning seconds of HTML fetch on an id the model invented."""
     acervo = FakeAcervo()
