@@ -61,7 +61,7 @@ class IngestBook:
     min_coverage: float
     notes: NoteWriter | None = None
     # Owns the stage lifecycle. `store_vectors` shares this reporter but only
-    # advances inside the stage opened for it here — the `n/4` numbering lives
+    # advances inside the stage opened for it here — the `n/6` numbering lives
     # in one place.
     progress: ProgressReporter = field(default_factory=NullProgress)
     # Spans the three writes of stage 3 (book, structure, fragments) so they
@@ -74,7 +74,7 @@ class IngestBook:
     def __call__(self, book_id: int, reingest: bool = False,
                  allow_low_coverage: bool = False) -> dict:
         # Decided before anything is planned: a skipped book should not leave
-        # four pending stages drawn on the panel.
+        # six pending stages drawn on the panel.
         decision = self._decide(book_id, reingest)
         if decision == "skip":
             self.progress.note(f"book {book_id} already ingested · skipped")

@@ -53,8 +53,9 @@ infrastructure ready.
 
 O que cada linha significa:
 
-- `Container … Started` — o Docker Compose subiu os dois containers
-  (`acervo-postgres`, `acervo-qdrant`).
+- `Container … Started` — o Docker Compose subiu os containers
+  (`acervo-postgres`, `acervo-qdrant` e `acervo-neo4j`, este último o grafo
+  derivado — descartável, reconstruível a partir dos outros dois).
 - `<serviço>: ready` — o healthcheck de cada banco respondeu (a subida espera por
   isso antes de continuar).
 - `applying the Postgres schema…` — roda

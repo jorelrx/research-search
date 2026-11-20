@@ -7,7 +7,7 @@ from application.ingestion.ingest_book import _STAGE_LABELS as INGEST_LABELS
 from application.vector_store.reindex_book import _STAGE_LABELS as REINDEX_LABELS
 
 
-def test_ingestion_has_five_stages_ending_in_the_book_vector() -> None:
+def test_ingestion_has_six_stages_ending_in_the_graph() -> None:
     assert len(INGEST_LABELS) == 6
     assert INGEST_LABELS[0].startswith("1/6")
     assert INGEST_LABELS[4] == "5/6 book vector"
@@ -20,6 +20,6 @@ def test_reindex_has_three_stages_ending_in_the_book_vector() -> None:
     assert REINDEX_LABELS[2] == "3/3 book vector"
 
 
-def test_every_ingestion_label_is_numbered_out_of_five() -> None:
+def test_every_ingestion_label_is_numbered_out_of_six() -> None:
     for index, label in enumerate(INGEST_LABELS, start=1):
         assert label.startswith(f"{index}/6"), label

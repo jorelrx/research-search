@@ -6,10 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Acervo semântico** (semantic library): fetches public-domain books from the
 [Gutendex API](https://gutendex.com/books) + Project Gutenberg, parses them into a
-standardized structure, fragments them, and stores them across two databases
-(Postgres for text — the source of truth — and Qdrant for dense+sparse vectors)
+standardized structure, fragments them, and stores them across three databases
+(Postgres for text — the source of truth —, Qdrant for dense+sparse vectors, and
+Neo4j for a derived, disposable graph of echoes between books)
 behind an HTTP API, `acervo-api`, plus a small CLI, `acervo`, that is left with
-only the two databases' own lifecycle — everything that touches the acervo
+only the databases' own lifecycle — everything that touches the acervo
 itself (search, catalogue, ingestion, removal, reindexing) moved to HTTP.
 **No LLM during search, and nothing an LLM produced is stored unless a literal
 quote from the fragment was verified by code** (see
@@ -233,7 +234,7 @@ never fails.
   `POST /books/{id}/ingest` refuses the book unless the body sends
   `{"allow_low_coverage": true}`.
 
-## The pipeline behind `POST /books/{id}/ingest` (five stages)
+## The pipeline behind `POST /books/{id}/ingest` (six stages)
 
 `IngestBook` (`application/ingestion/ingest_book.py`), assembled by
 `presentation/container.py`:
@@ -269,8 +270,8 @@ never fails.
    caminho.
 
 The stage labels reported through the job (`GET /jobs/{id}`, or streamed live by
-`GET /jobs/{id}/events`) are `1/5 fetch and parse`, `2/5 fragment`, `3/5 text to
-Postgres`, `4/5 vectors to Qdrant`, `5/5 book vector` — the numbering lives in
+`GET /jobs/{id}/events`) are `1/6 fetch and parse`, `2/6 fragment`, `3/6 text to
+Postgres`, `4/6 vectors to Qdrant`, `5/6 book vector`, `6/6 graph` — the numbering lives in
 `_STAGE_LABELS` in `ingest_book.py` and nowhere else.
 
 `IngestBook` lê `ingestion` antes de iniciar: um livro `completed` com as mesmas
@@ -380,6 +381,38 @@ próximo fragmento — é também o único ponto onde um `DELETE /jobs/{id}` num
 loop só percebe no próximo fragmento). `DELETE` num job **queued** o encerra na
 hora, sem flag (200, `state: cancelled`, nada chegou a rodar); num job já
 `JobState.TERMINAL` é 409 — não há mais o que parar.
+
+## O grafo derivado (Neo4j)
+
+O terceiro banco, **Neo4j 5.26 Community**, guarda só o que dá para recomputar:
+`Book -> Division -> Fragment` e as arestas `ECHOES` entre fragmentos de livros
+diferentes (`GraphRepository`, `infrastructure/persistence/neo4j`; caso de uso
+`LinkEchoes`, `application/thoughts/link_echoes.py`; domínio puro em
+`domain/thoughts`). **Postgres e Qdrant continuam sendo a verdade.** Perder o
+Neo4j custa consultas ao índice, nunca dados — e
+`tests/test_graph_derivable_live.py` prova a propriedade: apagar o subgrafo e
+religar reproduz contagens e arestas idênticas.
+
+- **Versão por nó.** A Community tem um database só, então cada nó carrega `v`
+  (a `ACERVO_VERSION`) e toda instrução filtra por ele; `constraints.cypher`
+  declara constraints compostas `(v, id)` / `(v, key)`. Duas versões convivem
+  sem se ver. `GraphRepository(version=None)` usa a versão do processo.
+- **Etapa 6 da ingestão (`6/6 graph`) não é fatal.** O livro é marcado
+  `completed` *antes* dela: se o Neo4j estiver fora, a ingestão termina e o
+  grafo se conserta depois com `POST /books/{id}/link`.
+- **Por que existe `POST /admin/graph/rebuild`.** O kNN do Qdrant é assimétrico:
+  um par de fragmentos pode ser achado só de um lado. Ligado na ingestão, o
+  primeiro livro do acervo nunca ganha aresta para os que chegam depois — o
+  resultado dependeria da ordem de chegada. O rebuild religa todos, **um livro
+  por vez** (o worker é serial de qualquer forma), numa única etapa
+  `1/1 relink books`; o resultado conta livros, registra falha por livro em
+  `failed` sem parar o laço, e o cancelamento propaga.
+- **Cortes do eco**, calibrados no branch antigo: `ECHO_K=5` vizinhos por
+  janela, `ECHO_MIN_SCORE=0.55`, `ECHO_MIN_WORDS=40` (fragmentos mais curtos
+  ecoam com qualquer coisa: ficam fora do grafo, não do índice). Mudar um deles
+  pede um rebuild. Conexão: `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`.
+- **Rotas:** `POST /books/{id}/link` (job `link`), `POST /admin/graph/rebuild`
+  (job `graph_rebuild`), `GET /books/{id}/echoes?limit=`.
 
 ## A coleção `books`
 
@@ -646,7 +679,7 @@ voltam.
   this and also bans third-party imports (`bs4`, `psycopg`, `qdrant_client`,
   `FlagEmbedding`, `torch`, `requests`, `openai`, `dotenv`, `spacy`, `gliner`,
   `glirel`, `rich`) inside `domain/`. `tests/test_stores.py` guards the same line for
-  the whole of `src/`.
+  the whole of `src/`, and confines `neo4j` to `infrastructure`.
 - **Nenhum teste chama gutendex.com ou gutenberg.org.** A regra é imposta, não
   combinada: a fixture autouse `no_external_calls` (`tests/conftest.py`) remenda
   o transporte do `requests` e do `urllib` e levanta `ExternalCallInTest` para
@@ -655,20 +688,23 @@ voltam.
   LM Studio continuam alcançáveis — é dos testes `live` que eles vivem.
 - `presentation/container.py` is the single composition root — new use cases get
   wired there, not scattered `if __name__ == "__main__"` instantiation.
-- New dependencies go in `requirements.txt`; `domain/` itself stays stdlib-only even
+- New dependencies go in `pyproject.toml` (`requirements.txt` only holds
+  `-e .[test,agent]`); `domain/` itself stays stdlib-only even
   as the rest of the tree isn't dependency-light anymore.
-- Fixed service versions: `postgres:18.6` and `qdrant/qdrant:v1.19.0` (see
-  `docker-compose.yml`). Note: both services are bind-mounted to
-  `dados/{postgres,qdrant}/`, not named Docker volumes — `docker compose down
+- Fixed service versions: `postgres:18.6`, `qdrant/qdrant:v1.19.0` and
+  `neo4j:5.26.0` (see `docker-compose.yml`). Note: the three services are
+  bind-mounted to `dados/{postgres,qdrant}/` and `dados/neo4j/data`, not named Docker volumes — `docker compose down
   -v` does **not** clear that data; `infrastructure/provisioning/lifecycle.wipe()`
   removes the directories explicitly for this reason.
 - **`qdrant-client` is pinned to the server's minor** (`>=1.19,<1.20`) in
-  `requirements.txt` **and in `pyproject.toml`**. Not a style preference: a client
+  `pyproject.toml` (`requirements.txt` just installs it with `-e .`, so the pin
+  lives there and only there). Not a style preference: a client
   several minors ahead of the server writes dense vectors that arrive as 1024
   zeros, in whole `_UPSERT_BATCH` chunks, silently. It happened on 2026-08-03 with
   1.18.0 against 1.12.4, and again on 2026-08-24 with 1.19.0 against the same
   server — the second time because the pin lived only in `requirements.txt` while
-  `pip install -e .` resolves `pyproject.toml`. Both files, always.
+  `pip install -e .` resolves `pyproject.toml`. That is why there is now a
+  single place.
 - `postgres:18` moved the image's default `PGDATA` to `/var/lib/postgresql/18/docker`
   and the declared volume up to `/var/lib/postgresql`. `docker-compose.yml` sets
   `PGDATA` back to `/var/lib/postgresql/data` explicitly so the bind mount keeps

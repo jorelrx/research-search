@@ -1,8 +1,11 @@
 """Use case: rebuild one book's place in the derived graph.
 
-Outside the ingest on purpose. A book's echoes depend on every other book, so
-computed inside ingestion the result would depend on the order books arrived —
-the first book of the acervo would have no echo and would never gain one.
+Runs as stage 6 of the ingest, and again on its own (`POST /books/{id}/link`,
+`POST /admin/graph/rebuild`). A book's echoes depend on every other book, and
+Qdrant's kNN is asymmetric, so a pair may be found from only one side: computed
+once at ingest, the first books of the acervo would never gain an edge to the
+ones that arrived after them. The sequential rebuild relinks every book and
+closes that gap; the result depends only on what Postgres and Qdrant hold.
 """
 from __future__ import annotations
 

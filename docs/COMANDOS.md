@@ -11,7 +11,7 @@ pip install -r requirements.txt
 pip install -e .                # console scripts `acervo` e `acervo-api`
 copy .env.example .env          # Linux/macOS: cp .env.example .env
 
-acervo infra start              # sobe Postgres/Qdrant
+acervo infra start              # sobe Postgres/Qdrant/Neo4j
 acervo-api                      # sobe a API em 127.0.0.1:8000
 ```
 
@@ -20,11 +20,11 @@ Para o passo a passo com `curl` e explicação de cada resposta, veja
 serve a mesma referência interativa (Swagger UI), gerada do código — o que
 segue aqui é a mesma verdade, em prosa.
 
-## `acervo infra` — sobe/derruba/inspeciona os dois bancos
+## `acervo infra` — sobe/derruba/inspeciona os bancos
 
 | Comando/flag | O que faz |
 |---|---|
-| `acervo infra start` | Sobe Postgres/Qdrant (Docker Compose), espera o healthcheck de cada um, aplica o esquema SQL e cria as coleções do Qdrant. Idempotente. |
+| `acervo infra start` | Sobe Postgres/Qdrant/Neo4j (Docker Compose), espera o healthcheck de cada um, aplica o esquema SQL e cria as coleções do Qdrant. Idempotente. |
 | `acervo infra stop` | Derruba os containers e a rede Docker. Os dados ficam nos bind mounts em `dados/` — não são apagados. |
 | `acervo infra status` | Reporta a saúde dos dois bancos (`ok`/`DOWN`) e, se ambos `ok`, a contagem de livros/fragmentos no acervo e a integridade do índice denso (256 pontos amostrados). Sai com código `1` se algum serviço estiver `DOWN`. |
 | `acervo infra reset` | **Apaga todos os dados dos dois bancos, sem volta.** Pede confirmação digitando literalmente `APAGAR`; qualquer outra entrada cancela. Depois de zerar, sobe a infraestrutura de novo (vazia). |
@@ -83,7 +83,7 @@ Exemplo de saída — `acervo infra status` com os containers derrubados:
   2 service(s) down. run:  acervo infra start
 ```
 
-## Os 19 endpoints, gerados a partir de `app.routes`
+## Os 22 endpoints, gerados a partir de `app.routes`
 
 Tabela gerada rodando o próprio processo, não escrita à mão. Nesta versão do
 FastAPI (0.141) `app.routes` guarda cada `include_router` como um
@@ -115,13 +115,16 @@ Saída real:
 
 ```
 POST     /admin/book-vectors/backfill
+POST     /admin/graph/rebuild
 GET      /books
 GET      /books/search
 GET      /books/{book_id}
 DELETE   /books/{book_id}
 GET      /books/{book_id}/divisions
+GET      /books/{book_id}/echoes
 GET      /books/{book_id}/fragments/{path}
 POST     /books/{book_id}/ingest
+POST     /books/{book_id}/link
 GET      /books/{book_id}/parse
 POST     /books/{book_id}/reindex
 GET      /discover
@@ -422,7 +425,7 @@ Ingestão e reindexação demoram minutos — os dois endpoints devolvem `202` e
 job na hora, acompanhado por `GET /jobs/{job_id}` ou por SSE em `GET
 /jobs/{job_id}/events`. Remoção é rápida e responde direto.
 
-### `POST /books/{book_id}/ingest` — os 5 passos
+### `POST /books/{book_id}/ingest` — os 6 passos
 
 | Corpo (JSON, opcional) | O que faz |
 |---|---|
@@ -516,6 +519,65 @@ curl -s -X POST "localhost:8000/admin/book-vectors/backfill?all=false"
  "result":{"books":20,"considered":20,"took_seconds":80.2}, ...}
 ```
 
+## O grafo derivado (`link`, `graph/rebuild`, `echoes`)
+
+O Neo4j é derivado: só guarda o que Postgres e Qdrant permitem recomputar.
+A etapa `6/6 graph` da ingestão já liga o livro; estas rotas existem para
+religar à mão. Detalhes em `CLAUDE.md`, seção "O grafo derivado (Neo4j)".
+
+### `POST /books/{book_id}/link` — religa um livro
+
+Três etapas (`1/3 fragments from Postgres`, `2/3 echoes from Qdrant`,
+`3/3 graph write`). `404` se o livro não tem texto no Postgres.
+
+```bash
+curl -s -X POST localhost:8000/books/1656/link
+```
+
+```json
+{"job_id":"3c1d0a9e47b2","state":"queued","events":"/jobs/3c1d0a9e47b2/events"}
+```
+
+Job concluído: `{"kind":"link","state":"completed","result":{"book_id":1656,"echoes":37}, ...}`.
+
+### `POST /admin/graph/rebuild` — religa o acervo inteiro
+
+Um livro por vez, numa etapa só (`1/1 relink books`). Use depois de perder o
+Neo4j, de mudar `ECHO_K`/`ECHO_MIN_SCORE`/`ECHO_MIN_WORDS`, ou para que os
+primeiros livros ganhem arestas para os que chegaram depois (o kNN do Qdrant é
+assimétrico).
+
+```bash
+curl -s -X POST localhost:8000/admin/graph/rebuild
+```
+
+```json
+{"job_id":"a91f6b0c22de","state":"queued","events":"/jobs/a91f6b0c22de/events"}
+```
+
+```json
+{"id":"a91f6b0c22de","kind":"graph_rebuild","state":"completed",
+ "result":{"books":36,"echoes":412,"failed":{"55752":"..."}}, ...}
+```
+
+`failed` só aparece se algum livro falhou (id -> mensagem); os demais são ligados
+normalmente. `DELETE /jobs/{id}` cancela o job em andamento.
+
+### `GET /books/{book_id}/echoes?limit=<N>` — ecos do livro
+
+Leitura direta (sem job). `limit` de 1 a 500, padrão 50, do maior score para o
+menor. `fragment` é sempre o lado *deste* livro.
+
+```bash
+curl -s "localhost:8000/books/1656/echoes?limit=2"
+```
+
+```json
+{"book_id":1656,"echoes":[
+  {"fragment":"1656:1.4.2","other":"2680:3.1","other_book_id":2680,"score":0.81},
+  {"fragment":"1656:2.1","other":"11:5.7","other_book_id":11,"score":0.74}]}
+```
+
 ## Jobs (`GET`/`DELETE /jobs...`)
 
 ### `GET /jobs?limit=<N>` — histórico, mais recentes primeiro
@@ -533,7 +595,7 @@ mesmo:
 | parâmetro | valores | o que restringe |
 |---|---|---|
 | `state` | `queued`, `running`, `completed`, `failed`, `cancelled` | o estado |
-| `kind` | `ingest`, `reindex`, `backfill` | o tipo de trabalho |
+| `kind` | `ingest`, `reindex`, `backfill`, `link`, `graph_rebuild` | o tipo de trabalho |
 | `book_id` | um id de livro | os jobs daquele livro |
 
 ```bash
