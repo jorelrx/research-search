@@ -53,3 +53,14 @@ def test_without_a_linker_the_stage_is_noted_not_skipped() -> None:
     result = _build(None, progress)(book_id=1342)
     assert "echoes" not in result
     assert any(c == ("note", "graph: not configured") for c in progress.calls)
+
+
+def test_cancellation_in_the_graph_stage_propagates() -> None:
+    import pytest
+    from shared.exceptions import JobCancelled
+
+    def cancelled(book_id):
+        raise JobCancelled("cancelled")
+
+    with pytest.raises(JobCancelled):
+        _build(cancelled)(book_id=1342)

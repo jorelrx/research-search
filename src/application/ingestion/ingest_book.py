@@ -18,7 +18,7 @@ from domain.ingestion import ingestion_stage as stage
 from domain.parsing.book_structure import BookStructure
 from shared.contracts.progress import NullProgress, ProgressReporter
 from shared.contracts.unit_of_work import NullUnitOfWork, UnitOfWork
-from shared.exceptions import InsufficientCoverage
+from shared.exceptions import InsufficientCoverage, JobCancelled
 
 # Kept short on purpose: a long label squeezes the bar's own columns, and the
 # panel shows all six at once. Stage 6 is derived data: its failure never
@@ -169,6 +169,8 @@ class IngestBook:
             else:
                 result["echoes"] = self.link_echoes(book_id)
                 summary = f"{result['echoes']} echoes"
+        except JobCancelled:
+            raise
         except Exception as error:                                     # noqa: BLE001
             self.progress.note(f"graph: failed: {error}")
             result["graph"] = f"failed: {error}"

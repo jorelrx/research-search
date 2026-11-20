@@ -134,3 +134,72 @@ def test_link_handler_links_the_jobs_book() -> None:
         _job(JobKind.LINK), Progress())
     assert container.link_echoes.linked == [2680]
     assert result == {"book_id": 2680, "echoes": 2}
+
+
+class _CountingProgress(Progress):
+    def __init__(self) -> None:
+        super().__init__()
+        self.total = None
+        self.done = 0
+        self.notes: list[str] = []
+
+    def set_total(self, total): self.total = total
+    def advance(self, amount=1): self.done += amount
+    def note(self, text): self.notes.append(text)
+
+
+def test_rebuild_counts_books_not_windows() -> None:
+    from application.thoughts.link_echoes import LinkEchoes
+    from types import SimpleNamespace
+
+    class Source:
+        def __init__(self) -> None:
+            self.progress = None
+
+        def hits_for_book(self, book_id, k, min_score, min_words):
+            self.progress.set_total(500)
+            for _ in range(500):
+                self.progress.advance()
+            self.progress.note("noise")
+            return []
+
+    class Graph:
+        def upsert_structure(self, book, fragments): pass
+        def replace_echoes(self, book_id, echoes): return 0
+
+    frag = SimpleNamespace(key="1:a", word_count=100, language="en", book_id=1,
+                           path="a", division_path="", division_title="",
+                           role="content", global_order=1)
+    linker = LinkEchoes(
+        fragments=SimpleNamespace(for_book=lambda b: [frag]),
+        books=SimpleNamespace(get=lambda b: None), source=Source(),
+        graph=Graph(), k=5, min_score=0.5, min_words=10, own_stages=False)
+    container = FakeContainer()
+    container.link_echoes = _Linker()
+    container.link_echoes_inline = linker
+    container.book_ids = lambda: [1, 2, 3]
+    progress = _CountingProgress()
+
+    build_handlers(container)[JobKind.GRAPH_REBUILD](
+        _job(JobKind.GRAPH_REBUILD), progress)
+
+    assert (progress.total, progress.done) == (3, 3)
+    assert not any("noise" in n or n.startswith("done") for n in progress.notes)
+
+
+def test_rebuild_propagates_cancellation_and_does_not_record_it() -> None:
+    import pytest
+    from shared.exceptions import JobCancelled
+
+    class Linker(_Linker):
+        def __call__(self, book_id):
+            if book_id == 2:
+                raise JobCancelled("cancelled")
+            return super().__call__(book_id)
+
+    container = _graph_container([1, 2, 3])
+    container.link_echoes_inline = Linker()
+    with pytest.raises(JobCancelled):
+        build_handlers(container)[JobKind.GRAPH_REBUILD](
+            _job(JobKind.GRAPH_REBUILD), Progress())
+    assert container.link_echoes_inline.linked == [1]

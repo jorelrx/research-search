@@ -19,7 +19,35 @@ import copy
 
 from domain.jobs.job import Job, JobKind
 
+from shared.exceptions import JobCancelled
+
 from .progress import JobProgress
+
+
+class _DetailOnly:
+    """Reporter for the per-book linker inside a rebuild: the handler's own
+    stage counts books, so window counts and notes must not reach the job.
+    `advance` still honours cancellation, which is what stops a long book."""
+
+    def __init__(self, progress) -> None:
+        self._progress = progress
+
+    def detail(self, text: str) -> None:
+        self._progress.detail(text)
+
+    def advance(self, amount: int = 1) -> None:
+        store = getattr(self._progress, "store", None)
+        if store is not None and store.cancel_requested(self._progress.job_id):
+            raise JobCancelled(f"job {self._progress.job_id} cancelled")
+
+    def set_total(self, total: int) -> None: pass
+    def note(self, text: str) -> None: pass
+    def plan(self, labels) -> None: pass
+    def begin_stage(self, label: str, total=None) -> None: pass
+    def end_stage(self, summary: str = "") -> None: pass
+    def paused(self): 
+        from contextlib import nullcontext
+        return nullcontext()
 
 
 def build_handlers(container) -> dict:
@@ -66,7 +94,7 @@ def build_handlers(container) -> dict:
         """Sequential on purpose: one book at a time inside a single stage this
         handler opens itself, so the linker runs with `own_stages=False`. A
         book that fails is recorded and the loop goes on."""
-        linker = _with_progress(container.link_echoes_inline, progress)
+        linker = _with_progress(container.link_echoes_inline, _DetailOnly(progress))
         book_ids = container.book_ids()
         progress.plan(["1/1 relink books"])
         progress.begin_stage("1/1 relink books", total=len(book_ids))
@@ -77,6 +105,8 @@ def build_handlers(container) -> dict:
                 progress.detail(f"linking book {book_id}")
                 try:
                     echoes += linker(book_id)
+                except JobCancelled:
+                    raise
                 except Exception as error:                             # noqa: BLE001
                     failed[book_id] = str(error)
                 progress.advance()
