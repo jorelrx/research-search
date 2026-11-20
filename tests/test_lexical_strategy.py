@@ -27,7 +27,7 @@ def fake_postgres(monkeypatch):
 
         def execute(sql, params=None):
             seen_sql.append(sql)
-            rows = pending.pop(0) if pending else []
+            rows = pending.pop(0) if pending and "set_config" not in sql else []
             return SimpleNamespace(fetchall=lambda: rows)
 
         @contextmanager
@@ -37,6 +37,12 @@ def fake_postgres(monkeypatch):
         monkeypatch.setattr(lexical_strategy, "connect", fake_connect)
         return seen_sql
     return install
+
+
+def test_the_database_has_a_statement_timeout(fake_postgres):
+    seen_sql = fake_postgres([], [])
+    _run("a phrase")
+    assert "statement_timeout" in seen_sql[0]
 
 
 def _run(question: str, limit: int = 10):

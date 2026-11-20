@@ -53,6 +53,15 @@ def test_ingest_handler_passes_reingest_through() -> None:
     assert kwargs["reingest"] is True or args[1] is True
 
 
+def test_ingest_handler_passes_the_explicit_coverage_override():
+    container = FakeContainer()
+    handlers = build_handlers(container)
+    handlers[JobKind.INGEST](
+        _job(JobKind.INGEST, {"allow_low_coverage": True}), Progress())
+    assert container.ingest_book.calls[0][1] == {
+        "reingest": False, "allow_low_coverage": True}
+
+
 def test_reindex_handler_reports_the_points_written() -> None:
     container = FakeContainer()
     handlers = build_handlers(container)

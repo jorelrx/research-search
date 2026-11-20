@@ -1,0 +1,127 @@
+{
+  "book": 84,
+  "title": "Frankenstein; or, the modern prometheus",
+  "language": "en",
+  "queries": [
+    {
+      "id": "ph-84-henry-clerval-was-the",
+      "kind": "phrase",
+      "question": "Henry Clerval was the son of a merchant of Geneva",
+      "expect": {
+        "contains": "Henry Clerval was the son of a merchant of Geneva"
+      },
+      "anchor_books": [
+        84
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "ph-84-he-soon-reached-the",
+      "kind": "phrase",
+      "question": "He soon reached the summit, and disappeared",
+      "expect": {
+        "contains": "He soon reached the summit, and disappeared"
+      },
+      "anchor_books": [
+        84
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "ph-84-the-fresh-air-revived",
+      "kind": "phrase",
+      "question": "The fresh air revived me, and with renewed determination I approached the door of their cottage",
+      "expect": {
+        "contains": "The fresh air revived me, and with renewed determination I approached the door of their cottage"
+      },
+      "anchor_books": [
+        84
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "ph-84-i-entered-it-and",
+      "kind": "phrase",
+      "question": "I entered it and approached the tomb which marked their graves",
+      "expect": {
+        "contains": "I entered it and approached the tomb which marked their graves"
+      },
+      "anchor_books": [
+        84
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "st-84-i-will-not-hear",
+      "kind": "phrase_stopword",
+      "question": "I will not hear you",
+      "expect": {
+        "contains": "I will not hear you"
+      },
+      "anchor_books": [
+        84
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "st-84-how-often-did-i",
+      "kind": "phrase_stopword",
+      "question": "How often did I imprecate curses on the cause of my being",
+      "expect": {
+        "contains": "How often did I imprecate curses on the cause of my being"
+      },
+      "anchor_books": [
+        84
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "st-84-what-do-you-demand",
+      "kind": "phrase_stopword",
+      "question": "What do you demand of your captain",
+      "expect": {
+        "contains": "What do you demand of your captain"
+      },
+      "anchor_books": [
+        84
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-84-andrew",
+      "kind": "rare_term",
+      "question": "Andrew",
+      "expect": {
+        "contains": "Andrew"
+      },
+      "anchor_books": [
+        84
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-84-cologne",
+      "kind": "rare_term",
+      "question": "Cologne",
+      "expect": {
+        "contains": "Cologne"
+      },
+      "anchor_books": [
+        84
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-84-despondency",
+      "kind": "rare_term",
+      "question": "Despondency",
+      "expect": {
+        "contains": "Despondency"
+      },
+      "anchor_books": [
+        84
+      ],
+      "source": "generated"
+    }
+  ]
+}

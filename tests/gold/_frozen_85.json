@@ -1,0 +1,1260 @@
+{
+  "corpus": {
+    "books": [
+      11,
+      1656,
+      22622,
+      55752
+    ],
+    "titles": {
+      "11": "Alice's Adventures in Wonderland (Carroll) — en",
+      "1656": "Apology (Plato, tr. Jowett) — en",
+      "22622": "Aves Migradoras (Fialho de Almeida) — pt, 1890s orthography",
+      "55752": "Dom Casmurro (Machado de Assis) — pt, 1899 orthography"
+    },
+    "note": "Every `contains` string was verified to occur in an indexable fragment before this file was written. Comparison normalises typographic quotes, so `We're` matches the corpus `We’re`. `division` expectations name a chapter, which survives re-chunking; `paths` are used for Apology, whose two divisions are too coarse to discriminate.",
+    "kinds": {
+      "phrase": "an exact string from the corpus",
+      "phrase_stopword": "an exact string a stopword filter would gut",
+      "rare_term": "a single low-frequency token",
+      "spelling_drift": "asked in today's orthography against a corpus printed in the old one — the modern form does NOT occur in any fragment",
+      "thematic_native": "asked about meaning, in the language the target book is written in",
+      "thematic_cross": "asked about meaning, in the other language"
+    },
+    "history": "The first 48 queries (books 11 and 1656) keep the ids and wording they had when the corpus was English-only, so ranks stay comparable across the two ingestions. `thematic_en`/`thematic_pt` were renamed `thematic_native`/`thematic_cross`: with books in both languages, what matters is whether the question's language matches the target book's, not which language it happens to be."
+  },
+  "queries": [
+    {
+      "id": "ph-curiouser",
+      "kind": "phrase",
+      "question": "Curiouser and curiouser",
+      "expect": {
+        "contains": "Curiouser and curiouser"
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-queen-tarts",
+      "kind": "phrase",
+      "question": "The Queen of Hearts, she made some tarts",
+      "expect": {
+        "contains": "The Queen of Hearts, she made some tarts"
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-twinkle-bat",
+      "kind": "phrase",
+      "question": "Twinkle, twinkle, little bat",
+      "expect": {
+        "contains": "Twinkle, twinkle, little bat"
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-unexamined",
+      "kind": "phrase",
+      "question": "the unexamined life is not worth living",
+      "expect": {
+        "contains": "the unexamined life is not worth living"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-no-evil",
+      "kind": "phrase",
+      "question": "no evil can happen to a good man",
+      "expect": {
+        "contains": "no evil can happen to a good man"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-hour-departure",
+      "kind": "phrase",
+      "question": "The hour of departure has arrived",
+      "expect": {
+        "contains": "The hour of departure has arrived"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-caucus-race",
+      "kind": "phrase",
+      "question": "a Caucus-race",
+      "expect": {
+        "contains": "a Caucus-race"
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-pool-of-tears",
+      "kind": "phrase",
+      "question": "the pool of tears",
+      "expect": {
+        "contains": "the pool of tears"
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-drink-me",
+      "kind": "phrase",
+      "question": "DRINK ME",
+      "expect": {
+        "contains": "DRINK ME"
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-god-delphi",
+      "kind": "phrase",
+      "question": "the god of Delphi",
+      "expect": {
+        "contains": "the god of Delphi"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-cigana",
+      "kind": "phrase",
+      "question": "olhos de cigana obliqua e dissimulada",
+      "expect": {
+        "contains": "olhos de cigana obliqua e dissimulada"
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-chamados",
+      "kind": "phrase",
+      "question": "Muitos são os chamados, poucos os escolhidos",
+      "expect": {
+        "contains": "Muitos são os chamados, poucos os escolhidos"
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-superlativos",
+      "kind": "phrase",
+      "question": "José Dias amava os superlativos",
+      "expect": {
+        "contains": "José Dias amava os superlativos"
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-vida-opera",
+      "kind": "phrase",
+      "question": "A vida é uma opera",
+      "expect": {
+        "contains": "A vida é uma opera"
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-pernas-pessoas",
+      "kind": "phrase",
+      "question": "as pernas tambem são pessoas",
+      "expect": {
+        "contains": "as pernas tambem são pessoas"
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-melhor-apolice",
+      "kind": "phrase",
+      "question": "Esta é a melhor apolice",
+      "expect": {
+        "contains": "Esta é a melhor apolice"
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-aranha",
+      "kind": "phrase",
+      "question": "Deliciosa aranha delicada",
+      "expect": {
+        "contains": "Deliciosa aranha delicada"
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-tira-cabeca",
+      "kind": "phrase",
+      "question": "Tira a cabeça do sol, não adoeças",
+      "expect": {
+        "contains": "Tira a cabeça do sol, não adoeças"
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "st-off-with-head",
+      "kind": "phrase_stopword",
+      "question": "Off with her head",
+      "expect": {
+        "contains": "Off with her head"
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "st-cat-look-king",
+      "kind": "phrase_stopword",
+      "question": "a cat may look at a king",
+      "expect": {
+        "contains": "a cat may look at a king"
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "st-do-cats-eat-bats",
+      "kind": "phrase_stopword",
+      "question": "Do cats eat bats",
+      "expect": {
+        "contains": "Do cats eat bats"
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "st-all-mad-here",
+      "kind": "phrase_stopword",
+      "question": "We're all mad here",
+      "expect": {
+        "contains": "We're all mad here"
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "st-down-down-down",
+      "kind": "phrase_stopword",
+      "question": "Down, down, down",
+      "expect": {
+        "contains": "Down, down, down"
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "st-sentence-first",
+      "kind": "phrase_stopword",
+      "question": "Sentence first",
+      "expect": {
+        "contains": "Sentence first"
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "st-tres-viuvos",
+      "kind": "phrase_stopword",
+      "question": "a casa dos tres viuvos",
+      "expect": {
+        "contains": "a casa dos tres viuvos"
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "st-que-e-que-voce-tem",
+      "kind": "phrase_stopword",
+      "question": "Que é que você tem",
+      "expect": {
+        "contains": "Que é que você tem"
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "st-nao-e-nada",
+      "kind": "phrase_stopword",
+      "question": "Não é nada, balbuciei",
+      "expect": {
+        "contains": "Não é nada, balbuciei"
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "st-um-presente",
+      "kind": "phrase_stopword",
+      "question": "É um presente: meu amo não pede nada por elle",
+      "expect": {
+        "contains": "É um presente: meu amo não pede nada por elle"
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "st-nao-se-diria",
+      "kind": "phrase_stopword",
+      "question": "Não se diria o mesmo de tio Cosme",
+      "expect": {
+        "contains": "Não se diria o mesmo de tio Cosme"
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-meletus",
+      "kind": "rare_term",
+      "question": "Meletus",
+      "expect": {
+        "contains": "Meletus"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-chaerephon",
+      "kind": "rare_term",
+      "question": "Chaerephon",
+      "expect": {
+        "contains": "Chaerephon"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-anytus",
+      "kind": "rare_term",
+      "question": "Anytus",
+      "expect": {
+        "contains": "Anytus"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-gryphon",
+      "kind": "rare_term",
+      "question": "Gryphon",
+      "expect": {
+        "contains": "Gryphon"
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-hookah",
+      "kind": "rare_term",
+      "question": "hookah",
+      "expect": {
+        "contains": "hookah"
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-prytaneum",
+      "kind": "rare_term",
+      "question": "Prytaneum",
+      "expect": {
+        "contains": "Prytaneum"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-aristophanes",
+      "kind": "rare_term",
+      "question": "Aristophanes",
+      "expect": {
+        "contains": "Aristophanes"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-matacavallos",
+      "kind": "rare_term",
+      "question": "Matacavallos",
+      "expect": {
+        "contains": "Matacavallos"
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-marcolini",
+      "kind": "rare_term",
+      "question": "Marcolini",
+      "expect": {
+        "contains": "Marcolini"
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-palhalvo",
+      "kind": "rare_term",
+      "question": "Palhalvo",
+      "expect": {
+        "contains": "Palhalvo"
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-bibelotage",
+      "kind": "rare_term",
+      "question": "bibelotage",
+      "expect": {
+        "contains": "bibelotage"
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-cythera",
+      "kind": "rare_term",
+      "question": "Cythéra",
+      "expect": {
+        "contains": "Cythéra"
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-arribana",
+      "kind": "rare_term",
+      "question": "arribana",
+      "expect": {
+        "contains": "arribana"
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "sd-agregado",
+      "kind": "spelling_drift",
+      "question": "o agregado que vivia na casa da família havia muitos anos",
+      "expect": {
+        "division": [
+          55752,
+          "O aggregado"
+        ]
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "sd-teoria",
+      "kind": "spelling_drift",
+      "question": "aceito a teoria do velho tenor",
+      "expect": {
+        "division": [
+          55752,
+          "Acceito a theoria"
+        ]
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "sd-seminario",
+      "kind": "spelling_drift",
+      "question": "a promessa de mandar o filho para o seminário",
+      "expect": {
+        "division": [
+          55752,
+          "A promessa"
+        ]
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "sd-opera",
+      "kind": "spelling_drift",
+      "question": "o tenor italiano que dizia que a vida é uma ópera",
+      "expect": {
+        "division": [
+          55752,
+          "A opera"
+        ]
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "sd-filosofos",
+      "kind": "spelling_drift",
+      "question": "filósofos que não passam de tenores desempregados",
+      "expect": {
+        "contains": "philosophos"
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-rabbit-hole-fall",
+      "kind": "thematic_native",
+      "question": "Alice falls down a long hole after following a white rabbit",
+      "expect": {
+        "division": [
+          11,
+          "Down the Rabbit-Hole"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-tea-party",
+      "kind": "thematic_native",
+      "question": "the mad tea party with the Hatter and the March Hare",
+      "expect": {
+        "division": [
+          11,
+          "A Mad Tea-Party"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-trial-knave",
+      "kind": "thematic_native",
+      "question": "the trial of the Knave of Hearts for stealing the tarts",
+      "expect": {
+        "division": [
+          11,
+          "Who Stole the Tarts?"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-cheshire-grin",
+      "kind": "thematic_native",
+      "question": "the grinning cat that vanishes and leaves only its smile",
+      "expect": {
+        "division": [
+          11,
+          "Pig and Pepper"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-caterpillar",
+      "kind": "thematic_native",
+      "question": "a caterpillar sitting on a mushroom smoking a hookah",
+      "expect": {
+        "division": [
+          11,
+          "Advice from a Caterpillar"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-croquet",
+      "kind": "thematic_native",
+      "question": "playing croquet using flamingos as mallets and hedgehogs as balls",
+      "expect": {
+        "division": [
+          11,
+          "The Queen’s Croquet-Ground"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-mock-turtle-school",
+      "kind": "thematic_native",
+      "question": "the Mock Turtle describes the lessons he took at school under the sea",
+      "expect": {
+        "division": [
+          11,
+          "The Mock Turtle’s Story"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-lobster-dance",
+      "kind": "thematic_native",
+      "question": "the dance where lobsters are thrown out to sea",
+      "expect": {
+        "division": [
+          11,
+          "The Lobster Quadrille"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-swimming-tears",
+      "kind": "thematic_native",
+      "question": "Alice swims in the salt water she cried herself",
+      "expect": {
+        "division": [
+          11,
+          "The Pool of Tears"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-baby-pig",
+      "kind": "thematic_native",
+      "question": "the Duchess's baby turns into a pig",
+      "expect": {
+        "division": [
+          11,
+          "Pig and Pepper"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-oracle-wiser",
+      "kind": "thematic_native",
+      "question": "why did the oracle say that no man was wiser than Socrates",
+      "expect": {
+        "paths": [
+          "1656:3.f4",
+          "1656:3.f5",
+          "1656:2.f4"
+        ]
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-gadfly",
+      "kind": "thematic_native",
+      "question": "Socrates compares himself to an insect that stings a sluggish horse",
+      "expect": {
+        "contains": "gadfly"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-corrupting-youth",
+      "kind": "thematic_native",
+      "question": "the charge that Socrates corrupts the young men of the city",
+      "expect": {
+        "paths": [
+          "1656:3.f7",
+          "1656:3.f8",
+          "1656:3.f9",
+          "1656:2.f5"
+        ]
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-no-begging",
+      "kind": "thematic_native",
+      "question": "Socrates refuses to bring his children to court to win pity",
+      "expect": {
+        "paths": [
+          "1656:3.f17",
+          "1656:3.f18",
+          "1656:3.f19"
+        ]
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-death-not-evil",
+      "kind": "thematic_native",
+      "question": "death may be a dreamless sleep and therefore nothing to fear",
+      "expect": {
+        "paths": [
+          "1656:3.f22",
+          "1656:3.f23",
+          "1656:2.f8"
+        ]
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-own-penalty",
+      "kind": "thematic_native",
+      "question": "Socrates proposes what penalty he deserves and offers to pay a fine",
+      "expect": {
+        "paths": [
+          "1656:3.f20",
+          "1656:2.f7"
+        ]
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "nt-olhos-ressaca",
+      "kind": "thematic_native",
+      "question": "os olhos dela eram comparados à ressaca do mar, que arrasta tudo",
+      "expect": {
+        "division": [
+          55752,
+          "Olhos de ressaca"
+        ]
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "nt-promessa",
+      "kind": "thematic_native",
+      "question": "a mãe prometeu a Deus que faria do filho um padre se ele vingasse",
+      "expect": {
+        "division": [
+          55752,
+          "A promessa"
+        ]
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "nt-denuncia",
+      "kind": "thematic_native",
+      "question": "escondido atrás da porta, o menino ouve dizerem à mãe que ele e a vizinha vivem em segredinhos",
+      "expect": {
+        "division": [
+          55752,
+          "A denuncia"
+        ]
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "nt-tenor-opera",
+      "kind": "thematic_native",
+      "question": "um velho tenor italiano conta que Deus escreveu o libreto e Satanás a música",
+      "expect": {
+        "division": [
+          55752,
+          "A opera"
+        ]
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "nt-tio-advogado",
+      "kind": "thematic_native",
+      "question": "o tio gordo e viúvo que era advogado e trabalhava no crime",
+      "expect": {
+        "division": [
+          55752,
+          "Tio Cosme"
+        ]
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "nt-luiza-ruy",
+      "kind": "thematic_native",
+      "question": "a criada da quinta que se apaixona perdidamente pelo filho da patroa",
+      "expect": {
+        "division": [
+          22622,
+          "AVES MIGRADORAS"
+        ]
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "nt-joias-marques",
+      "kind": "thematic_native",
+      "question": "o criado velho convence a moça pobre a aceitar as joias do marquês",
+      "expect": {
+        "division": [
+          22622,
+          "AVES MIGRADORAS"
+        ]
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "nt-sineiro",
+      "kind": "thematic_native",
+      "question": "o sineiro que tocava os sinos da igreja da aldeia",
+      "expect": {
+        "division": [
+          22622,
+          "O SINEIRO DE SANTA-AGATHA"
+        ]
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "pt-tea-party",
+      "kind": "thematic_cross",
+      "question": "a festa do chá maluca com o Chapeleiro e a Lebre de Março",
+      "expect": {
+        "division": [
+          11,
+          "A Mad Tea-Party"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "pt-trial",
+      "kind": "thematic_cross",
+      "question": "o julgamento do Valete de Copas por roubar as tortas",
+      "expect": {
+        "division": [
+          11,
+          "Who Stole the Tarts?"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "pt-cheshire",
+      "kind": "thematic_cross",
+      "question": "o gato que some e deixa só o sorriso no ar",
+      "expect": {
+        "division": [
+          11,
+          "Pig and Pepper"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "pt-caterpillar",
+      "kind": "thematic_cross",
+      "question": "a lagarta em cima do cogumelo fumando narguilé",
+      "expect": {
+        "division": [
+          11,
+          "Advice from a Caterpillar"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "pt-croquet",
+      "kind": "thematic_cross",
+      "question": "partida de croqué com flamingos no lugar de tacos",
+      "expect": {
+        "division": [
+          11,
+          "The Queen’s Croquet-Ground"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "pt-rabbit-hole",
+      "kind": "thematic_cross",
+      "question": "Alice cai por um buraco fundo atrás de um coelho branco",
+      "expect": {
+        "division": [
+          11,
+          "Down the Rabbit-Hole"
+        ]
+      },
+      "anchor_books": [
+        11
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "pt-unexamined",
+      "kind": "thematic_cross",
+      "question": "a vida sem exame não vale a pena ser vivida",
+      "expect": {
+        "contains": "the unexamined life is not worth living"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "pt-oracle",
+      "kind": "thematic_cross",
+      "question": "o oráculo de Delfos disse que ninguém era mais sábio que Sócrates",
+      "expect": {
+        "paths": [
+          "1656:3.f4",
+          "1656:3.f5",
+          "1656:2.f4"
+        ]
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "pt-death",
+      "kind": "thematic_cross",
+      "question": "a morte pode ser um sono sem sonhos e por isso não deve ser temida",
+      "expect": {
+        "paths": [
+          "1656:3.f22",
+          "1656:3.f23",
+          "1656:2.f8"
+        ]
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "xn-olhos-ressaca",
+      "kind": "thematic_cross",
+      "question": "her eyes are compared to the undertow of the sea, dragging everything in",
+      "expect": {
+        "division": [
+          55752,
+          "Olhos de ressaca"
+        ]
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "xn-promise-priest",
+      "kind": "thematic_cross",
+      "question": "a mother promises God she will make her son a priest if he survives",
+      "expect": {
+        "division": [
+          55752,
+          "A promessa"
+        ]
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "xn-opera-god-devil",
+      "kind": "thematic_cross",
+      "question": "an old italian tenor explains that God wrote the libretto and Satan the music",
+      "expect": {
+        "division": [
+          55752,
+          "A opera"
+        ]
+      },
+      "anchor_books": [
+        55752
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "xn-servant-love",
+      "kind": "thematic_cross",
+      "question": "a servant girl on a country estate falls in love with her mistress's son",
+      "expect": {
+        "division": [
+          22622,
+          "AVES MIGRADORAS"
+        ]
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "xn-bell-ringer",
+      "kind": "thematic_cross",
+      "question": "the man who rang the bells of the village church",
+      "expect": {
+        "division": [
+          22622,
+          "O SINEIRO DE SANTA-AGATHA"
+        ]
+      },
+      "anchor_books": [
+        22622
+      ],
+      "source": "hand",
+      "baseline": true
+    }
+  ]
+}

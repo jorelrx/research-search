@@ -1,0 +1,127 @@
+{
+  "book": 1658,
+  "title": "Phaedo",
+  "language": "en",
+  "queries": [
+    {
+      "id": "ph-1658-but-do-you-mean",
+      "kind": "phrase",
+      "question": "But do you mean to take away your thoughts with you, Socrates",
+      "expect": {
+        "contains": "But do you mean to take away your thoughts with you, Socrates"
+      },
+      "anchor_books": [
+        1658
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "ph-1658-yes-that-is-quite",
+      "kind": "phrase",
+      "question": "Yes, that is quite true, Socrates",
+      "expect": {
+        "contains": "Yes, that is quite true, Socrates"
+      },
+      "anchor_books": [
+        1658
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "ph-1658-yes-that-is-very",
+      "kind": "phrase",
+      "question": "Yes, that is very likely, I said",
+      "expect": {
+        "contains": "Yes, that is very likely, I said"
+      },
+      "anchor_books": [
+        1658
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "ph-1658-then-the-idea-of",
+      "kind": "phrase",
+      "question": "Then the idea of the even number will never arrive at three",
+      "expect": {
+        "contains": "Then the idea of the even number will never arrive at three"
+      },
+      "anchor_books": [
+        1658
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "st-1658-is-it-not-the",
+      "kind": "phrase_stopword",
+      "question": "Is it not the separation of soul and body",
+      "expect": {
+        "contains": "Is it not the separation of soul and body"
+      },
+      "anchor_books": [
+        1658
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "st-1658-for-i-must-convince",
+      "kind": "phrase_stopword",
+      "question": "for I must convince him too",
+      "expect": {
+        "contains": "for I must convince him too"
+      },
+      "anchor_books": [
+        1658
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "st-1658-but-is-this-the",
+      "kind": "phrase_stopword",
+      "question": "But is this the only thing which is called odd",
+      "expect": {
+        "contains": "But is this the only thing which is called odd"
+      },
+      "anchor_books": [
+        1658
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-1658-cleombrotus",
+      "kind": "rare_term",
+      "question": "Cleombrotus",
+      "expect": {
+        "contains": "Cleombrotus"
+      },
+      "anchor_books": [
+        1658
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-1658-misanthropy",
+      "kind": "rare_term",
+      "question": "Misanthropy",
+      "expect": {
+        "contains": "Misanthropy"
+      },
+      "anchor_books": [
+        1658
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-1658-phliasian",
+      "kind": "rare_term",
+      "question": "Phliasian",
+      "expect": {
+        "contains": "Phliasian"
+      },
+      "anchor_books": [
+        1658
+      ],
+      "source": "generated"
+    }
+  ]
+}

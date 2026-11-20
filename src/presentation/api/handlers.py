@@ -26,8 +26,10 @@ def build_handlers(container) -> dict:
 
     def ingest(job: Job, progress: JobProgress) -> dict:
         use_case = _with_progress(container.ingest_book, progress)
-        return use_case(job.book_id,
-                        reingest=bool(job.params.get("reingest", False)))
+        options = {"reingest": bool(job.params.get("reingest", False))}
+        if job.params.get("allow_low_coverage", False):
+            options["allow_low_coverage"] = True
+        return use_case(job.book_id, **options)
 
     def reindex(job: Job, progress: JobProgress) -> dict:
         use_case = _with_progress(container.reindex_book, progress)

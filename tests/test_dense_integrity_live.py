@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = pytest.mark.live
+
 from infrastructure.config.settings import settings
 from infrastructure.persistence.qdrant.client import client
 from infrastructure.persistence.qdrant.repositories.book_vector_repository import (

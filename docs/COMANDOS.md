@@ -390,6 +390,7 @@ curl -s "localhost:8000/divisions/search?q=book&book=2680"
 | `rerank` (padrão `false`) | Reordena com o cross-encoder `bge-reranker-v2-m3`. ~3x mais lento; a primeira chamada do processo paga o carregamento do modelo (~20s) a menos que `PRELOAD_RERANKER=true`. |
 | `explain` (padrão `false`) | Inclui `strategies`: o score bruto de cada estratégia que achou aquela passagem. |
 | `neighbours` (padrão `false`) | Inclui os fragmentos vizinhos de cada passagem. |
+| `notes` (padrão `false`) | Inclui notas de rodapé citadas nas três primeiras passagens, com `label` e `text`. |
 
 ```bash
 curl -s "localhost:8000/search?q=what+is+justice%3F&book=55201&top=1"
@@ -400,7 +401,8 @@ curl -s "localhost:8000/search?q=what+is+justice%3F&book=55201&top=1"
  "passages":[{"path":"3.f15","book_id":55201,"book_title":"The Republic of Plato",
    "authors":["Plato"],"breadcrumb":"The Republic of Plato › INTRODUCTION AND ANALYSIS",
    "text":"The description of old age is finished, and Plato, as his manner is, has touched the key-note of the whole work in asking for the definition of justice...",
-   "url":"https://www.gutenberg.org/ebooks/55201#intro","score":0.0352,
+   "url":"https://www.gutenberg.org/ebooks/55201#intro","voice":"author",
+   "role":"content","language":"en","score":0.0352,
    "rerank_score":null,"strategies":null,"neighbours":null}]}
 ```
 
@@ -424,7 +426,8 @@ job na hora, acompanhado por `GET /jobs/{job_id}` ou por SSE em `GET
 
 | Corpo (JSON, opcional) | O que faz |
 |---|---|
-| `{"reingest": true}` | Ignora o portão de cobertura mínima e apaga o livro dos dois bancos antes de reingerir do zero. Sem isso, um livro já `completed` com as mesmas versões é pulado (`skipped`, sem tocar a rede), e um livro pela metade retoma de onde parou. |
+| `{"reingest": true}` | Reprocessa mesmo se `completed`, substitui o texto em uma transação e força nova vetorização. Preserva o livro anterior se a preparação ou a transação textual falhar. Não ignora a cobertura mínima. |
+| `{"allow_low_coverage": true}` | Aceita explicitamente cobertura inferior a `MIN_COVERAGE`. Pode ser combinado com `reingest`. Sem reprocessamento forçado, um livro já concluído com as mesmas versões continua sendo pulado. |
 
 Sem checagem de existência prévia: ingerir um id que o acervo nunca viu é o
 caso normal.
@@ -454,7 +457,7 @@ Um ingest real (não pulado) emite `event: progress` a cada fragmento/etapa
 antes do `event: state` final, com `stages` cheio de
 `["1/5 fetch and parse", "2/5 fragment", "3/5 text to Postgres",
 "4/5 vectors to Qdrant", "5/5 book vector"]`. Cobertura abaixo de
-`MIN_COVERAGE` (padrão 90%) sem `{"reingest": true}` termina o job em `failed`
+`MIN_COVERAGE` (padrão 90%) sem `{"allow_low_coverage": true}` termina o job em `failed`
 com o erro pedindo exatamente esse corpo.
 
 ### `POST /books/{book_id}/reindex` — reconstrói os vetores, sem rede

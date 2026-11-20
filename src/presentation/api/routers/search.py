@@ -67,6 +67,7 @@ def search(
     rerank: bool = False,
     explain: bool = False,
     neighbours: bool = False,
+    notes: bool = False,
 ) -> SearchOut:
     try:
         names = parse_strategy_names(strategy) if strategy else None
@@ -101,7 +102,7 @@ def search(
 
     return SearchOut(
         question=q, took_ms=took_ms, candidates=candidates, warnings=warnings,
-        passages=[_to_out(passage, excerpt, explain, neighbours)
+        passages=[_to_out(passage, excerpt, explain, neighbours, notes)
                   for passage in passages],
     )
 
@@ -110,7 +111,8 @@ def replace_reranker(search: SearchAcervo, reranker) -> SearchAcervo:
     return replace(search, reranker=reranker)
 
 
-def _to_out(passage, excerpt: int, explain: bool, neighbours: bool) -> PassageOut:
+def _to_out(passage, excerpt: int, explain: bool, neighbours: bool,
+            notes: bool = False) -> PassageOut:
     fragment = passage.fragment
     return PassageOut(
         path=fragment.path,
@@ -119,10 +121,14 @@ def _to_out(passage, excerpt: int, explain: bool, neighbours: bool) -> PassageOu
         authors=list(passage.author_names),
         breadcrumb=fragment.breadcrumb,
         text=fragment.text if excerpt == 0 else truncate_words(fragment.text, excerpt),
+        voice=fragment.voice,
+        role=fragment.role,
+        language=fragment.language,
         url=passage.url,
         score=passage.score,
         rerank_score=getattr(passage, "rerank_score", None),
         strategies=passage.scores_by_strategy if explain else None,
         neighbours=[n.text for n in getattr(passage, "neighbours", [])]
                    if neighbours else None,
+        notes=passage.notes if notes else None,
     )

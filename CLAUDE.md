@@ -11,8 +11,10 @@ standardized structure, fragments them, and stores them across two databases
 behind an HTTP API, `acervo-api`, plus a small CLI, `acervo`, that is left with
 only the two databases' own lifecycle — everything that touches the acervo
 itself (search, catalogue, ingestion, removal, reindexing) moved to HTTP.
-**No LLM is involved anywhere in the acervo itself**: neither ingestion nor
-search calls a generative model. The one generative model in the repository
+**No LLM during search, and nothing an LLM produced is stored unless a literal
+quote from the fragment was verified by code** (see
+`docs/superpowers/specs/2026-11-20-mente-de-conhecimento-design.md`). Search
+never calls a generative model. The one generative model in the repository
 is a *consumer* of the API, not part of it — `tools/agent/` drives
 `acervo-api` over HTTP with a local model served by LM Studio (see
 `docs/superpowers/specs/2026-09-01-agente-autonomo-acervo-design.md`); it
@@ -161,9 +163,13 @@ python tools/snapshot.py            # compare against tests/snapshots/ (exit !=0
 python tools/snapshot.py --update   # (re)write baselines after an intended change
 ```
 
-The 9 cached books cover the 5 observed HTML families (see
+The regression corpus is the list in `tests/snapshots/manifest.json` — 22
+books today, each one an HTML family (`FAMILIES` in `tools/snapshot.py`; see
 `docs/modelo_estruturado.md`). There is a single output contract. Run it
 before/after any parsing heuristic change; only `--update` when the diff is expected.
+**`--update` with no `--ids` writes every cached HTML and rewrites the manifest
+to all of them** — to refresh the corpus after an intended change, pass the
+manifest's ids to `--ids`.
 
 ## Parsing (`domain/parsing` + `infrastructure/parsing`)
 
@@ -178,10 +184,24 @@ never fails.
    ***` markers.
 3. `extract_toc` — capture the book's own published table of contents, then remove
    it from the tree.
+3b. `wrap_loose_text` (`html_utils.py`) — prose sitting as bare text between blocks
+   (no `<p>`, one paragraph per `<br><br>`) is wrapped in a `<p data-loose>` before
+   any strategy runs. Every strategy captures blocks only; without this, Eça's
+   *A Illustre Casa de Ramires* (23145) and *Os Maias* (40409) parsed to 0.1%.
+   HTML comments are not prose (`<!-- end chapter -->`).
 4. **Strategy cascade — first that works wins, always returns something:** `toc` →
    `headings` → `containers` (`div.chapter` etc., synthesizes headings) → `pseudo`
-   (bold/centered paragraphs promoted) → `separators` (`<hr>`) → `document` (whole
-   book = one division, never fails). The TOC guides segmentation only when raw
+   (paragraphs promoted to title) → `separators` (`<hr>`) → `document` (whole
+   book = one division, never fails). `pseudo` promotes styled paragraphs
+   (bold/centred/title class) **and** plain `<p>` whose *wording* is a title —
+   `domain.parsing.label_rules.plain_heading_level`: part words (`Erster Teil`,
+   `Buch`, `Part`) → h2; chapter words, `Chapter One`, `I. Titel`, role words
+   (`Vorrede`, `Einleitung`, `Preface`) → h3; `A. Titel`, `§ n` → h4; `a. Titel`
+   → h5. Anything that ends like a sentence stays prose. A contents list written
+   as `<p>` (a run of titles each repeated exactly once later) is kept as text,
+   not promoted. When styling marks nearly every line (Word-exported HTML wraps
+   all text in `<span>`), only the worded titles are used. Promoted titles are the
+   book's own text: `data-promoted`, not `synthetic`. The TOC guides segmentation only when raw
    headings are untrustworthy (sparse or inverted); when headings are coherent, they
    win and the TOC only confirms/corrects titles via anchor matching. Every
    inference is appended to `diagnostics.warnings`.
@@ -202,10 +222,16 @@ never fails.
 - **`Fragment.marks[]`** (`type` = `note`|`page`|`sidenote`) — events that plain text
   would silently drop: footnote calls, printed page numbers (Stephanus/folio →
   canonical citation), sidenotes.
-- **`diagnostics.text_coverage`** = captured words / body words, after boilerplate +
-  TOC removal. Below ~0.9 the parser warns; below `MIN_COVERAGE` (default 0.90)
+- **`diagnostics.text_coverage`** = `captured_chars / body_chars`, in
+  **non-whitespace characters** (a script without spaces between words is measured
+  like any other), measured **after `collect_footnotes`**: captured is paragraph
+  text + titles taken from the source + footnotes that have an id — a footnote
+  without one is discarded by `NoteRepository` and so is not counted. The
+  `_words` pair is the same measure in words, for reading. It still cannot see
+  the embedder truncating a window past 8192 tokens — that happens after the
+  parser. Below ~0.9 the parser warns; below `MIN_COVERAGE` (default 0.90)
   `POST /books/{id}/ingest` refuses the book unless the body sends
-  `{"reingest": true}`.
+  `{"allow_low_coverage": true}`.
 
 ## The pipeline behind `POST /books/{id}/ingest` (five stages)
 
@@ -247,11 +273,13 @@ The stage labels reported through the job (`GET /jobs/{id}`, or streamed live by
 Postgres`, `4/5 vectors to Qdrant`, `5/5 book vector` — the numbering lives in
 `_STAGE_LABELS` in `ingest_book.py` and nowhere else.
 
-`IngestBook` reads `ingestion` before doing anything: a book recorded as
-`completed` under the same `chunker_version` and `embedding_model` is skipped
-without touching the network, and a change to either version wipes the book
-and reingests it. Stage 4 resumes per fragment — `StoreVectors` asks Qdrant
-which windows exist (`VectorInventory`) and encodes only what is missing.
+`IngestBook` lê `ingestion` antes de iniciar: um livro `completed` com as mesmas
+versões de fragmentação e de modelo é pulado sem tocar a rede. Uma mudança de versão prepara a substituição e grava texto,
+estrutura, fragmentos, notas e estado em uma transação, sem remover previamente
+o livro. A identidade de `chunker_version` inclui fragmentação e janelas.
+A etapa 4 só reutiliza janelas com fingerprint igual das entradas, do modelo e
+dos metadados; pontos legados ou incompletos são recodificados. `reingest=true`
+força essa recodificação, mas não autoriza baixa cobertura.
 `upsert_fragments` no longer deletes the book first; whoever calls it decides
 what to remove.
 
@@ -469,6 +497,39 @@ sobre a *cobertura* do acervo; "toda estratégia falhou" diz algo sobre a sua
   quebrado não é uma lacuna de cobertura.
 - **Sem avisos, só não bateu nada** → **200**, `passages: []`. É o único caso
   anexado a `dados/unanswered_questions.txt` (`container.log_unanswered`).
+
+## Versões do acervo: um banco por versão
+
+`ACERVO_VERSION` (`infrastructure/config/settings.py`) escolhe **qual acervo**
+o processo lê e escreve. Cada versão tem o seu database no mesmo Postgres e o
+seu par de coleções no mesmo Qdrant, então reingerir numa versão nova nunca
+sobrescreve uma antiga:
+
+| versão | database | coleções |
+|---|---|---|
+| `1.0` | `acervo` | `fragments`, `books` |
+| `1.0.1` | `acervo_v1_0_1` | `fragments_v1_0_1`, `books_v1_0_1` |
+
+`1.0` é o legado — tudo o que foi ingerido antes das versões existirem — e
+mantém os nomes originais para que nada precise mudar de lugar. Sem a variável
+vale a constante `ACERVO_VERSION` do código, **a versão atual da ingestão**:
+suba-a (1.0.2, 1.1…) sempre que uma mudança em parsing, fragmentação ou schema
+mudar a *forma* do que fica gravado, e anote o porquê no comentário ao lado.
+`POSTGRES_DSN` nomeia só o servidor e o database base; `settings().postgres_dsn`
+é ele com o database da versão. `acervo infra start` cria o database da versão
+quando ele falta (`schema.ensure_database`, contra o database de manutenção
+`postgres`), aplica o schema e cria as coleções. `GET /health` e `acervo infra
+status` dizem qual versão o processo serve.
+
+Duas versões ao mesmo tempo são dois processos: a API de produção numa versão,
+e outra `acervo-api` com `ACERVO_VERSION`/`API_PORT` diferentes ingerindo na
+nova — cada uma tem a sua tabela `job` e o seu worker. Ao trocar, basta
+reiniciar a de produção na versão nova. **`acervo infra reset` apaga todas as
+versões**, porque apaga os diretórios de dados.
+
+Distinto de `chunker_version`: aquele é a identidade de retomada *dentro* de um
+acervo (decide pular ou refazer um livro); `ACERVO_VERSION` decide *qual*
+acervo.
 
 ## Persisted data
 

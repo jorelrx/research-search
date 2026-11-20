@@ -1,0 +1,103 @@
+{
+  "book": 57001,
+  "title": "Papeis Avulsos",
+  "language": "pt",
+  "queries": [
+    {
+      "id": "ph-57001-as-duas-senhoras-attribuiram",
+      "kind": "phrase",
+      "question": "As duas senhoras attribuiram o acto a ciumes do alienista",
+      "expect": {
+        "contains": "As duas senhoras attribuiram o acto a ciumes do alienista"
+      },
+      "anchor_books": [
+        57001
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "ph-57001-voava-o-tempo-e",
+      "kind": "phrase",
+      "question": "Voava o tempo, e o ouvinte já não sabia a conta dos quadros",
+      "expect": {
+        "contains": "Voava o tempo, e o ouvinte já não sabia a conta dos quadros"
+      },
+      "anchor_books": [
+        57001
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "ph-57001-lembrou-se-e-verdade-que",
+      "kind": "phrase",
+      "question": "Lembrou-se, é verdade, que desconfiára delle, um dia, nas Larangeiras; mas a suspeita acabara",
+      "expect": {
+        "contains": "Lembrou-se, é verdade, que desconfiára delle, um dia, nas Larangeiras; mas a suspeita acabara"
+      },
+      "anchor_books": [
+        57001
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "ph-57001-sou-espiritista-desde-alguns",
+      "kind": "phrase",
+      "question": "Sou espiritista desde alguns mezes",
+      "expect": {
+        "contains": "Sou espiritista desde alguns mezes"
+      },
+      "anchor_books": [
+        57001
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "st-57001-o-silencio-era-o",
+      "kind": "phrase_stopword",
+      "question": "O silencio era o mesmo que de dia",
+      "expect": {
+        "contains": "O silencio era o mesmo que de dia"
+      },
+      "anchor_books": [
+        57001
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-57001-apuleo",
+      "kind": "rare_term",
+      "question": "Apuleo",
+      "expect": {
+        "contains": "Apuleo"
+      },
+      "anchor_books": [
+        57001
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-57001-birmingham",
+      "kind": "rare_term",
+      "question": "Birmingham",
+      "expect": {
+        "contains": "Birmingham"
+      },
+      "anchor_books": [
+        57001
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-57001-cambraias",
+      "kind": "rare_term",
+      "question": "Cambraias",
+      "expect": {
+        "contains": "Cambraias"
+      },
+      "anchor_books": [
+        57001
+      ],
+      "source": "generated"
+    }
+  ]
+}

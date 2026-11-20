@@ -43,6 +43,7 @@ class Spy:
         self.fetched: list[int] = []
         self.removed: list[int] = []
         self.vectorised = 0
+        self.forced = False
         self.book_vectorised: list[int] = []
         self.marked: list[tuple[int, str, str]] = []
 
@@ -69,8 +70,9 @@ class Spy:
         return [_fragment()]
 
     # StoreVectors
-    def store(self, fragments: list[Fragment]) -> int:
+    def store(self, fragments: list[Fragment], *, force: bool = False) -> int:
         self.vectorised += 1
+        self.forced = force
         return 4
 
     # StoreBookVector
@@ -115,7 +117,7 @@ def _use_case(spy: Spy, progress: SpyProgress | None = None) -> IngestBook:
         fetch_book=spy.fetch, chunk_book=spy.chunk, books=spy,
         structure_writer=spy, fragments=spy, store_vectors=spy.store,
         store_book_vector=spy.store_book_vector,
-        state=spy, state_reader=spy, remove_book=spy.remove,
+        state=spy, state_reader=spy,
         chunker_version=CHUNKER, model_version=MODEL, min_coverage=0.90,
     )
     if progress is not None:
@@ -170,31 +172,34 @@ def test_a_book_stopped_after_the_text_stage_runs_again_without_being_wiped() ->
     assert spy.removed == []
 
 
-def test_a_different_chunker_wipes_the_book_first() -> None:
+def test_a_different_chunker_replaces_without_deleting_the_book() -> None:
     spy = Spy(IngestionState(BOOK, "completed", "ok", "0.9", MODEL))
 
     _use_case(spy)(BOOK)
 
-    assert spy.removed == [BOOK]
+    assert spy.removed == []
+    assert spy.forced
     assert spy.fetched == [BOOK]
 
 
-def test_a_different_model_wipes_the_book_first() -> None:
+def test_a_different_model_replaces_without_deleting_the_book() -> None:
     spy = Spy(IngestionState(BOOK, "completed", "ok", CHUNKER, "BAAI/bge-m3-old"))
 
     _use_case(spy)(BOOK)
 
-    assert spy.removed == [BOOK]
+    assert spy.removed == []
+    assert spy.forced
     assert spy.fetched == [BOOK]
 
 
-def test_reingest_wipes_and_redoes_a_book_that_was_complete() -> None:
+def test_reingest_replaces_a_complete_book_without_deleting_it() -> None:
     spy = Spy(IngestionState(BOOK, "completed", "ok", CHUNKER, MODEL))
 
     result = _use_case(spy)(BOOK, reingest=True)
 
     assert result["skipped"] is False
-    assert spy.removed == [BOOK]
+    assert spy.removed == []
+    assert spy.forced
     assert spy.vectorised == 1
 
 
@@ -237,9 +242,65 @@ def test_low_coverage_stops_the_ingestion() -> None:
     assert spy.vectorised == 0
 
 
-def test_reingest_also_opens_the_coverage_gate() -> None:
+def test_reingest_preserves_the_previous_book_if_chunking_fails() -> None:
+    spy = Spy(IngestionState(BOOK, "completed", "ok", CHUNKER, MODEL))
+    use_case = _use_case(spy)
+
+    def broken_chunk(structure):
+        raise RuntimeError("chunk failed")
+
+    use_case.chunk_book = broken_chunk
+    with pytest.raises(RuntimeError, match="chunk failed"):
+        use_case(BOOK, reingest=True)
+    assert spy.removed == []
+    assert spy.vectorised == 0
+
+
+def test_reingest_does_not_implicitly_accept_low_coverage() -> None:
+    spy = Spy(None, coverage=0.42)
+    with pytest.raises(InsufficientCoverage):
+        _use_case(spy)(BOOK, reingest=True)
+
+
+def test_an_empty_replacement_is_refused_without_touching_the_previous_book():
+    spy = Spy(IngestionState(BOOK, "completed", "ok", CHUNKER, MODEL))
+    use_case = _use_case(spy)
+    use_case.chunk_book = lambda structure: []
+    with pytest.raises(ValueError, match="no indexable fragments"):
+        use_case(BOOK, reingest=True)
+    assert spy.marked == []
+    assert spy.removed == []
+
+
+def test_the_text_resume_marker_is_written_inside_the_text_transaction():
+    spy = Spy(None)
+    use_case = _use_case(spy)
+
+    class Unit:
+        active = False
+
+        def __enter__(self):
+            self.active = True
+
+        def __exit__(self, *args):
+            self.active = False
+
+    unit = Unit()
+    use_case.unit_of_work = unit
+    original = spy.mark_stage
+
+    def mark(book_id, stage, status, error=None):
+        if stage == "text":
+            assert unit.active
+        original(book_id, stage, status, error)
+
+    spy.mark_stage = mark
+    use_case(BOOK)
+
+
+def test_low_coverage_requires_an_explicit_independent_option() -> None:
     spy = Spy(None, coverage=0.42)
 
-    _use_case(spy)(BOOK, reingest=True)
+    _use_case(spy)(BOOK, allow_low_coverage=True)
 
     assert spy.vectorised == 1

@@ -79,3 +79,41 @@ def test_returns_the_rankings_themselves_not_just_the_ids() -> None:
     assert evaluate.reusable(cache, CORPUS, QUERIES)["a"] == {
         "dense": [[11, "1.f1", 0.5]]
     }
+
+
+def test_equal_counts_do_not_hide_a_change_in_fragment_content(monkeypatch):
+    from contextlib import contextmanager
+    from infrastructure.persistence.postgres import connection
+
+    class Cursor:
+        def __init__(self, content):
+            self.content = content
+
+        def execute(self, sql):
+            self.sql = sql
+
+        def fetchall(self):
+            if "md5" in self.sql:
+                return [(11, 91, self.content, "2026-11-15")]
+            return [(11, 91)]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    content = ["first-text"]
+
+    @contextmanager
+    def connect():
+        class Connection:
+            def cursor(self):
+                return Cursor(content[0])
+        yield Connection()
+
+    monkeypatch.setattr(connection, "connect", connect)
+    before = evaluate.corpus_fingerprint()
+    content[0] = "changed-text"
+    after = evaluate.corpus_fingerprint()
+    assert before != after

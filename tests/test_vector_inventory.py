@@ -86,7 +86,10 @@ def test_the_scroll_asks_for_no_vectors_and_one_payload_field(qdrant) -> None:
 
 
 def test_deleting_windows_addresses_every_point_by_id(qdrant) -> None:
-    fake = qdrant([])
+    points = [SimpleNamespace(id=point_id(f"1656:{path}#{index}"), payload={"path": path})
+              for path, count in {"2.f1": 2, "2.f9": 1}.items()
+              for index in range(count)]
+    fake = qdrant([(points, None)])
 
     FragmentVectorRepository().delete_windows(1656, {"2.f1": 2, "2.f9": 1})
 
@@ -104,3 +107,25 @@ def test_deleting_nothing_touches_qdrant_at_all(qdrant) -> None:
     FragmentVectorRepository().delete_windows(1656, {})
 
     assert fake.deleted is None
+
+
+def test_deletion_removes_the_actual_ids_even_when_indices_have_gaps(qdrant):
+    actual = point_id("1656:2.f1#7")
+    fake = qdrant([([SimpleNamespace(id=actual, payload={"path": "2.f1"})], None)])
+    FragmentVectorRepository().delete_windows(1656, {"2.f1": 1})
+    assert fake.deleted["points_selector"].points == [actual]
+
+
+def test_only_contiguous_windows_from_the_expected_generation_are_reusable(qdrant):
+    def point(path, index, fingerprint):
+        return SimpleNamespace(payload={
+            "path": path, "window_index": index, "fingerprint": fingerprint})
+
+    qdrant([
+        ([point("good", 0, "a"), point("mixed", 0, "a"),
+          point("gap", 1, "a"), _point("legacy")], "next"),
+        ([point("good", 1, "a"), point("mixed", 1, "old")], None),
+    ])
+    result = FragmentVectorRepository().matching_windows(
+        11, {path: "a" for path in ("good", "mixed", "gap", "legacy")})
+    assert result == {"good": 2}

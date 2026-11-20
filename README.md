@@ -51,7 +51,8 @@ Detalhes: [docs/COMO_USAR.md](docs/COMO_USAR.md) · [docs/COMANDOS.md](docs/COMA
 entende a estrutura de cada um (capítulos, poemas, notas de rodapé, tabelas — cada
 livro do acervo foi digitado por um voluntário diferente, num HTML diferente),
 fragmenta, indexa em dois bancos (texto + vetores) e responde perguntas em
-linguagem natural com passagens reais do acervo, sem usar LLM em lugar nenhum.
+linguagem natural com passagens reais do acervo. O núcleo de ingestão e busca
+não usa LLM; o agente opcional em `tools/agent/` usa um modelo local via LM Studio.
 
 ```
 Project Gutenberg (HTML de mil formatos diferentes)
@@ -99,10 +100,10 @@ recursiva, sem perder nada do conteúdo original (verso, tabela, lista, notas,
 sidenotes, números de página preservados).
 
 - 🌲 **Uma estrutura para todos** — 5 famílias distintas de HTML observadas → o mesmo contrato de saída.
-- 🔍 **Zero perda** — verso, tabela, lista, notas, sidenotes e números de página preservados.
+- 🔍 **Preservação estrutural** — verso, tabela, lista, notas, sidenotes e números de página representados no contrato; a cobertura textual é medida separadamente.
 - 📐 **Auto-diagnóstico** — `text_coverage` + trilha de avisos (`diagnostics.warnings`) de toda inferência.
 - 🔗 **Notas reinseríveis** — cada nota liga de volta ao ponto exato onde é chamada.
-- 🧪 **Regressão por snapshot** — rede de segurança 100% offline sobre 8 livros reais (`tools/snapshot.py`).
+- 🧪 **Regressão por snapshot** — 17 referências históricas, verificadas sem rede (`tools/snapshot.py`).
 
 Rodar o parser isoladamente, sem gravar nada no acervo:
 
@@ -166,13 +167,24 @@ regressão por snapshot**, que roda 100% offline (parseia os HTMLs já em
 `.cache_gutendex/`, sem tocar a API):
 
 ```bash
-python tools/snapshot.py                  # compara com tests/snapshots/ — sai !=0 se algo mudou
+python tools/snapshot.py                  # compara os livros do manifesto — sai !=0 se algo mudou
 python tools/snapshot.py --update         # (re)grava as baselines após uma mudança intencional
 python tools/snapshot.py --ids 11 55201   # só um subconjunto
 ```
 
 Para a lógica de fragmentação, embeddings, RRF e a regra de dependência das camadas há
 suíte normal (`python -m pytest tests/ -v`).
+
+Por padrão, os testes `live` ficam excluídos. `python -m pytest -m live`
+seleciona explicitamente os testes com serviços reais e pode gravar nos bancos;
+use uma instância de teste. A suíte isolada e os snapshots também rodam no CI.
+As dependências ficam em `pyproject.toml`; `requirements.txt` inclui os extras
+de teste e do agente, sem repetir a lista.
+
+Ao reingerir, `reingest=true` substitui o texto por uma transação e força nova
+vetorização; aceitar cobertura abaixo de 90% exige `allow_low_coverage=true`.
+A busca aceita `notes=true` para devolver notas de rodapé citadas no top-3.
+Detalhes e limites operacionais: [consolidação de confiabilidade](docs/confiabilidade.md).
 
 ## Famílias de HTML cobertas
 

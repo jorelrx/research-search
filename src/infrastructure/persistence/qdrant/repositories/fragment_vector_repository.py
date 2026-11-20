@@ -106,6 +106,7 @@ class FragmentVectorRepository:
                             "global_order": fragment["global_order"],
                             "year": fragment["year"],
                             "window_index": window_index,
+                            "fingerprint": fragment.get("fingerprint"),
                         },
                     )
                 )
@@ -171,21 +172,56 @@ class FragmentVectorRepository:
                 return counts
 
     def delete_windows(self, book_id: int, windows: dict[str, int]) -> None:
-        """Delete every window of the given fragment paths, by id.
+        """Delete actual point ids, including incomplete generations.
 
-        A point id is `uuid5` over `f"{book_id}:{path}#{index}"`, so knowing
-        how many windows a path has is enough to name all of them. That avoids
-        needing a payload index on `path`, which the collection does not have
-        and `create_collections` would not add to a collection that already
-        exists.
+        Filter the scroll by book and select paths in Python: existing
+        collections do not need a new payload index on `path`.
         """
         if not windows:
             return
-        ids = [point_id(f"{book_id}:{path}#{index}")
-               for path, count in windows.items()
-               for index in range(count)]
-        client().delete(
-            collection_name=self.collection,
-            points_selector=models.PointIdsList(points=ids),
-            wait=True,
-        )
+        qd = client()
+        offset = None
+        while True:
+            points, offset = qd.scroll(
+                collection_name=self.collection,
+                scroll_filter=models.Filter(must=[models.FieldCondition(
+                    key="book_id", match=models.MatchValue(value=book_id))]),
+                limit=_SCROLL_PAGE, offset=offset,
+                with_payload=["path"], with_vectors=False)
+            ids = [point.id for point in points if point.payload["path"] in windows]
+            if ids:
+                qd.delete(collection_name=self.collection,
+                          points_selector=models.PointIdsList(points=ids), wait=True)
+            if offset is None:
+                return
+
+    def matching_windows(self, book_id: int,
+                         fingerprints: dict[str, str]) -> dict[str, int]:
+        """Legacy or mixed generations must be encoded again, never guessed valid."""
+        indices: dict[str, set[int]] = {}
+        invalid: set[str] = set()
+        offset = None
+        while True:
+            points, offset = client().scroll(
+                collection_name=self.collection,
+                scroll_filter=models.Filter(must=[models.FieldCondition(
+                    key="book_id", match=models.MatchValue(value=book_id))]),
+                limit=_SCROLL_PAGE, offset=offset,
+                with_payload=["path", "window_index", "fingerprint"],
+                with_vectors=False)
+            for point in points:
+                payload = point.payload
+                path = payload["path"]
+                index = payload.get("window_index")
+                if (path not in fingerprints
+                        or payload.get("fingerprint") != fingerprints[path]
+                        or type(index) is not int or index < 0):
+                    invalid.add(path)
+                    continue
+                seen = indices.setdefault(path, set())
+                if index in seen:
+                    invalid.add(path)
+                seen.add(index)
+            if offset is None:
+                return {path: len(seen) for path, seen in indices.items()
+                        if path not in invalid and seen == set(range(len(seen)))}

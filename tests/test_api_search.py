@@ -60,6 +60,29 @@ def test_a_question_returns_its_passages(client, monkeypatch) -> None:
     assert body["passages"][0]["book_title"] == "Meditations"
 
 
+def test_a_passage_says_who_speaks_its_role_and_language(client, monkeypatch) -> None:
+    passage = _passage()
+    passage.fragment = Fragment(
+        book_id=2680, path="2.1.p3", division_path="2.1", work_key="meditations|marcus",
+        global_order=41, breadcrumb="Book II > 1", text="Vorwort...",
+        type="prose", role="preface", voice="editor", language="de", word_count=1,
+    )
+    _install(monkeypatch, FakeSearch(passages=[passage]))
+    first = client.get("/search", params={"q": "x"}).json()["passages"][0]
+    assert first["voice"] == "editor"
+    assert first["role"] == "preface"
+    assert first["language"] == "de"
+
+
+def test_source_notes_are_exposed_only_when_requested(client, monkeypatch):
+    passage = _passage()
+    passage.notes = [{"label": "1", "text": "A source footnote"}]
+    _install(monkeypatch, FakeSearch(passages=[passage]))
+    assert client.get("/search", params={"q": "x"}).json()["passages"][0]["notes"] is None
+    response = client.get("/search", params={"q": "x", "notes": True})
+    assert response.json()["passages"][0]["notes"] == passage.notes
+
+
 def test_strategies_are_absent_unless_explain_is_asked_for(client, monkeypatch) -> None:
     _install(monkeypatch, FakeSearch(passages=[_passage()]))
     plain = client.get("/search", params={"q": "x"}).json()

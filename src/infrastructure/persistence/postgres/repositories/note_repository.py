@@ -15,13 +15,12 @@ class NoteRepository:
     """Footnote CRUD operations."""
 
     def save_many(self, book_id: int, notes: list[Note]) -> None:
-        if not notes:
-            return
-
         with connect() as connection:
             with connection.cursor() as cursor:
                 # note_reference cascades from note, so this clears both.
                 cursor.execute("DELETE FROM note WHERE book_id = %s", (book_id,))
+                if not notes:
+                    return
 
                 # fragment_mark already knows which fragment absorbed each
                 # footnote's call site (FragmentRepository.save_many writes it

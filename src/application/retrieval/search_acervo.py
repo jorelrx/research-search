@@ -6,9 +6,10 @@ them fail.
 """
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as StrategyTimeout
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
+import threading
+import time
 
 from domain.retrieval.filters import Filters
 from domain.retrieval.passage import Passage
@@ -19,6 +20,20 @@ from domain.retrieval.rrf import fuse
 from domain.retrieval.strategy import RetrievalStrategy
 from .neighborhood import Neighborhood
 from .prepare_query import PrepareQuery
+
+# Admission bounds running AND queued work across requests. A slot belongs to
+# the callable until it actually exits, not to the request waiting for it.
+_STRATEGY_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="retrieval")
+_STRATEGY_SLOTS = threading.BoundedSemaphore(8)
+
+
+def _execute_strategy(strategy, query, filters, limit, deadline, slots):
+    try:
+        if time.monotonic() >= deadline:
+            raise TimeoutError("timed out")
+        return strategy.execute(query, filters, limit)
+    finally:
+        slots.release()
 
 
 @dataclass
@@ -115,19 +130,31 @@ class SearchAcervo:
                          ) -> tuple[dict[str, list[Result]], list[str]]:
         lists: dict[str, list[Result]] = {}
         warnings: list[str] = []
-        with ThreadPoolExecutor(max_workers=len(self.strategies)) as executor:
-            tasks = {
-                strategy.name: executor.submit(
-                    strategy.execute, query, filters, self.strategy_limit)
-                for strategy in self.strategies
-            }
-            for name, task in tasks.items():
-                try:
-                    lists[name] = task.result(timeout=self.strategy_timeout)
-                except StrategyTimeout:
-                    lists[name] = []
-                    warnings.append(f"{name}: timed out")
-                except Exception as error:                             # noqa: BLE001
-                    lists[name] = []
-                    warnings.append(f"{name}: {error}")
+        deadline = time.monotonic() + self.strategy_timeout
+        tasks = {}
+        for strategy in self.strategies:
+            slots = _STRATEGY_SLOTS
+            if not slots.acquire(blocking=False):
+                lists[strategy.name] = []
+                warnings.append(f"{strategy.name}: capacity exhausted")
+                continue
+            try:
+                tasks[strategy.name] = _STRATEGY_EXECUTOR.submit(
+                    _execute_strategy, strategy, query, filters,
+                    self.strategy_limit, deadline, slots)
+            except Exception as error:
+                slots.release()
+                lists[strategy.name] = []
+                warnings.append(f"{strategy.name}: {error}")
+        done, _ = wait(tasks.values(), timeout=max(0.0, deadline - time.monotonic()))
+        for name, task in tasks.items():
+            if task not in done:
+                lists[name] = []
+                warnings.append(f"{name}: timed out")
+                continue
+            try:
+                lists[name] = task.result()
+            except Exception as error:                                 # noqa: BLE001
+                lists[name] = []
+                warnings.append(f"{name}: {error}")
         return lists, warnings

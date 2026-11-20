@@ -20,6 +20,7 @@ from __future__ import annotations
 from domain.retrieval.filters import Filters
 from domain.retrieval.query import Query
 from domain.retrieval.result import Result
+from infrastructure.config.settings import settings
 from infrastructure.persistence.postgres.connection import connect
 
 NAME = "lexical"
@@ -78,6 +79,9 @@ class LexicalStrategy:
     def execute(self, query: Query, filters: Filters, limit: int = 60) -> list[Result]:
         where, params = _restrictions(filters)
         with connect() as connection:
+            connection.execute(
+                "SELECT set_config('statement_timeout', %s, true)",
+                (f"{max(1, int(settings().strategy_timeout * 1000))}ms",))
             phrase_rows = self._phrases(connection, query.text, where, params, limit)
             term_rows = self._terms(connection, query.text, where, params, limit)
 

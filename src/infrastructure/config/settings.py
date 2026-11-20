@@ -11,15 +11,28 @@ same mechanical pt->en glossary (§6.1/§6.2) applied consistently.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
 ROOT = Path(__file__).resolve().parents[3]
+
+# The version of what ingestion stores. Bump it whenever a change to parsing,
+# chunking or the schema changes the *shape* of an ingested book: each version
+# gets its own Postgres database and its own pair of Qdrant collections, so
+# re-ingesting under a new one never overwrites an older acervo. Select one
+# with ACERVO_VERSION; without it, this one is used.
+#   1.0   — everything ingested before versions existed (original names).
+#   1.0.1 — bare text between <br>, titles in plain <p>, coverage in characters.
+ACERVO_VERSION = "1.0.1"
+LEGACY_VERSION = "1.0"
+_VERSION = re.compile(r"\d+\.\d+(?:\.\d+)?")
 
 
 def _text(key: str, default: str) -> str:
@@ -38,8 +51,9 @@ def _real(key: str, default: float) -> float:
 class Settings:
     root: Path = ROOT
 
-    # databases
-    postgres_dsn: str = field(default_factory=lambda: _text(
+    # databases. POSTGRES_DSN names the server and the *base* database; the one
+    # actually used is `postgres_dsn` below, suffixed by the acervo version.
+    postgres_base_dsn: str = field(default_factory=lambda: _text(
         "POSTGRES_DSN", "postgresql://acervo:acervo@localhost:5432/acervo"))
     # A search fans out three strategies plus hydration plus neighbours, so one
     # request can hold four connections at once. Postgres' own default ceiling
@@ -64,12 +78,17 @@ class Settings:
     fragment_ceiling: int = field(default_factory=lambda: _integer("FRAGMENT_CEILING", 700))
     fragment_minimum: int = field(default_factory=lambda: _integer("FRAGMENT_MINIMUM", 25))
     min_coverage: float = field(default_factory=lambda: _real("MIN_COVERAGE", 0.90))
-    chunker_version: str = "1.0"
 
     # retrieval windows (window = "trecho": retrieval slice, overlapping)
     window_target: int = field(default_factory=lambda: _integer("WINDOW_TARGET", 150))
     window_overlap_sentences: int = field(default_factory=lambda: _integer(
         "WINDOW_OVERLAP_SENTENCES", 1))
+
+    @property
+    def chunker_version(self) -> str:
+        """Resume identity includes every policy that changes indexed fragments."""
+        return (f"2.0/f{self.fragment_target}-{self.fragment_ceiling}-{self.fragment_minimum}"
+                f"/w{self.window_target}-o{self.window_overlap_sentences}")
 
     # search
     answer_threshold: float = field(default_factory=lambda: _real("ANSWER_THRESHOLD", 0.35))
@@ -137,9 +156,52 @@ class Settings:
     data_dir: Path = field(default_factory=lambda: ROOT / "dados")
     gaps_file: Path = field(default_factory=lambda: ROOT / "dados" / "unanswered_questions.txt")
 
-    # Qdrant collections
-    fragments_collection: str = "fragments"
-    books_collection: str = "books"
+    # Which ingestion version this process reads and writes — see
+    # ACERVO_VERSION above. Validated in __post_init__.
+    acervo_version: str = field(default_factory=lambda: _text(
+        "ACERVO_VERSION", ACERVO_VERSION))
+
+    def __post_init__(self) -> None:
+        if not _VERSION.fullmatch(self.acervo_version or ""):
+            raise ValueError(
+                f"ACERVO_VERSION must look like 1.0 or 1.0.1, got "
+                f"{self.acervo_version!r}")
+
+    @property
+    def _store_suffix(self) -> str:
+        """'' for the legacy version, '_v1_0_1' for 1.0.1."""
+        if self.acervo_version == LEGACY_VERSION:
+            return ""
+        return "_v" + self.acervo_version.replace(".", "_")
+
+    @property
+    def postgres_database(self) -> str:
+        base = urlsplit(self.postgres_base_dsn).path.lstrip("/") or "acervo"
+        return base + self._store_suffix
+
+    @property
+    def postgres_dsn(self) -> str:
+        """The base DSN, pointed at this version's database."""
+        return _with_database(self.postgres_base_dsn, self.postgres_database)
+
+    @property
+    def postgres_admin_dsn(self) -> str:
+        """Same server, maintenance database: where CREATE DATABASE runs."""
+        return _with_database(self.postgres_base_dsn, "postgres")
+
+    # Qdrant collections, one pair per version
+    @property
+    def fragments_collection(self) -> str:
+        return "fragments" + self._store_suffix
+
+    @property
+    def books_collection(self) -> str:
+        return "books" + self._store_suffix
+
+
+def _with_database(dsn: str, database: str) -> str:
+    parts = urlsplit(dsn)
+    return urlunsplit(parts._replace(path="/" + database))
 
 
 @lru_cache(maxsize=1)

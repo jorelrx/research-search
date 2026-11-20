@@ -124,19 +124,30 @@ def rank_of_hit(expect: dict, passages, anchor_books: list[int]) -> int | None:
 # phase 0 — is the cache still about the corpus we have?
 # --------------------------------------------------------------------------
 
-def corpus_fingerprint() -> dict[str, int]:
-    """Indexable fragments per book — what a captured ranking was drawn from.
-
-    Ingesting, removing or re-chunking a book all move these numbers, and all
-    three invalidate every cached ranking.
-    """
+def corpus_fingerprint() -> dict[str, dict]:
+    """Content, ingestion generation, settings and code that produced rankings."""
     from infrastructure.persistence.postgres.connection import connect
+    from dataclasses import asdict
+
+    identity = hashlib.sha256(json.dumps(
+        asdict(settings()), sort_keys=True, default=str).encode("utf-8"))
+    # Conservative invalidation is cheap compared with publishing stale scores.
+    for path in sorted((ROOT / "src").rglob("*.py")):
+        identity.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
+        identity.update(path.read_bytes())
+    context = identity.hexdigest()
 
     with connect() as conn, conn.cursor() as cursor:
         cursor.execute(
-            "select book_id, count(*) from fragment where indexable group by book_id"
+            "SELECT f.book_id, count(*), "
+            "md5(string_agg(md5(to_jsonb(f)::text), '' ORDER BY f.path)), "
+            "max(i.updated_at)::text "
+            "FROM fragment f LEFT JOIN ingestion i ON i.book_id = f.book_id "
+            "WHERE f.indexable GROUP BY f.book_id"
         )
-        return {str(book_id): count for book_id, count in cursor.fetchall()}
+        return {str(book_id): {"count": count, "content": checksum,
+                              "ingestion": updated, "context": context}
+                for book_id, count, checksum, updated in cursor.fetchall()}
 
 
 def reusable(cache: dict, corpus: dict, queries: list[dict]) -> dict:
@@ -369,13 +380,16 @@ def main() -> int:
                              "(repeatable)")
     args = parser.parse_args()
 
-    queries = gold.load_all()
+    try:
+        queries = gold.load_required()
+    except gold.GoldError as error:
+        parser.error(str(error))
     CACHE.mkdir(exist_ok=True)
     captured_path = CACHE / "rankings.json"
 
     corpus = corpus_fingerprint()
     print(f"corpus: {len(corpus)} books · "
-          f"{sum(corpus.values())} indexable fragments")
+          f"{sum(entry['count'] for entry in corpus.values())} indexable fragments")
     cache = (json.loads(captured_path.read_text(encoding="utf-8"))
              if captured_path.exists() else {})
     kept = {} if args.refresh else reusable(cache, corpus, queries)

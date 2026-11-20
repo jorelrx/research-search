@@ -26,8 +26,13 @@ def api_is_up() -> bool:
         return False
 
 
-pytestmark = pytest.mark.skipif(
-    not api_is_up(), reason=f"no acervo-api on {API}")
+pytestmark = pytest.mark.live
+
+
+@pytest.fixture(autouse=True)
+def require_api():
+    if not api_is_up():
+        pytest.skip(f"no acervo-api on {API}")
 
 
 def call(name, args, call_id="c1"):

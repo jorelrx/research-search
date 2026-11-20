@@ -36,6 +36,7 @@ class DenseStrategy:
             query_filter=qdrant_filter(filters),
             limit=limit,
             with_payload=True,
+            timeout=max(1, settings().strategy_timeout),
         ).points
         return [
             Result(book_id=p.payload["book_id"], path=p.payload["path"],

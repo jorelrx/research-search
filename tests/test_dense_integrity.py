@@ -14,6 +14,8 @@ import uuid
 
 import pytest
 
+pytestmark = pytest.mark.live
+
 from infrastructure.persistence.qdrant.client import client
 from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
     FragmentVectorRepository,

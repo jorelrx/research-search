@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import hashlib
+import json
 
 from application.chunking.slice_windows import SliceWindows
 from domain.chunking.embedding_input import embedding_text
@@ -39,8 +41,9 @@ class StoreVectors:
     # was resumable. `upsert_fragments` no longer wipes the book, so that path
     # wipes explicitly below.
     inventory: VectorInventory | None = None
+    model_version: str = ""
 
-    def __call__(self, fragments: list[Fragment]) -> int:
+    def __call__(self, fragments: list[Fragment], *, force: bool = False) -> int:
         """Encode the windows that are missing and store them.
 
         Returns the number of points written by *this* call — a fragment whose
@@ -61,8 +64,11 @@ class StoreVectors:
         sliced = [(fragment, self.slicer(fragment.text)) for fragment in indexable]
         wanted = {fragment.path: len(windows)
                   for fragment, windows in sliced if windows}
+        fingerprints = {
+            fragment.path: self._fingerprint(fragment, windows)
+            for fragment, windows in sliced if windows}
 
-        stored = self._reconcile(book_id, wanted)
+        stored = self._reconcile(book_id, wanted, fingerprints, force)
 
         # Only the encoding loop is measured. `upsert_fragments` below is
         # batched, so the bar sits at 100% during the upload — accepted,
@@ -114,6 +120,7 @@ class StoreVectors:
                 "windows": window_texts,
                 "dense_vectors": dense_vectors,
                 "sparse_vectors": sparse_vectors,
+                "fingerprint": fingerprints[fragment.path],
             })
             self.progress.advance()
 
@@ -128,7 +135,20 @@ class StoreVectors:
         self.progress.detail(f"uploading {windows_total} points to Qdrant")
         return self.vector_writer.upsert_fragments(prepared_fragments)
 
-    def _reconcile(self, book_id: int, wanted: dict[str, int]) -> dict[str, int]:
+    def _fingerprint(self, fragment: Fragment, windows) -> str:
+        """Identity of the actual model inputs and searchable point metadata."""
+        identity = {
+            "model": self.model_version,
+            "windows": [embedding_text(fragment.breadcrumb, w.text) for w in windows],
+            "metadata": {name: getattr(fragment, name) for name in (
+                "book_id", "path", "work_key", "breadcrumb", "language", "authors",
+                "role", "voice", "type", "global_order", "year")},
+        }
+        encoded = json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
+
+    def _reconcile(self, book_id: int, wanted: dict[str, int],
+                   fingerprints: dict[str, str], force: bool) -> dict[str, int]:
         """What is already stored and still valid, after removing what is not.
 
         Two kinds of point have to go before anything is written: one whose
@@ -143,8 +163,9 @@ class StoreVectors:
             return {}
 
         stored = self.inventory.existing_windows(book_id)
+        matching = {} if force else self.inventory.matching_windows(book_id, fingerprints)
         stale = {path: count for path, count in stored.items()
-                 if wanted.get(path) != count}
+                 if wanted.get(path) != count or matching.get(path) != count}
         if stale:
             self.progress.detail(
                 f"dropping {len(stale)} stale fragment(s) from Qdrant")

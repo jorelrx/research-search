@@ -36,11 +36,6 @@ class BookStructureWriter(Protocol):
 
     def save_structure(self, structure: BookStructure, fragments: list[Fragment]) -> None: ...
 
-class BookRemover(Protocol):
-    """Deletes a book from every store — see application.ingestion.remove_book."""
-
-    def __call__(self, book_id: int) -> None: ...
-
 class NoteWriter(Protocol):
     """See infrastructure.persistence.postgres.repositories.note_repository."""
 
@@ -59,7 +54,6 @@ class IngestBook:
     store_book_vector: StoreBookVector
     state: IngestionStateWriter
     state_reader: IngestionStateReader
-    remove_book: BookRemover
     chunker_version: str
     model_version: str
     min_coverage: float
@@ -72,7 +66,8 @@ class IngestBook:
     # commit or roll back together — see shared.contracts.unit_of_work.
     unit_of_work: UnitOfWork = field(default_factory=NullUnitOfWork)
 
-    def __call__(self, book_id: int, reingest: bool = False) -> dict:
+    def __call__(self, book_id: int, reingest: bool = False,
+                 allow_low_coverage: bool = False) -> dict:
         # Decided before anything is planned: a skipped book should not leave
         # four pending stages drawn on the panel.
         decision = self._decide(book_id, reingest)
@@ -99,24 +94,20 @@ class IngestBook:
         self.progress.note(f"{structure.title} · strategy "
                             f"{structure.diagnostics.strategy} · "
                             f"confidence {structure.diagnostics.confidence:.2f}")
-        if coverage < self.min_coverage and not reingest:
+        if coverage < self.min_coverage and not allow_low_coverage:
             for warning in structure.diagnostics.warnings[:5]:
                 self.progress.note(f"warning: {warning}")
             raise InsufficientCoverage(
                 f"coverage {coverage:.1%} below {self.min_coverage:.0%}. "
-                'Send {"reingest": true} to ingest it anyway.'
+                'Send {"allow_low_coverage": true} to ingest it anyway.'
             )
-
-        # Committed only once fetch and the coverage gate have both
-        # succeeded: wiping earlier and then failing would delete a book
-        # that was healthy a moment before.
-        if decision == "wipe":
-            self.remove_book(book_id)
 
         self.progress.begin_stage(_STAGE_LABELS[1])
         try:
             fragments = self.chunk_book(structure)
             indexable = sum(1 for f in fragments if f.indexable)
+            if not indexable:
+                raise ValueError(f"book {book_id} has no indexable fragments")
             summary = f"{len(fragments)} fragments ({indexable} indexable)"
         except BaseException:
             self.progress.end_stage()
@@ -132,7 +123,9 @@ class IngestBook:
                 if self.notes is not None:
                     self.notes.save_many(
                         book_id, [Note.from_footnote(f) for f in structure.footnotes])
-            self.state.mark_stage(book_id, stage.TEXT, stage.OK)
+                # Replace the existing text and its resume marker atomically.
+                # Never delete the book before its replacement is prepared.
+                self.state.mark_stage(book_id, stage.TEXT, stage.OK)
         except BaseException:
             self.progress.end_stage()
             raise
@@ -140,7 +133,8 @@ class IngestBook:
 
         self.progress.begin_stage(_STAGE_LABELS[3])
         try:
-            sent = self.store_vectors(fragments)
+            sent = (self.store_vectors(fragments, force=True)
+                    if decision == "replace" else self.store_vectors(fragments))
             self.state.mark_stage(book_id, stage.VECTORS, stage.OK)
         except Exception as error:                                     # noqa: BLE001
             self.state.mark_stage(book_id, stage.VECTORS, stage.ERROR, str(error))
@@ -161,14 +155,14 @@ class IngestBook:
         return {"book_id": book_id, "title": structure.title,
                 "fragments": saved, "vectors": sent, "skipped": False}
 
-    def _decide(self, book_id: int, reingest: bool) -> Literal["wipe", "skip", "ingest"]:
-        """One of 'wipe', 'skip' or 'ingest'.
+    def _decide(self, book_id: int, reingest: bool) -> Literal["replace", "skip", "ingest"]:
+        """One of 'replace', 'skip' or 'ingest'.
 
         'ingest' covers both a book that was never seen and one that stopped
         halfway: stage 4 works out for itself which windows are missing.
         """
         if reingest:
-            return "wipe"
+            return "replace"
 
         state = self.state_reader.state_of(book_id)
         if state is None:
@@ -179,7 +173,7 @@ class IngestBook:
                 f"versions changed (chunker {state.chunker_version} -> "
                 f"{self.chunker_version}, model {state.model_version} -> "
                 f"{self.model_version}) · reingesting from scratch")
-            return "wipe"
+            return "replace"
 
         if state.completed_with(self.chunker_version, self.model_version):
             return "skip"

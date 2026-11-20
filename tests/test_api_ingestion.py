@@ -43,12 +43,20 @@ def test_ingest_returns_202_and_a_job(client) -> None:
     body = response.json()
     assert body["job_id"] == "j1"
     assert body["events"].endswith("/jobs/j1/events")
-    assert client.store.enqueued[0] == (JobKind.INGEST, 2680, {"reingest": True})
+    assert client.store.enqueued[0] == (JobKind.INGEST, 2680, {
+        "reingest": True, "allow_low_coverage": False})
 
 
 def test_ingest_defaults_reingest_to_false(client) -> None:
     client.post("/books/2680/ingest")
-    assert client.store.enqueued[0][2] == {"reingest": False}
+    assert client.store.enqueued[0][2] == {
+        "reingest": False, "allow_low_coverage": False}
+
+
+def test_accepting_low_coverage_is_independent_of_reingest(client):
+    client.post("/books/2680/ingest", json={"allow_low_coverage": True})
+    assert client.store.enqueued[0][2] == {
+        "reingest": False, "allow_low_coverage": True}
 
 
 def test_reindex_refuses_a_book_that_was_never_ingested(client) -> None:

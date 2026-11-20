@@ -1,0 +1,20 @@
+name: Verificação do Acervo
+
+on: [push, pull_request]
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Instalar dependências
+        run: python -m pip install -r requirements.txt
+      - name: Testes isolados (sem bancos ou modelos reais)
+        run: python -m pytest -q
+      - name: Comparar snapshots históricos
+        run: python tools/snapshot.py

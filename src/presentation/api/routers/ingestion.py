@@ -18,7 +18,9 @@ router = APIRouter(tags=["ingestion"])
 
 class IngestIn(BaseModel):
     reingest: bool = False
-    """Ignore the coverage gate and wipe what is already stored."""
+    """Replace the stored book even when ingestion was already completed."""
+    allow_low_coverage: bool = False
+    """Explicitly accept text coverage below the configured minimum."""
 
 
 def _store(request: Request):
@@ -49,7 +51,9 @@ def ingest(request: Request, book_id: int,
     handler's."""
     body = body or IngestIn()
     return _accepted(_store(request).enqueue(
-        kind=JobKind.INGEST, book_id=book_id, params={"reingest": body.reingest}))
+        kind=JobKind.INGEST, book_id=book_id, params={
+            "reingest": body.reingest,
+            "allow_low_coverage": body.allow_low_coverage}))
 
 
 @router.post("/books/{book_id}/reindex", response_model=JobAccepted, status_code=202)

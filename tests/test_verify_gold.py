@@ -129,12 +129,14 @@ def test_a_gold_set_whose_anchors_all_hold_reports_nothing() -> None:
     assert anchor_problems(queries, corpus) == []
 
 
+@pytest.mark.live
 def test_postgres_corpus_finds_a_literal_that_is_in_the_acervo() -> None:
     corpus = corpus_or_skip()
 
     assert corpus.books_containing("Curiouser and curiouser") == {11}
 
 
+@pytest.mark.live
 def test_postgres_corpus_matches_across_typographic_quotes() -> None:
     """The corpus prints `We’re`; a keyboard produces `We're`."""
     corpus = corpus_or_skip()
@@ -145,6 +147,7 @@ def test_postgres_corpus_matches_across_typographic_quotes() -> None:
     assert straight == typographic != set()
 
 
+@pytest.mark.live
 def test_postgres_corpus_separates_present_paths_from_gone_ones() -> None:
     """A tuple-valued ANY() is not accepted by Postgres — only a live query catches it."""
     corpus = corpus_or_skip()
@@ -157,6 +160,7 @@ def test_postgres_corpus_separates_present_paths_from_gone_ones() -> None:
     assert corpus.missing_paths(["11:1.f1", "11:9.f999"]) == ["11:9.f999"]
 
 
+@pytest.mark.live
 def test_postgres_corpus_counts_repeated_division_titles() -> None:
     corpus = corpus_or_skip()
     if 55752 not in corpus.books():

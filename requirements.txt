@@ -1,22 +1,3 @@
-requests
-beautifulsoup4
-lxml
-psycopg[binary,pool]>=3.2
-# Upper bound is not cosmetic: docker-compose pins the server to v1.12.4, and a
-# client more than one minor ahead writes dense vectors the server stores as
-# zeros — silently, a whole upsert batch at a time. Measured with 1.18.0: 1227
-# of 12528 points (9.8%) zeroed, in multiples of _UPSERT_BATCH. Raise both ends
-# together or not at all.
-qdrant-client>=1.19,<1.20
-FlagEmbedding>=1.3
-transformers>=4.40
-torch>=2.4
-python-dotenv>=1.0
-loguru
-rich>=13.0
-pytest>=8.0
-fastapi>=0.115
-uvicorn[standard]>=0.30
-pydantic>=2.7
-sse-starlette>=2.1
-openai>=1.40
+# Dependencies are declared only in pyproject.toml.
+# Includes the offline test suite and the optional local agent client.
+-e .[test,agent]

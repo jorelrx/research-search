@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import pytest
 
+pytestmark = pytest.mark.live
+
 from domain.jobs.job import JobState
 from infrastructure.persistence.postgres.connection import connect
 from infrastructure.persistence.postgres.repositories.job_repository import (

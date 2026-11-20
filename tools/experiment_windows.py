@@ -247,7 +247,10 @@ def main() -> int:
                         help="comma-separated config names to run")
     args = parser.parse_args()
 
-    queries = gold.load_all()
+    try:
+        queries = gold.load_required()
+    except gold.GoldError as error:
+        parser.error(str(error))
     configs = CONFIGS
     if args.only:
         wanted = {name.strip() for name in args.only.split(",")}

@@ -9,6 +9,11 @@ class VectorInventory(Protocol):
 
     def existing_windows(self, book_id: int) -> dict[str, int]: ...
 
+    def matching_windows(self, book_id: int,
+                         fingerprints: dict[str, str]) -> dict[str, int]:
+        """Counts only complete, contiguous windows with the expected identity."""
+        ...
+
 
 class VectorWriter(Protocol):
     def upsert_fragments(self, fragments: list[dict]) -> int: ...

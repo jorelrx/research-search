@@ -17,6 +17,13 @@ class PassageOut(BaseModel):
     authors: list[str]
     breadcrumb: str
     text: str
+    voice: str = Field(description="Who speaks in this passage: author, editor, "
+                                   "translator... Set per division, not per sentence, "
+                                   "so a quotation inside an author's passage is still "
+                                   "'author'.")
+    role: str = Field(description="Semantic role of the division the passage belongs "
+                                   "to (content, preface, appendix, notes...).")
+    language: str = Field(description="Language code of the passage text.")
     url: str
     score: float
     rerank_score: float | None = None
@@ -24,6 +31,8 @@ class PassageOut(BaseModel):
         default=None, description="Per-strategy scores. Only with explain=true.")
     neighbours: list[str] | None = Field(
         default=None, description="Surrounding passages. Only with neighbours=true.")
+    notes: list[dict[str, str]] | None = Field(
+        default=None, description="Cited source footnotes. Only with notes=true.")
 
 
 class SearchOut(BaseModel):

@@ -225,7 +225,10 @@ def main() -> int:
                         help="problems only, no balance tables")
     args = parser.parse_args()
 
-    queries = gold.load_all(args.books)
+    try:
+        queries = gold.load_required(args.books)
+    except gold.GoldError as error:
+        parser.error(str(error))
     covered = gold.covered_books(args.books)
     corpus = PostgresCorpus()
     problems = corpus_problems(covered, corpus) + anchor_problems(queries, corpus)

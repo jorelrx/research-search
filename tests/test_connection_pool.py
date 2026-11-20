@@ -7,9 +7,26 @@ from __future__ import annotations
 
 import inspect
 import threading
+import pytest
 from concurrent.futures import ThreadPoolExecutor
 
 from infrastructure.persistence.postgres import connection
+
+
+@pytest.fixture(autouse=True)
+def fake_pool(monkeypatch):
+    """Exercise pool creation/locking without opening background connections."""
+    class Pool:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def close(self):
+            pass
+
+    connection.close_pool()
+    monkeypatch.setattr(connection, "ConnectionPool", Pool)
+    yield
+    connection.close_pool()
 
 
 def test_connect_signature_is_unchanged() -> None:

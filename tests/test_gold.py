@@ -103,6 +103,16 @@ def test_an_empty_directory_is_not_an_error(tmp_path: Path) -> None:
     assert gold.covered_books(tmp_path) == set()
 
 
+def test_a_missing_gold_directory_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(gold.GoldError, match="directory"):
+        gold.load_all(tmp_path / "missing")
+
+
+def test_evaluation_requires_at_least_one_question(tmp_path: Path) -> None:
+    with pytest.raises(gold.GoldError, match="no questions"):
+        gold.load_required(tmp_path)
+
+
 def test_a_gold_file_with_no_questions_does_not_count_as_covered(
         tmp_path: Path) -> None:
     """A placeholder stub — a file dropped mid-authoring, before any question

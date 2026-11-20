@@ -12,6 +12,8 @@ from fastapi.testclient import TestClient
 
 from presentation.api.main import app
 
+pytestmark = pytest.mark.live
+
 
 @pytest.fixture(scope="module")
 def client():

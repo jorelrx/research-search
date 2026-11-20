@@ -78,7 +78,14 @@ class FakeInventory:
 
     def existing_windows(self, book_id: int) -> dict[str, int]:
         self.calls += 1
-        return dict(self.stored)
+        return {path: value["count"] if isinstance(value, dict) else value
+                for path, value in self.stored.items()}
+
+    def matching_windows(self, book_id: int,
+                         fingerprints: dict[str, str]) -> dict[str, int]:
+        return {path: value["count"] for path, value in self.stored.items()
+                if isinstance(value, dict)
+                and value["fingerprint"] == fingerprints.get(path)}
 
 
 def _encode(fragment: Fragment, target: int = 40) -> list[str]:
@@ -135,7 +142,8 @@ def test_a_fragment_without_a_breadcrumb_gets_no_stray_separator() -> None:
 
 
 def _run(fragments: list[Fragment], stored: dict[str, int] | None = None,
-         target: int = 40) -> tuple[RecordingEmbedder, RecordingWriter]:
+         target: int = 40, model_version: str = "test-model"
+         ) -> tuple[RecordingEmbedder, RecordingWriter]:
     """Runs the real use case; `stored` None means no inventory at all."""
     embedder = RecordingEmbedder()
     writer = RecordingWriter()
@@ -144,6 +152,7 @@ def _run(fragments: list[Fragment], stored: dict[str, int] | None = None,
         embedding_model=embedder,
         slicer=SliceWindows(WindowPolicy(target=target, overlap_sentences=1)),
         inventory=None if stored is None else FakeInventory(stored),
+        model_version=model_version,
     )(fragments)
     return embedder, writer
 
@@ -160,8 +169,9 @@ def _second_fragment() -> Fragment:
     )
 
 
-def _stored_from(writer: RecordingWriter) -> dict[str, int]:
-    return {f["path"]: len(f["windows"]) for f in writer.upserted}
+def _stored_from(writer: RecordingWriter) -> dict[str, dict]:
+    return {f["path"]: {"count": len(f["windows"]), "fingerprint": f["fingerprint"]}
+            for f in writer.upserted}
 
 
 def test_the_second_run_over_an_unchanged_book_encodes_nothing() -> None:
@@ -173,6 +183,44 @@ def test_the_second_run_over_an_unchanged_book_encodes_nothing() -> None:
 
     assert second_embedder.seen == []
     assert second_writer.upserted == []
+
+
+def test_changed_text_with_the_same_window_count_is_encoded_again() -> None:
+    fragment = _fragment()
+    _, first = _run([fragment], stored={})
+    stored = _stored_from(first)
+    fragment.text = fragment.text.replace("King", "Duke")
+
+    embedder, writer = _run([fragment], stored=stored)
+
+    assert embedder.seen
+    assert writer.upserted
+
+
+def test_changed_breadcrumb_is_encoded_again() -> None:
+    fragment = _fragment()
+    _, first = _run([fragment], stored={})
+    stored = _stored_from(first)
+    fragment.breadcrumb = "A corrected documentary identity"
+
+    embedder, _ = _run([fragment], stored=stored)
+
+    assert embedder.seen
+
+
+def test_a_different_model_never_reuses_the_old_vectors():
+    fragment = _fragment()
+    _, first = _run([fragment], stored={}, model_version="first-model")
+    embedder, _ = _run([fragment], stored=_stored_from(first), model_version="new-model")
+    assert embedder.seen
+
+
+def test_legacy_points_without_fingerprints_are_encoded_again():
+    fragment = _fragment()
+    _, first = _run([fragment], stored={})
+    count = _stored_from(first)[fragment.path]["count"]
+    embedder, _ = _run([fragment], stored={fragment.path: count})
+    assert embedder.seen
 
 
 def test_only_the_missing_fragment_is_encoded() -> None:
@@ -202,7 +250,7 @@ def test_a_fragment_whose_window_count_changed_is_deleted_and_rewritten() -> Non
     id overwrites them."""
     fragment = _fragment()
     _, complete = _run([fragment], stored={})
-    real = _stored_from(complete)[fragment.path]
+    real = _stored_from(complete)[fragment.path]["count"]
     stored = {fragment.path: real + 2}
 
     embedder, writer = _run([fragment], stored=stored)
@@ -235,8 +283,10 @@ def test_what_ends_up_stored_is_exactly_what_the_parse_asks_for() -> None:
 
     _, writer = _run([first, second], stored=wanted | stale)
 
-    survived = {path: count for path, count in (wanted | stale).items()
-                if (11, {path: count}) not in writer.deleted_windows}
+    counts = {path: value["count"] if isinstance(value, dict) else value
+              for path, value in (wanted | stale).items()}
+    survived = {path: value for path, value in (wanted | stale).items()
+                if (11, {path: counts[path]}) not in writer.deleted_windows}
     written = _stored_from(writer)
     assert survived | written == wanted
 

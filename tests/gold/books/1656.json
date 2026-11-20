@@ -1,0 +1,269 @@
+{
+  "book": 1656,
+  "title": "Apology (Plato, tr. Jowett)",
+  "language": "en",
+  "queries": [
+    {
+      "id": "ph-unexamined",
+      "kind": "phrase",
+      "question": "the unexamined life is not worth living",
+      "expect": {
+        "contains": "the unexamined life is not worth living"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-no-evil",
+      "kind": "phrase",
+      "question": "no evil can happen to a good man",
+      "expect": {
+        "contains": "no evil can happen to a good man"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-hour-departure",
+      "kind": "phrase",
+      "question": "The hour of departure has arrived",
+      "expect": {
+        "contains": "The hour of departure has arrived"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "ph-god-delphi",
+      "kind": "phrase",
+      "question": "the god of Delphi",
+      "expect": {
+        "contains": "the god of Delphi"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-meletus",
+      "kind": "rare_term",
+      "question": "Meletus",
+      "expect": {
+        "contains": "Meletus"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-chaerephon",
+      "kind": "rare_term",
+      "question": "Chaerephon",
+      "expect": {
+        "contains": "Chaerephon"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-anytus",
+      "kind": "rare_term",
+      "question": "Anytus",
+      "expect": {
+        "contains": "Anytus"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-prytaneum",
+      "kind": "rare_term",
+      "question": "Prytaneum",
+      "expect": {
+        "contains": "Prytaneum"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "rt-aristophanes",
+      "kind": "rare_term",
+      "question": "Aristophanes",
+      "expect": {
+        "contains": "Aristophanes"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-oracle-wiser",
+      "kind": "thematic_native",
+      "question": "why did the oracle say that no man was wiser than Socrates",
+      "expect": {
+        "paths": [
+          "1656:3.f4",
+          "1656:3.f5",
+          "1656:2.f4"
+        ]
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-gadfly",
+      "kind": "thematic_native",
+      "question": "Socrates compares himself to an insect that stings a sluggish horse",
+      "expect": {
+        "contains": "gadfly"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-corrupting-youth",
+      "kind": "thematic_native",
+      "question": "the charge that Socrates corrupts the young men of the city",
+      "expect": {
+        "paths": [
+          "1656:3.f7",
+          "1656:3.f8",
+          "1656:3.f9",
+          "1656:2.f5"
+        ]
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-no-begging",
+      "kind": "thematic_native",
+      "question": "Socrates refuses to bring his children to court to win pity",
+      "expect": {
+        "paths": [
+          "1656:3.f17",
+          "1656:3.f18",
+          "1656:3.f19"
+        ]
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-death-not-evil",
+      "kind": "thematic_native",
+      "question": "death may be a dreamless sleep and therefore nothing to fear",
+      "expect": {
+        "paths": [
+          "1656:3.f22",
+          "1656:3.f23",
+          "1656:2.f8"
+        ]
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "th-own-penalty",
+      "kind": "thematic_native",
+      "question": "Socrates proposes what penalty he deserves and offers to pay a fine",
+      "expect": {
+        "paths": [
+          "1656:3.f20",
+          "1656:2.f7"
+        ]
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "pt-unexamined",
+      "kind": "thematic_cross",
+      "question": "a vida sem exame não vale a pena ser vivida",
+      "expect": {
+        "contains": "the unexamined life is not worth living"
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "pt-oracle",
+      "kind": "thematic_cross",
+      "question": "o oráculo de Delfos disse que ninguém era mais sábio que Sócrates",
+      "expect": {
+        "paths": [
+          "1656:3.f4",
+          "1656:3.f5",
+          "1656:2.f4"
+        ]
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    },
+    {
+      "id": "pt-death",
+      "kind": "thematic_cross",
+      "question": "a morte pode ser um sono sem sonhos e por isso não deve ser temida",
+      "expect": {
+        "paths": [
+          "1656:3.f22",
+          "1656:3.f23",
+          "1656:2.f8"
+        ]
+      },
+      "anchor_books": [
+        1656
+      ],
+      "source": "hand",
+      "baseline": true
+    }
+  ]
+}

@@ -1,0 +1,103 @@
+{
+  "book": 8698,
+  "title": "O Livro de Cesario Verde",
+  "language": "pt",
+  "queries": [
+    {
+      "id": "ph-8698-mas-vinde-me-aquecer-que",
+      "kind": "phrase",
+      "question": "Mas vinde-me aquecer, que eu tenho muito frio E quero asphyxiar-me em ondas de prazer",
+      "expect": {
+        "contains": "Mas vinde-me aquecer, que eu tenho muito frio E quero asphyxiar-me em ondas de prazer"
+      },
+      "anchor_books": [
+        8698
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "ph-8698-no-panno-cru-rasgado",
+      "kind": "phrase",
+      "question": "No panno cru rasgado das camizas Uma bandeira penso que transluz",
+      "expect": {
+        "contains": "No panno cru rasgado das camizas Uma bandeira penso que transluz"
+      },
+      "anchor_books": [
+        8698
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "ph-8698-sulcavam-as-calcadas-de",
+      "kind": "phrase",
+      "question": "Sulcavam as calçadas, de muletas; Cantavam, no pomar, os pintarroxos",
+      "expect": {
+        "contains": "Sulcavam as calçadas, de muletas; Cantavam, no pomar, os pintarroxos"
+      },
+      "anchor_books": [
+        8698
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "ph-8698-podiam-mesmo-com-o",
+      "kind": "phrase",
+      "question": "Podiam mesmo, com o que contêm, Os muros ter caido às invernias",
+      "expect": {
+        "contains": "Podiam mesmo, com o que contêm, Os muros ter caido às invernias"
+      },
+      "anchor_books": [
+        8698
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "st-8698-e-a-douda-a",
+      "kind": "phrase_stopword",
+      "question": "E a douda a quem chamavam a «Ratada» E que fallava só",
+      "expect": {
+        "contains": "E a douda a quem chamavam a «Ratada» E que fallava só"
+      },
+      "anchor_books": [
+        8698
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-8698-afastam",
+      "kind": "rare_term",
+      "question": "Afastam",
+      "expect": {
+        "contains": "Afastam"
+      },
+      "anchor_books": [
+        8698
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-8698-andalucia",
+      "kind": "rare_term",
+      "question": "Andalucia",
+      "expect": {
+        "contains": "Andalucia"
+      },
+      "anchor_books": [
+        8698
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-8698-biscates",
+      "kind": "rare_term",
+      "question": "Biscates",
+      "expect": {
+        "contains": "Biscates"
+      },
+      "anchor_books": [
+        8698
+      ],
+      "source": "generated"
+    }
+  ]
+}

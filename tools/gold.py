@@ -55,6 +55,8 @@ class Book:
 
 def load_by_book(directory: Path = BOOKS) -> dict[int, Book]:
     """Every book file, keyed by book id, validated."""
+    if not directory.is_dir():
+        raise GoldError(f"gold directory does not exist: {directory}")
     books: dict[int, Book] = {}
     seen: dict[str, int] = {}
 
@@ -92,6 +94,14 @@ def load_all(directory: Path = BOOKS) -> list[dict]:
     """Every question, ordered by book id and then by position in its file."""
     books = load_by_book(directory)
     return [query for book_id in sorted(books) for query in books[book_id].queries]
+
+
+def load_required(directory: Path = BOOKS) -> list[dict]:
+    """Evaluation must never report success over an empty gold set."""
+    queries = load_all(directory)
+    if not queries:
+        raise GoldError(f"gold directory contains no questions: {directory}")
+    return queries
 
 
 def covered(books: dict[int, Book]) -> set[int]:

@@ -59,6 +59,7 @@ class SparseStrategy:
             query_filter=qdrant_filter(filters),
             limit=limit,
             with_payload=True,
+            timeout=max(1, settings().strategy_timeout),
         ).points
         if not found or float(found[0].score) < self.min_top_score:
             return []

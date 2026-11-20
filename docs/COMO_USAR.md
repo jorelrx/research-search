@@ -69,6 +69,21 @@ O que cada linha significa:
 `acervo infra start` é **idempotente**: rodar de novo com os containers já no ar
 não apaga nada, só confirma que está tudo pronto.
 
+**Versão do acervo.** Cada versão da ingestão grava num banco próprio: a 1.0
+(o acervo antigo) fica no database `acervo` e nas coleções `fragments`/`books`;
+a 1.0.1 em `acervo_v1_0_1` e `fragments_v1_0_1`/`books_v1_0_1`, e assim por
+diante. `ACERVO_VERSION` escolhe qual delas o comando e a API usam; sem ela,
+vale a versão atual do código. `acervo infra start` cria o banco da versão se
+ele ainda não existir. Para ingerir numa versão nova sem tirar a antiga do ar,
+suba uma segunda API:
+
+```powershell
+$env:ACERVO_VERSION = "1.0.1"; $env:API_PORT = "8001"; acervo infra start; acervo-api
+```
+
+e continue servindo a antiga na 8000 com `ACERVO_VERSION=1.0`. `GET /health`
+mostra em `acervo.version` qual versão cada processo serve.
+
 ## 4. Subir a API
 
 ```bash
@@ -202,7 +217,7 @@ As cinco etapas de um ingest que roda de verdade, na ordem de `stages`:
 
 **Porta de cobertura de 90%:** se `text_coverage < MIN_COVERAGE` (padrão 0.90,
 configurável em `.env`), o job **para na etapa 1** e nada é gravado — o job
-termina `failed`, com o erro pedindo `{"reingest": true}` no corpo para
+termina `failed`, com o erro pedindo `{"allow_low_coverage": true}` no corpo para
 ingerir mesmo assim (útil para livros cuja estrutura HTML é difícil, mas cujo
 texto ainda vale a pena ter no acervo). Um livro `completed` com as mesmas
 versões (`chunker_version`/`embedding_model`) é pulado sem tocar a rede
@@ -241,7 +256,8 @@ Flags úteis: `book`/`author` (repetíveis), `language`, `role`, `voice`
 filtram por metadado; `strategy=dense,sparse,lexical` troca o conjunto de
 estratégias só para esta chamada; `top` muda quantas passagens vêm;
 `explain=true` inclui o score bruto de cada estratégia por passagem;
-`neighbours=true` inclui os fragmentos vizinhos; `rerank=true` reordena com o
+`neighbours=true` inclui os fragmentos vizinhos; `notes=true` inclui as notas
+citadas nas três primeiras passagens; `rerank=true` reordena com o
 cross-encoder (mais lento, opcional).
 
 Não sabe em qual livro procurar? Ache-o pela catalogação primeiro:

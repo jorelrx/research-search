@@ -36,6 +36,11 @@ FAMILIES = {
     "55201": "critical apparatus (sidenotes, Stephanus, smcap)",
     "43098": "heterogeneous collection (span-based poetry)",
     "22622": "story collection, h1/h2 only, every title confirmed by the toc",
+    "23145": "bare text between <br><br>, no <p> (Eça)",
+    "40409": "bare text between <br><br>, no <p>, two volumes (Eça)",
+    "6342": "chapter titles as plain <p> (Kant, German ordinals + roman)",
+    "6698": "plain <p> titles + contents list repeated as <p> (Hegel)",
+    "49965": "Word-exported HTML, every line in <span>, 'Chapter One' titles",
 }
 
 
@@ -69,7 +74,7 @@ def serialize(data: Dict[str, Any]) -> str:
 def main(argv: List[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--update", action="store_true", help="(re)write the baselines")
-    ap.add_argument("--ids", nargs="*", help="subset of ids (default: everything cached)")
+    ap.add_argument("--ids", nargs="*", help="subset of ids (default: published manifest)")
     args = ap.parse_args(argv)
 
     for stream in (sys.stdout, sys.stderr):   # tree/warnings use Unicode; force UTF-8
@@ -80,15 +85,31 @@ def main(argv: List[str] | None = None) -> int:
             except (ValueError, OSError):
                 pass
 
-    SNAP_DIR.mkdir(parents=True, exist_ok=True)
-    ids = args.ids or ids_from_cache()
+    manifest = SNAP_DIR / "manifest.json"
+    if args.update:
+        SNAP_DIR.mkdir(parents=True, exist_ok=True)
+        ids = args.ids or ids_from_cache()
+    elif args.ids:
+        ids = args.ids
+    else:
+        try:
+            ids = [str(book) for book in json.loads(
+                manifest.read_text(encoding="utf-8"))["books"]]
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"cannot read snapshot manifest: {error}", file=sys.stderr)
+            return 2
     if not ids:
-        print("no HTML in .cache_gutendex/", file=sys.stderr)
+        print("no books selected for snapshot verification", file=sys.stderr)
         return 2
 
     divergent: List[str] = []
     for book_id in ids:
-        current = serialize(parse_from_cache(book_id))
+        try:
+            current = serialize(parse_from_cache(book_id))
+        except FileNotFoundError:
+            print(f"  MISSING HTML {book_id}")
+            divergent.append(book_id)
+            continue
         target = snapshot_path(book_id)
         fam = FAMILIES.get(book_id, "?")
         if args.update:
@@ -105,6 +126,10 @@ def main(argv: List[str] | None = None) -> int:
             print(f"  ok      {book_id:>6}")
 
     if args.update:
+        if divergent:
+            return 1
+        books = sorted(int(p.stem) for p in SNAP_DIR.glob("*.json") if p.stem.isdigit())
+        manifest.write_text(json.dumps({"books": books}, indent=2) + "\n", encoding="utf-8")
         print(f"\n{len(ids)} baselines written to {SNAP_DIR}")
         return 0
     if divergent:
