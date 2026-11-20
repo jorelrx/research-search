@@ -76,6 +76,8 @@ class Container:
     link_echoes: LinkEchoes
     link_echoes_inline: LinkEchoes
     echo_reader: GraphRepository
+    # The same repository as a writer: the rebuild wipes the version with it.
+    graph: GraphRepository
 
 
 def build(progress: ProgressReporter | None = None,
@@ -197,4 +199,5 @@ def build(progress: ProgressReporter | None = None,
         link_echoes=link_echoes,
         link_echoes_inline=link_echoes_inline,
         echo_reader=graph,
+        graph=graph,
     )

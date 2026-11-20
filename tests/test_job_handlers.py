@@ -96,12 +96,38 @@ class _Linker:
         return 2
 
 
+class _Graph:
+    def __init__(self, events: list) -> None:
+        self.events = events
+
+    def wipe_version(self) -> int:
+        self.events.append("wipe")
+        return 7
+
+
 def _graph_container(book_ids, fail_on=()):
     container = FakeContainer()
     container.link_echoes = _Linker()
     container.link_echoes_inline = _Linker(fail_on)
     container.book_ids = lambda: list(book_ids)
+    container.graph = _Graph([])
     return container
+
+
+def test_rebuild_wipes_the_version_once_before_linking() -> None:
+    container = _graph_container([1, 2])
+    events = container.graph.events
+    linker = container.link_echoes_inline
+
+    class Linker(_Linker):
+        def __call__(self, book_id):
+            events.append(book_id)
+            return linker(book_id)
+
+    container.link_echoes_inline = Linker()
+    build_handlers(container)[JobKind.GRAPH_REBUILD](
+        _job(JobKind.GRAPH_REBUILD), Progress())
+    assert events == ["wipe", 1, 2]
 
 
 def test_rebuild_links_every_book_in_order() -> None:
@@ -178,6 +204,7 @@ def test_rebuild_counts_books_not_windows() -> None:
     container.link_echoes = _Linker()
     container.link_echoes_inline = linker
     container.book_ids = lambda: [1, 2, 3]
+    container.graph = _Graph([])
     progress = _CountingProgress()
 
     build_handlers(container)[JobKind.GRAPH_REBUILD](

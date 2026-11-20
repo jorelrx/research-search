@@ -103,29 +103,48 @@ def _remove_tree(path: Path, progress: ProgressReporter, attempts: int = 10) -> 
         )
 
 
+# Neo4j holds only what can be recomputed from the other two, so its absence
+# degrades the graph routes and never blocks the stores that hold the truth.
+_SOFT = frozenset({"neo4j"})
+
+
 def _wait_ready(progress: ProgressReporter | None = None) -> None:
-    """Waits for the three services to answer, up to MAX_WAIT seconds."""
+    """Waits for the three services to answer, up to MAX_WAIT seconds.
+
+    Postgres and Qdrant are hard requirements: either one missing raises.
+    Neo4j is soft: it gets the same wait, and if it still does not answer the
+    caller gets a note, not an exception — `provision()` then skips its
+    constraints and applies everything else.
+    """
     progress = progress or NullProgress()
     deadline = time.time() + MAX_WAIT
     # The server, not the version's database: provision() creates that one
     # right after this returns.
     pending = {"postgres": postgres_server_available, "qdrant": qdrant_available,
                "neo4j": neo4j_available}
+    details: dict[str, str] = {}
     progress.begin_stage("waiting for the services", total=len(pending))
     try:
         while pending and time.time() < deadline:
             for name, check in list(pending.items()):
-                ok, _ = check()
+                ok, detail = check()
                 if ok:
                     progress.note(f"{name}: ready")
                     progress.advance()
                     del pending[name]
+                else:
+                    details[name] = detail
             if pending:
                 time.sleep(3)
     finally:
         progress.end_stage()
-    if pending:
-        raise TimeoutError(f"not ready within {MAX_WAIT}s: {', '.join(pending)}")
+    hard = [name for name in pending if name not in _SOFT]
+    if hard:
+        raise TimeoutError(f"not ready within {MAX_WAIT}s: {', '.join(hard)}")
+    for name in pending:
+        progress.note(f"WARNING {name}: not ready within {MAX_WAIT}s "
+                      f"({details.get(name, 'no answer')}) — the graph is "
+                      f"derived, continuing without it")
 
 
 def provision(progress: ProgressReporter | None = None) -> None:
@@ -155,11 +174,16 @@ def provision(progress: ProgressReporter | None = None) -> None:
         progress.end_stage()
     progress.note(f"created: {', '.join(created) if created else 'none (already existed)'}")
 
-    progress.begin_stage("applying the Neo4j constraints")
-    try:
-        schema.apply_neo4j_constraints()
-    finally:
-        progress.end_stage()
+    ok, detail = neo4j_available()
+    if not ok:
+        progress.note(f"WARNING neo4j unavailable ({detail}): constraints "
+                      f"skipped — run `acervo infra start` again once it is up")
+    else:
+        progress.begin_stage("applying the Neo4j constraints")
+        try:
+            schema.apply_neo4j_constraints()
+        finally:
+            progress.end_stage()
 
     progress.note("infrastructure ready.")
 

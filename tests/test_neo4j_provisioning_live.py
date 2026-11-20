@@ -15,3 +15,13 @@ def test_provision_creates_versioned_constraints() -> None:
     with driver().session() as session:
         names = {row["name"] for row in session.run("SHOW CONSTRAINTS")}
     assert {"book_v_id", "fragment_v_key", "division_v_book_path"} <= names
+
+
+def test_provision_creates_the_fragment_by_book_index() -> None:
+    lifecycle.provision()
+    with driver().session() as session:
+        indexes = {row["name"]: row for row in session.run("SHOW INDEXES")}
+    assert "fragment_v_book" in indexes
+    index = indexes["fragment_v_book"]
+    assert list(index["labelsOrTypes"]) == ["Fragment"]
+    assert list(index["properties"]) == ["v", "book_id"]

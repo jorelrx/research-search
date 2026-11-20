@@ -15,6 +15,12 @@ from infrastructure.persistence.neo4j.driver import driver
 _CONSTRAINTS = Path(__file__).resolve().parents[1] / "constraints.cypher"
 _BATCH = 500
 
+# The max of an edge's non-null sides; null when both are. Cypher's `max()` is
+# an aggregate, so the scalar version is spelled out.
+_MAX_SIDE = ("CASE WHEN r.s_src IS NULL THEN r.s_dst "
+             "WHEN r.s_dst IS NULL OR r.s_src >= r.s_dst THEN r.s_src "
+             "ELSE r.s_dst END")
+
 
 class GraphRepository:
     """Implements `domain.thoughts.ports.GraphWriter` and `EchoReader`.
@@ -38,6 +44,12 @@ class GraphRepository:
         """Book -> Division -> Fragment, from rows already in Postgres.
 
         `MERGE` throughout: re-running a link job must not double anything.
+        The book's own Fragment/Division nodes whose key/path is not in
+        `fragments` are pruned first, edges and all: after a re-chunk they
+        name text that no longer exists, and nothing else would remove them.
+        A stub planted by another book's echoes falls under the same rule —
+        if its key is not among this book's fragments, its edge points at
+        nothing.
         """
         rows = [
             {"key": f["key"], "book_id": f["book_id"], "path": f["path"],
@@ -47,7 +59,17 @@ class GraphRepository:
              "words": f["word_count"]}
             for f in fragments
         ]
+        keys = [row["key"] for row in rows]
+        paths = sorted({row["division_path"] for row in rows})
         with driver().session() as session:
+            session.run(
+                "MATCH (f:Fragment {v: $v, book_id: $id}) "
+                "WHERE NOT f.key IN $keys DETACH DELETE f",
+                v=self.v, id=book["id"], keys=keys).consume()
+            session.run(
+                "MATCH (d:Division {v: $v, book_id: $id}) "
+                "WHERE NOT d.path IN $paths DETACH DELETE d",
+                v=self.v, id=book["id"], paths=paths).consume()
             session.run(
                 "MERGE (b:Book {v: $v, id: $id}) "
                 "SET b.title = $title, b.language = $language, b.year = $year",
@@ -67,14 +89,24 @@ class GraphRepository:
                     rows=rows[start:start + _BATCH], v=self.v).consume()
 
     def replace_echoes(self, book_id: int, echoes: list[Echo]) -> int:
-        """Wipe every edge touching this book, then write the given ones.
+        """Replace this book's *side* of its edges; keep the other book's.
 
-        Destructive within the book's scope on purpose: a link job re-run must
-        produce the same graph, not a superset of two runs.
+        Qdrant's kNN is not symmetric, so a pair can be discovered from only
+        one side. Each edge therefore carries one score per side: `s_src`,
+        what the edge's src book (the lower id, see `aggregate`) found when it
+        was linked, and `s_dst`, what the dst book found. `score` is the max
+        of the non-null sides, kept in sync on every write, and is what
+        readers see. The graph is the union of both sides' hits, so it does
+        not depend on the order the books were linked in.
+
+        Destructive within this book's side on purpose: a link job re-run must
+        produce the same graph, not a superset of two runs. This book's side
+        is cleared on every edge touching it, an edge left with no side at
+        all is deleted, then this book's hits are written. One transaction, so
+        no reader sees an edge whose `score` lags its sides.
 
         Both endpoints are `MERGE`d by key rather than `MATCH`ed, on purpose:
-        Qdrant's kNN is not symmetric, so a pair can be discovered from only
-        one side, and that side is not necessarily this book. If the *other*
+        the pair may be this book's discovery alone. If the *other*
         book's fragment doesn't exist yet — it has never been through its own
         `upsert_structure` — a `MATCH` would silently fail both the node
         lookup and the edge write, and the pair would be lost for good rather
@@ -87,25 +119,59 @@ class GraphRepository:
         ...})` it already does. A Fragment with no `path` is not a corrupt
         graph; it is a book that hasn't been linked yet.
         """
-        rows = [{"src": e.src_key, "dst": e.dst_key, "score": e.score,
-                 "src_book": book_of(e.src_key), "dst_book": book_of(e.dst_key)}
-                for e in echoes]
-        with driver().session() as session:
-            session.run(
-                "MATCH (f:Fragment {v: $v, book_id: $book_id})-[r:ECHOES]-() "
-                "DELETE r",
+        rows: dict[str, list[dict]] = {"src": [], "dst": []}
+        for e in echoes:
+            side = "src" if book_of(e.src_key) == book_id else "dst"
+            rows[side].append({
+                "src": e.src_key, "dst": e.dst_key, "score": e.score,
+                "src_book": book_of(e.src_key), "dst_book": book_of(e.dst_key)})
+        with driver().session() as session, session.begin_transaction() as tx:
+            tx.run(
+                "MATCH (:Fragment {v: $v, book_id: $book_id})-[r:ECHOES]->() "
+                "SET r.s_src = null",
                 v=self.v, book_id=book_id).consume()
-            for start in range(0, len(rows), _BATCH):
-                session.run(
-                    "UNWIND $rows AS row "
-                    "MERGE (a:Fragment {v: $v, key: row.src}) "
-                    "ON CREATE SET a.book_id = row.src_book "
-                    "MERGE (b:Fragment {v: $v, key: row.dst}) "
-                    "ON CREATE SET b.book_id = row.dst_book "
-                    "MERGE (a)-[e:ECHOES]->(b) "
-                    "SET e.score = row.score",
-                    rows=rows[start:start + _BATCH], v=self.v).consume()
-        return len(rows)
+            tx.run(
+                "MATCH ()-[r:ECHOES]->(:Fragment {v: $v, book_id: $book_id}) "
+                "SET r.s_dst = null",
+                v=self.v, book_id=book_id).consume()
+            tx.run(
+                "MATCH (:Fragment {v: $v, book_id: $book_id})-[r:ECHOES]-() "
+                "WITH DISTINCT r "
+                f"SET r.score = {_MAX_SIDE} "
+                "WITH r WHERE r.score IS NULL DELETE r",
+                v=self.v, book_id=book_id).consume()
+            for side, side_rows in rows.items():
+                for start in range(0, len(side_rows), _BATCH):
+                    tx.run(
+                        "UNWIND $rows AS row "
+                        "MERGE (a:Fragment {v: $v, key: row.src}) "
+                        "ON CREATE SET a.book_id = row.src_book "
+                        "MERGE (b:Fragment {v: $v, key: row.dst}) "
+                        "ON CREATE SET b.book_id = row.dst_book "
+                        "MERGE (a)-[r:ECHOES]->(b) "
+                        f"SET r.s_{side} = row.score "
+                        f"SET r.score = {_MAX_SIDE}",
+                        rows=side_rows[start:start + _BATCH],
+                        v=self.v).consume()
+            tx.commit()
+        return len(echoes)
+
+    def wipe_version(self) -> int:
+        """Every node of this version, edges included. Returns nodes removed.
+
+        What makes a rebuild converge to "built from scratch" rather than
+        "built on top of whatever was there": books gone from Postgres, stubs,
+        and edges written under old `ECHO_*` rules all go with it. Batched,
+        because a version can hold more nodes than one transaction should
+        carry; `CALL ... IN TRANSACTIONS` only runs in an auto-commit
+        transaction, which is what `session.run` opens.
+        """
+        with driver().session() as session:
+            summary = session.run(
+                "MATCH (n {v: $v}) "
+                "CALL { WITH n DETACH DELETE n } IN TRANSACTIONS OF 1000 ROWS",
+                v=self.v).consume()
+        return int(summary.counters.nodes_deleted)
 
     def delete_for_book(self, book_id: int) -> None:
         """Everything the book put in the graph, edges included.
@@ -129,7 +195,8 @@ class GraphRepository:
         """Edges touching this book, read without direction.
 
         The stored direction is an artefact of deduplication, so a read that
-        respected it would hide half the book's echoes.
+        respected it would hide half the book's echoes. `score` is the max of
+        the edge's two sides (see `replace_echoes`).
         """
         with driver().session() as session:
             rows = session.run(

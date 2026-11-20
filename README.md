@@ -17,7 +17,7 @@ curl -s "localhost:8000/search?q=what+is+justice%3F&book=55201"                 
 ```
 
 Todos os comandos rodam a partir da raiz do repositório. A CLI (`acervo`) só
-cuida do ciclo de vida dos dois bancos; tudo que toca o acervo em si é a API.
+cuida do ciclo de vida dos três bancos; tudo que toca o acervo em si é a API.
 
 `GET /books` mostra o estado do acervo por livro:
 

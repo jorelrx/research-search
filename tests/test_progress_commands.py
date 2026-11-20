@@ -40,6 +40,69 @@ def test_lifecycle_waits_service_by_service(monkeypatch: pytest.MonkeyPatch) -> 
     assert progress.names().count("end_stage") == 1
 
 
+def _services(monkeypatch, postgres=True, qdrant=True, neo4j=True) -> None:
+    monkeypatch.setattr(lifecycle, "postgres_server_available",
+                        lambda: (postgres, "up" if postgres else "refused"))
+    monkeypatch.setattr(lifecycle, "qdrant_available",
+                        lambda: (qdrant, "up" if qdrant else "refused"))
+    monkeypatch.setattr(lifecycle, "neo4j_available",
+                        lambda: (neo4j, "connected" if neo4j else "refused"))
+    monkeypatch.setattr(lifecycle, "MAX_WAIT", 0.05)
+    monkeypatch.setattr(lifecycle.time, "sleep", lambda seconds: None)
+
+
+def test_neo4j_not_ready_is_a_warning_not_a_failure(monkeypatch) -> None:
+    """The graph is derived: a Neo4j that never answers must not stop the two
+    stores that hold the truth from being provisioned."""
+    progress = SpyProgress()
+    _services(monkeypatch, neo4j=False)
+
+    lifecycle._wait_ready(progress=progress)
+
+    notes = [c[1] for c in progress.calls if c[0] == "note"]
+    assert any("neo4j" in n and "not ready" in n for n in notes)
+
+
+@pytest.mark.parametrize("down", ["postgres", "qdrant"])
+def test_postgres_and_qdrant_stay_hard_requirements(monkeypatch, down) -> None:
+    _services(monkeypatch, **{down: False})
+    with pytest.raises(TimeoutError, match=down):
+        lifecycle._wait_ready(progress=SpyProgress())
+
+
+def test_provision_skips_the_constraints_when_neo4j_is_down(monkeypatch) -> None:
+    applied: list[str] = []
+    monkeypatch.setattr(lifecycle.schema, "ensure_database", lambda: False)
+    monkeypatch.setattr(lifecycle.schema, "apply_postgres_schema",
+                        lambda: applied.append("postgres"))
+    monkeypatch.setattr(lifecycle, "create_collections",
+                        lambda: applied.append("qdrant") or [])
+    monkeypatch.setattr(lifecycle.schema, "apply_neo4j_constraints",
+                        lambda: applied.append("neo4j"))
+    monkeypatch.setattr(lifecycle, "neo4j_available", lambda: (False, "refused"))
+    progress = SpyProgress()
+
+    lifecycle.provision(progress=progress)
+
+    assert applied == ["postgres", "qdrant"]
+    notes = [c[1] for c in progress.calls if c[0] == "note"]
+    assert any("neo4j" in n and "skipped" in n for n in notes)
+
+
+def test_provision_applies_the_constraints_when_neo4j_is_up(monkeypatch) -> None:
+    applied: list[str] = []
+    monkeypatch.setattr(lifecycle.schema, "ensure_database", lambda: False)
+    monkeypatch.setattr(lifecycle.schema, "apply_postgres_schema", lambda: None)
+    monkeypatch.setattr(lifecycle, "create_collections", lambda: [])
+    monkeypatch.setattr(lifecycle.schema, "apply_neo4j_constraints",
+                        lambda: applied.append("neo4j"))
+    monkeypatch.setattr(lifecycle, "neo4j_available", lambda: (True, "connected"))
+
+    lifecycle.provision(progress=SpyProgress())
+
+    assert applied == ["neo4j"]
+
+
 def test_status_reports_three_services(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lifecycle, "postgres_available", lambda: (True, "16.1"))
     monkeypatch.setattr(lifecycle, "qdrant_available", lambda: (True, "v1.12.4"))

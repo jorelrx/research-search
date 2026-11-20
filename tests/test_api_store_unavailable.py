@@ -53,3 +53,25 @@ def test_a_qdrant_outage_is_a_503_not_a_500(client, monkeypatch) -> None:
     assert response.status_code == 503
     body = response.json()
     assert "qdrant" in body["detail"].lower()
+
+
+class _BrokenNeo4jReader:
+    def __init__(self, error) -> None:
+        self.error = error
+
+    def for_book(self, book_id, limit):
+        raise self.error
+
+
+@pytest.mark.parametrize("error_type", ["ServiceUnavailable", "SessionExpired"])
+def test_a_neo4j_outage_is_a_503_not_a_500(client, monkeypatch,
+                                           error_type) -> None:
+    from neo4j import exceptions
+    from presentation.api.routers import graph
+    error = getattr(exceptions, error_type)("Couldn't connect to localhost:7687")
+    monkeypatch.setattr(graph, "_reader", lambda request: _BrokenNeo4jReader(error))
+
+    response = client.get("/books/2/echoes")
+
+    assert response.status_code == 503
+    assert "neo4j" in response.json()["detail"].lower()

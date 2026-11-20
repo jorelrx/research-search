@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 import psycopg
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from neo4j.exceptions import ServiceUnavailable, SessionExpired
 from qdrant_client.http.exceptions import ResponseHandlingException
 
 from infrastructure.config.settings import settings
@@ -101,6 +102,18 @@ async def _qdrant_unavailable(request: Request,
     return JSONResponse(status_code=503, content={
         "detail": "Qdrant is unreachable",
         "warnings": [str(exc).strip().splitlines()[0]],
+    })
+
+
+@app.exception_handler(ServiceUnavailable)
+@app.exception_handler(SessionExpired)
+async def _neo4j_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    """The graph is derived, so an outage costs the graph routes and nothing
+    else — but those routes still owe the caller a 503, not a 500."""
+    logger.warning("Neo4j unreachable during %s: %s", request.url.path, exc)
+    return JSONResponse(status_code=503, content={
+        "detail": "Neo4j is unreachable",
+        "warnings": [(str(exc).strip().splitlines() or [type(exc).__name__])[0]],
     })
 
 

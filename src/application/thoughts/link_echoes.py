@@ -2,10 +2,14 @@
 
 Runs as stage 6 of the ingest, and again on its own (`POST /books/{id}/link`,
 `POST /admin/graph/rebuild`). A book's echoes depend on every other book, and
-Qdrant's kNN is asymmetric, so a pair may be found from only one side: computed
-once at ingest, the first books of the acervo would never gain an edge to the
-ones that arrived after them. The sequential rebuild relinks every book and
-closes that gap; the result depends only on what Postgres and Qdrant hold.
+Qdrant's kNN is asymmetric, so a pair may be found from only one side. This
+use case writes only *this book's side* of each edge: the graph keeps both
+sides' scores per edge (`GraphWriter.replace_echoes`), so it is the union of
+what every linked book found and does not depend on the order books were
+linked in. Computed once at ingest, the first books of the acervo still miss
+the pairs only they would find against later arrivals until they are relinked;
+the rebuild wipes the version's subgraph and relinks every book, so its result
+depends only on what Postgres and Qdrant hold.
 """
 from __future__ import annotations
 

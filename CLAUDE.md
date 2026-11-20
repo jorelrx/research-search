@@ -78,7 +78,7 @@ Duas frentes. A CLI cuida das máquinas; a API cuida do acervo.
 pip install -r requirements.txt
 pip install -e .                                    # console scripts `acervo` e `acervo-api`
 
-acervo infra {start|stop|status|reset}               # ciclo de vida dos dois bancos
+acervo infra {start|stop|status|reset}               # ciclo de vida dos três bancos
 acervo-api                                            # serve em 127.0.0.1:8000, sem auth
 ```
 
@@ -391,7 +391,9 @@ diferentes (`GraphRepository`, `infrastructure/persistence/neo4j`; caso de uso
 `domain/thoughts`). **Postgres e Qdrant continuam sendo a verdade.** Perder o
 Neo4j custa consultas ao índice, nunca dados — e
 `tests/test_graph_derivable_live.py` prova a propriedade: apagar o subgrafo e
-religar reproduz contagens e arestas idênticas.
+religar reproduz contagens e arestas idênticas. A ordem em que os livros são
+ligados também não muda o resultado (`tests/test_graph_repository_live.py`):
+ver "Arestas com dois lados" abaixo.
 
 - **Versão por nó.** A Community tem um database só, então cada nó carrega `v`
   (a `ACERVO_VERSION`) e toda instrução filtra por ele; `constraints.cypher`
@@ -400,17 +402,46 @@ religar reproduz contagens e arestas idênticas.
 - **Etapa 6 da ingestão (`6/6 graph`) não é fatal.** O livro é marcado
   `completed` *antes* dela: se o Neo4j estiver fora, a ingestão termina e o
   grafo se conserta depois com `POST /books/{id}/link`.
-- **Por que existe `POST /admin/graph/rebuild`.** O kNN do Qdrant é assimétrico:
-  um par de fragmentos pode ser achado só de um lado. Ligado na ingestão, o
-  primeiro livro do acervo nunca ganha aresta para os que chegam depois — o
-  resultado dependeria da ordem de chegada. O rebuild religa todos, **um livro
-  por vez** (o worker é serial de qualquer forma), numa única etapa
-  `1/1 relink books`; o resultado conta livros, registra falha por livro em
-  `failed` sem parar o laço, e o cancelamento propaga.
+- **Arestas com dois lados.** O kNN do Qdrant é assimétrico: um par de
+  fragmentos pode ser achado só a partir de um dos dois livros. Cada `ECHOES`
+  (orientada pelo menor `book_id`, `domain/thoughts/echo.py::aggregate`) guarda
+  um score por lado — `s_src`, o que o livro da ponta `src` achou ao ser
+  ligado, e `s_dst`, o do livro `dst` — e `score`, o máximo dos lados não
+  nulos, mantido em sincronia e devolvido por `GET /books/{id}/echoes`.
+  `replace_echoes(X)` zera só o lado de X nas arestas que o tocam, apaga as que
+  ficaram sem lado nenhum e grava os hits de X, numa transação. O grafo é a
+  **união** dos hits dos dois lados: ligar A e depois B, ou B e depois A, dá as
+  mesmas arestas com os mesmos scores, e religar A sozinho preserva os pares
+  que só B achou. (Medido antes da troca, quando a aresta tinha um score só e
+  religar apagava o lado do outro: entre 35958 e 37358, o rebuild mantinha
+  288/320 pares e religar 35958 sozinho, 67/320.) Arestas gravadas antes da
+  troca não têm `s_src`/`s_dst` e somem no primeiro religamento que as toca:
+  depois de atualizar, rode um rebuild.
+- **`POST /admin/graph/rebuild` recria.** Começa apagando o subgrafo inteiro da
+  versão (`GraphRepository.wipe_version()`, `DETACH DELETE` em lotes de 1000
+  via `CALL … IN TRANSACTIONS`) e depois religa todos, **um livro por vez** (o
+  worker é serial de qualquer forma), numa única etapa `1/1 relink books`; o
+  resultado conta livros, registra falha por livro em `failed` sem parar o
+  laço, e o cancelamento propaga — um rebuild cancelado deixa o grafo parcial
+  até o próximo. Livros removidos, stubs e arestas de cortes `ECHO_*` antigos
+  não sobrevivem. Independente do rebuild, `upsert_structure` poda os
+  `Fragment`/`Division` do próprio livro que não estão mais nas linhas do
+  Postgres (re-fragmentação), com `DETACH DELETE`.
 - **Cortes do eco**, calibrados no branch antigo: `ECHO_K=5` vizinhos por
   janela, `ECHO_MIN_SCORE=0.55`, `ECHO_MIN_WORDS=40` (fragmentos mais curtos
   ecoam com qualquer coisa: ficam fora do grafo, não do índice). Mudar um deles
-  pede um rebuild. Conexão: `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD`.
+  pede um rebuild. **`ECHO_MIN_SCORE=0.55` hoje não filtra nada com o BGE-M3:**
+  medido em 2026-11-20, o livro 37358 devolveu exatamente janelas×k hits — todo
+  vizinho passa do corte. Recalibrar antes da Fase 3. Conexão: `NEO4J_URI`,
+  `NEO4J_USER`, `NEO4J_PASSWORD`. Índice `fragment_v_book` em
+  `(f.v, f.book_id)` (`constraints.cypher`), para as consultas por livro.
+- **Neo4j fora.** As rotas do grafo respondem **503** (`ServiceUnavailable`/
+  `SessionExpired`, `presentation/api/main.py`), não 500. `acervo infra start`
+  trata o Neo4j como opcional: Postgres e Qdrant continuam obrigatórios, mas um
+  Neo4j que não responde vira aviso, e `provision()` aplica o schema e as
+  coleções e pula (com nota) só as constraints. `acervo infra status` **sai
+  com código 1** com o Neo4j fora, enquanto `GET /health` continua `200` — o
+  grafo é derivado e a busca segue respondendo.
 - **Rotas:** `POST /books/{id}/link` (job `link`), `POST /admin/graph/rebuild`
   (job `graph_rebuild`), `GET /books/{id}/echoes?limit=`.
 

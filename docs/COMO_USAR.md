@@ -2,12 +2,12 @@
 
 Guia passo a passo, do zero até a primeira resposta. Para a referência completa
 de endpoints e flags, veja [`COMANDOS.md`](COMANDOS.md). A CLI (`acervo`) só
-cuida do ciclo de vida dos dois bancos; tudo que toca o acervo em si é a API
+cuida do ciclo de vida dos três bancos; tudo que toca o acervo em si é a API
 HTTP (`acervo-api`), servida em `127.0.0.1:8000` **sem autenticação**.
 
 ## 1. Pré-requisitos
 
-- **Docker Desktop** rodando (sobe Postgres e Qdrant em containers).
+- **Docker Desktop** rodando (sobe Postgres, Qdrant e Neo4j em containers).
 - **Python 3.11+**.
 - **~5 GB de espaço livre em disco**: o modelo de embedding `BAAI/bge-m3` sozinho tem
   ~4,3 GB (baixado uma vez, na primeira ingestão ou busca, e cacheado em
@@ -65,7 +65,13 @@ O que cada linha significa:
   `fragments` (janelas de texto) e `books` (um vetor de catálogo por livro) se
   ainda não existirem. Numa segunda execução aparece `created: none (already
   existed)`.
-- `infrastructure ready.` — os dois bancos estão no ar e provisionados.
+- `applying the Neo4j constraints…` — constraints e o índice do grafo derivado
+  (`src/infrastructure/persistence/neo4j/constraints.cypher`). Se o Neo4j não
+  responder, a subida **não falha**: aparece um `WARNING neo4j …` e a etapa é
+  pulada — Postgres e Qdrant são provisionados mesmo assim; rode `acervo infra
+  start` de novo quando o Neo4j subir.
+- `infrastructure ready.` — os três bancos estão no ar e provisionados (ou só
+  Postgres e Qdrant, se o aviso do Neo4j apareceu acima).
 
 `acervo infra start` é **idempotente**: rodar de novo com os containers já no ar
 não apaga nada, só confirma que está tudo pronto.
@@ -347,8 +353,8 @@ vetores são refeitos. **Não** use `acervo infra reset` — ele apaga o Postgre
 junto, e aí o acervo inteiro precisa ser rebaixado e reparseado.
 
 **Disco cheio** — os candidatos mais prováveis são o cache do modelo
-(`dados/modelos/`, ~4,3 GB) e os bind mounts dos dois bancos em
-`dados/{postgres,qdrant}/` (crescem com cada ingestão). Para liberar espaço sem
+(`dados/modelos/`, ~4,3 GB) e os bind mounts dos três bancos em
+`dados/{postgres,qdrant,neo4j}/` (crescem com cada ingestão). Para liberar espaço sem
 perder o acervo, remova apenas o cache do modelo (é baixado de novo sob demanda);
-**não** rode `acervo infra reset` — ele apaga os dois bancos sem volta (pede
+**não** rode `acervo infra reset` — ele apaga os três bancos sem volta (pede
 confirmação explícita `"APAGAR"` justamente por isso).

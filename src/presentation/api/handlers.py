@@ -93,13 +93,19 @@ def build_handlers(container) -> dict:
     def graph_rebuild(job: Job, progress: JobProgress) -> dict:
         """Sequential on purpose: one book at a time inside a single stage this
         handler opens itself, so the linker runs with `own_stages=False`. A
-        book that fails is recorded and the loop goes on."""
+        book that fails is recorded and the loop goes on.
+
+        The version's whole subgraph is wiped first, so a rebuild converges to
+        "built from scratch": books removed from Postgres, stale fragments and
+        edges written under old `ECHO_*` rules do not survive it."""
         linker = _with_progress(container.link_echoes_inline, _DetailOnly(progress))
         book_ids = container.book_ids()
         progress.plan(["1/1 relink books"])
         progress.begin_stage("1/1 relink books", total=len(book_ids))
         echoes, failed = 0, {}
         try:
+            progress.detail("wiping the version's graph")
+            progress.note(f"wiped {container.graph.wipe_version()} graph nodes")
             progress.set_total(len(book_ids))
             for book_id in book_ids:
                 progress.detail(f"linking book {book_id}")
