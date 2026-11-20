@@ -2,13 +2,14 @@
 """
 from __future__ import annotations
 
+import re
 from typing import Dict, List, Optional, Set, Tuple
 
 from bs4 import BeautifulSoup, NavigableString
 from bs4.element import Tag
 
 from domain.parsing.book_structure import Illustration, TocEntry
-from domain.parsing.label_rules import _normalize, strip_accents
+from domain.parsing.label_rules import _normalize, plain_heading_level, strip_accents
 from domain.parsing.paragraph import Paragraph
 
 from .html_utils import (CONTENT_BLOCKS, HEADINGS, RE_TITLE_CLASS, RE_TOC_TITLE,
@@ -286,16 +287,107 @@ def _looks_like_title(el: Tag) -> bool:
     return False
 
 
+def _plain_heading_level(el: Tag) -> Optional[int]:
+    """Level of a heading written as a bare paragraph — see
+    domain.parsing.label_rules.plain_heading_level. Only a `<p>` qualifies,
+    and only one with no block of its own inside."""
+    if el.name != "p" or el.find(list(CONTENT_BLOCKS)):
+        return None
+    return plain_heading_level(el.get_text(" ", strip=True))
+
+
+def _is_prose(el: Tag) -> bool:
+    """What ends a contents list: a sentence, or a paragraph too long to be
+    an entry. A long entry that lists sub-sections ("a. … b. … c. …") is
+    neither, and must not split the list in two."""
+    text = el.get_text(" ", strip=True)
+    return bool(re.search(r"[.!?]$", text)) or len(text.split()) > 40
+
+
+def _drop_contents_runs(sequence: List[Tuple[Tag, Optional[int]]]) -> Set[int]:
+    """Ids of promoted paragraphs that are a contents list, not headings.
+
+    A contents list written as paragraphs is a run of titles with no prose
+    between them, each repeated later where its chapter really starts.
+    Promoted, it would open one empty division per entry.
+    """
+    dropped: Set[int] = set()
+    runs: List[List[Tag]] = [[]]
+    for el, level in sequence:
+        if level is not None:
+            runs[-1].append(el)
+        elif runs[-1] and _is_prose(el):
+            runs.append([])
+
+    def key(el: Tag) -> str:
+        # The list and the body disagree on spacing ("Gewißheit;oder").
+        return re.sub(r"\W+", "", el.get_text("", strip=True)).lower()
+
+    order = {id(el): i for i, (el, _) in enumerate(sequence)}
+    # An entry appears twice: once in the list, once where its chapter starts.
+    # A line that recurs more often is a refrain, not a contents entry.
+    counts: Dict[str, int] = {}
+    for el, level in sequence:
+        if level is not None:
+            counts[key(el)] = counts.get(key(el), 0) + 1
+
+    def repeats_later(el: Tag) -> bool:
+        if counts.get(key(el)) != 2:
+            return False
+        start = order[id(el)] + 1
+        return any(level is not None and key(other) == key(el)
+                   for other, level in sequence[start:])
+
+    for run in runs:
+        repeats = [repeats_later(el) for el in run]
+        if True not in repeats:
+            continue
+        # The run may end in the first real heading, right where the list
+        # stops: only the stretch up to the last repeated entry is the list.
+        last = len(repeats) - 1 - repeats[::-1].index(True)
+        listing = run[:last + 1]
+        if len(listing) >= 3 and sum(repeats[:last + 1]) >= 0.6 * len(listing):
+            dropped.update(id(el) for el in listing)
+    return dropped
+
+
 def _pseudo_strategy(body: Tag, warnings: List[str]) -> bool:
     blocks = body.find_all(["p", "div"])
     candidates = [el for el in blocks if el.name == "p" or not el.find(["p", "div"])]
-    titles = [el for el in candidates if _looks_like_title(el)]
-    if not (2 < len(titles) <= 2000) or len(titles) > 0.5 * max(len(candidates), 1):
+    candidates = [el for el in candidates if el.get_text(strip=True)]
+
+    styled = {id(el) for el in candidates if _looks_like_title(el)}
+    worded = {id(el): _plain_heading_level(el) for el in candidates}
+
+    def attempt(use_styled: bool):
+        sequence: List[Tuple[Tag, Optional[int]]] = [
+            (el, 2 if use_styled and id(el) in styled else worded[id(el)])
+            for el in candidates]
+        dropped = _drop_contents_runs(sequence)
+        titles = [(el, level) for el, level in sequence
+                  if level is not None and id(el) not in dropped]
+        if not (2 < len(titles) <= 2000) or len(titles) > 0.5 * max(len(candidates), 1):
+            return None
+        plain = sum(1 for el, _ in titles if not (use_styled and id(el) in styled))
+        return titles, dropped, plain
+
+    # Styling first, as always. When "styled" is nearly every line — HTML
+    # exported from Word wraps all text in <span> — it says nothing, and only
+    # the paragraphs whose wording is a title are left to trust.
+    result = attempt(use_styled=True) or attempt(use_styled=False)
+    if result is None:
         return False
-    for el in titles:
-        el.name = "h2"
-        el["data-synthetic"] = "1"
-    warnings.append(f"no headings: {len(titles)} paragraphs promoted to title")
+    titles, dropped, plain = result
+    for el, level in titles:
+        el.name = f"h{level}"
+        # Promoted, not invented: the title is the book's own text, so the
+        # division is not `synthetic` and its title counts as captured.
+        el["data-promoted"] = "1"
+    warnings.append(f"no headings: {len(titles)} paragraphs promoted to title"
+                    + (f" ({plain} plain, recognised by their wording)" if plain else ""))
+    if dropped:
+        warnings.append(f"{len(dropped)} title paragraphs kept as text: a contents "
+                        f"list repeated where the chapters start")
     return True
 
 

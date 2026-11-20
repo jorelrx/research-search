@@ -71,7 +71,9 @@ existirem as receitas da seção 6.
    HTML, nunca do rótulo; buraco ou duplicata na sequência de `detected_number`
    derruba a confiança daquela divisão e emite aviso.
 8. **Confiança enxerga perda de conteúdo.** `diagnostics.text_coverage` é o balanço
-   palavras capturadas / palavras visíveis do miolo; abaixo de ~0,9 o parser avisa, e
+   caracteres guardados / caracteres visíveis do miolo (sem espaços, para que uma
+   escrita sem espaço entre palavras seja medida como as outras), calculado depois
+   de separar as notas — nota sem id, que a gravação descarta, não conta; abaixo de ~0,9 o parser avisa, e
    abaixo de `MIN_COVERAGE` (padrão 0,90) o `acervo ingest` recusa o livro sem
    `--reingest`. Sem esse balanço, uma perda de bloco inteiro sai com confiança alta.
 
@@ -135,8 +137,10 @@ congelado do schema serializado; não há outro contrato a versionar contra:
     "toc_entries": 12, "toc_entries_found": 12,
     "synthetic_nodes": 0,
     "body_words": 26543,              // palavras visíveis do miolo
-    "captured_words": 26490,          // palavras que chegaram na árvore
-    "text_coverage": 0.998,           // captured / body
+    "captured_words": 26490,          // palavras que o acervo guarda
+    "body_chars": 131870,             // caracteres visíveis do miolo, sem espaços
+    "captured_chars": 131620,         // caracteres que o acervo guarda
+    "text_coverage": 0.998,           // captured_chars / body_chars
     "warnings": [ "..." ]
   },
 

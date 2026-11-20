@@ -7,8 +7,8 @@ import re
 import zipfile
 from typing import List, Optional, Tuple
 
-from bs4 import NavigableString
-from bs4.element import Tag
+from bs4 import BeautifulSoup, NavigableString
+from bs4.element import PreformattedString, Tag
 
 from domain.parsing.book_structure import Illustration
 from domain.parsing.label_rules import _normalize
@@ -264,6 +264,87 @@ def _paragraph_of(el: Tag, illustrations_target: Optional[List[Illustration]]) -
                      lines=lines, items=items, cells=cells, marks=marks,
                      page=None, anchor=anchor,
                      word_count=len(text.split()), character_count=len(text))
+
+
+def _is_prose_string(node) -> bool:
+    """A text node a reader sees. Comments, doctypes and CDATA are also
+    NavigableStrings (`PreformattedString` subclasses) — `<!-- end chapter -->`
+    is not prose."""
+    return isinstance(node, NavigableString) and not isinstance(node, PreformattedString)
+
+
+def _has_bare_text(nodes: List) -> bool:
+    return any(_is_prose_string(n) and str(n).strip() for n in nodes)
+
+
+def _split_at_double_br(run: List) -> List[List]:
+    """Splits a run of inline nodes at every `<br>` followed by another `<br>`
+    (whitespace between them ignored). A single `<br>` stays inside: it is a
+    line break within the paragraph, not a paragraph boundary."""
+    segments: List[List] = [[]]
+    pending_br: List = []
+    for node in run:
+        if isinstance(node, Tag) and node.name == "br":
+            pending_br.append(node)
+            continue
+        if isinstance(node, NavigableString) and not str(node).strip():
+            (pending_br if pending_br else segments[-1]).append(node)
+            continue
+        brs = [n for n in pending_br if isinstance(n, Tag)]
+        if len(brs) >= 2:
+            segments.append([])
+        elif pending_br:
+            segments[-1].extend(pending_br)
+        pending_br = []
+        segments[-1].append(node)
+    return segments
+
+
+def wrap_loose_text(body: Tag) -> int:
+    """Wraps bare prose that sits between block elements in a synthetic `<p>`.
+
+    Some transcriptions carry a whole book as text nodes directly inside a
+    `<div>`, one paragraph per `<br><br>`. Every strategy captures block
+    elements only, so that prose used to vanish. Only runs that contain bare
+    text are wrapped — a stray inline tag between two `<p>` keeps the
+    behaviour it always had. Returns how many paragraphs were created.
+    """
+    created = 0
+    containers = [body, *body.find_all(True)]
+    for container in containers:
+        if container.parent is None and container is not body:
+            continue
+        if (container.name in INLINE_TAGS or container.name in HEADINGS
+                or container.name in CONTENT_BLOCKS or container.name == "br"
+                or _is_verse_container(container)):
+            continue
+        if any(isinstance(p, Tag) and (p.name in CONTENT_BLOCKS or p.name in HEADINGS
+                                       or _is_verse_container(p))
+               for p in container.parents):
+            continue
+
+        runs: List[List] = [[]]
+        for child in list(container.children):
+            inline = isinstance(child, NavigableString) or child.name in INLINE_TAGS \
+                or child.name == "br"
+            if inline:
+                runs[-1].append(child)
+            elif runs[-1]:
+                runs.append([])
+
+        for run in runs:
+            if not _has_bare_text(run):
+                continue
+            for segment in _split_at_double_br(run):
+                if not _has_bare_text(segment):
+                    continue
+                wrapper = BeautifulSoup("", "lxml").new_tag("p")
+                wrapper["data-loose"] = "1"
+                segment[0].insert_before(wrapper)
+                for node in segment:
+                    wrapper.append(node.extract())
+                created += 1
+    return created
 
 
 def _real_headings(body: Tag) -> List[Tag]:

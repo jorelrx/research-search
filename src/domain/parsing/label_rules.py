@@ -91,19 +91,19 @@ def parse_heading(text: str) -> Tuple[str, str, Optional[int]]:
 ROLES: List[Tuple[str, str, "re.Pattern[str]"]] = [
     # (role, preferred_position, regex over the title WITHOUT accents)
     ("transcriber_note", "any", re.compile(r"transcriber|transcritor|nota do (editor|revisor)", re.I)),
-    ("table_of_contents", "front_matter", re.compile(r"^(contents?|table of contents|indice|sumario|conteudo)\b", re.I)),
+    ("table_of_contents", "front_matter", re.compile(r"^(contents?|table of contents|indice|sumario|conteudo|inhalt)\b", re.I)),
     ("list_of_illustrations", "front_matter", re.compile(r"(list of )?(illustrations|ilustracoes|figuras|plates)\b", re.I)),
     ("dedication", "front_matter", re.compile(r"^(dedicat|to my|a mem?oria de)", re.I)),
     ("epigraph", "front_matter", re.compile(r"^ep[i]?graf", re.I)),
     ("acknowledgements", "front_matter", re.compile(r"^(acknowledg|agradecimento)", re.I)),
     ("preface", "front_matter", re.compile(r"^(preface|prefacio|foreword|advertencia|ao leitor|"
-                                            r"to the reader|preambulo|avant.propos)", re.I)),
+                                            r"to the reader|preambulo|avant.propos|vorrede|vorwort)", re.I)),
     ("prologue", "front_matter", re.compile(r"^pr[oó]?log", re.I)),
     ("introduction", "front_matter", re.compile(r"^(introduction|introducao|introducc?ion|"
-                                                 r"introductory|analysis)\b", re.I)),
+                                                 r"introductory|analysis|einleitung)\b", re.I)),
     ("epilogue", "back_matter", re.compile(r"^ep[i]?log", re.I)),
-    ("afterword", "back_matter", re.compile(r"^(afterword|posfacio|conclusao|conclusion|l.envoi)\b", re.I)),
-    ("appendix", "back_matter", re.compile(r"^(appendix|apendice|anexo|supplement)", re.I)),
+    ("afterword", "back_matter", re.compile(r"^(afterword|posfacio|conclusao|conclusion|l.envoi|nachwort)\b", re.I)),
+    ("appendix", "back_matter", re.compile(r"^(appendix|apendice|anexo|supplement|anhang)", re.I)),
     ("notes", "back_matter", re.compile(r"^(notes?|notas)\b", re.I)),
     ("glossary", "back_matter", re.compile(r"^(glossary|glossario|vocabular)", re.I)),
     ("bibliography", "back_matter", re.compile(r"^(bibliograph|obras consultadas|references)", re.I)),
@@ -137,6 +137,71 @@ def classify_role(title: str, classes: List[str], epub_type: str = "") -> Tuple[
     return "content", "body"
 
 RE_ROMAN_OR_NUMBER_ONLY = re.compile(r"^[IVXLCDMivxlcdm\d]+$")
+
+# --- headings written as plain paragraphs ---------------------------------------
+#
+# Some transcriptions mark every chapter with a bare <p> — no class, no bold, no
+# centring. The words below are what tells such a paragraph from prose; the
+# level they return is relative (2 above 3 above 4 above 5), never absolute.
+
+_PART_WORDS = r"(?:PART|PARTE|BOOK|LIVRO|LIBRO|LIVRE|VOLUME|TOMO|TOME|TEIL|BUCH|ABTEILUNG)"
+_SECTION_WORDS = (r"(?:CHAPTER|CHAPITRE|CAPITULO|CAPITOLO|KAPITEL|ABSCHNITT|HAUPTSTUCK|"
+                  r"SECTION|SECAO|CANTO|LETTER|CARTA|BRIEF)")
+_SPELLED = (r"(?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|ELEVEN|TWELVE|"
+            r"THIRTEEN|FOURTEEN|FIFTEEN|SIXTEEN|SEVENTEEN|EIGHTEEN|NINETEEN|"
+            r"(?:TWENTY|THIRTY|FORTY|FIFTY|SIXTY|SEVENTY|EIGHTY|NINETY)(?:[- ](?:ONE|TWO|"
+            r"THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE))?|HUNDRED|UM|DOIS|TRES|UNO|DOS)")
+_GERMAN_ORDINAL = (r"(?:ERST|ZWEIT|DRITT|VIERT|FUNFT|SECHST|SIEBENT|ACHT|NEUNT|ZEHNT|"
+                   r"ELFT|ZWOLFT)\w*")
+_COUNT = rf"(?:{RE_NUMBER}|{_SPELLED}|{RE_ORDINAL})"
+
+
+def _numbered(words: str) -> "re.Pattern[str]":
+    """A division word with its number, either order ("CHAPTER ONE", "FIRST
+    PART", "ZWEITER ABSCHNITT"); German puts the ordinal mid-title."""
+    return re.compile(
+        rf"^(?:{words}\.?\s+{_COUNT}\b|{RE_ORDINAL}\s+{words}\b)"
+        rf"|\b{_GERMAN_ORDINAL}\s+{words}\b")
+
+
+_RE_PART = _numbered(_PART_WORDS)
+_RE_SECTION = _numbered(_SECTION_WORDS)
+_RE_ROMAN_TITLE = re.compile(r"^[IVXLC]{1,6}\.\s+[A-Z]")
+# "A. Beobachtende Vernunft", "C.Der seiner selbst" — but not initials
+# ("J. B. DE A. GARRETT"): the next word must continue in lowercase.
+_RE_LETTER_TITLE = re.compile(r"^[A-Z]\.\s*[A-Z][a-z]")
+_RE_SUBLETTER_TITLE = re.compile(r"^[a-z]\.\s+[A-Z]")
+_RE_PARAGRAPH_SIGN = re.compile(r"^§\s*\d+")
+_HEADING_ROLES = {"preface", "introduction", "prologue", "epilogue", "afterword",
+                  "appendix", "dedication", "glossary", "bibliography", "index",
+                  "table_of_contents"}
+
+
+def plain_heading_level(text: str) -> Optional[int]:
+    """Level (2-5) of a heading written as plain text, or None for prose.
+
+    A heading is short and never closes like a sentence: "Er schwieg." and
+    "I. Kant schrieb." stay prose however much they look numbered.
+    """
+    text = _normalize(text)
+    if not text or len(text) > 100 or len(text.split()) > 14:
+        return None
+    if re.search(r"[.,;:!?]$", text):
+        return None
+    plain = strip_accents(text)
+    upper = plain.upper()
+    if _RE_PART.search(upper):
+        return 2
+    if _RE_SECTION.search(upper) or _RE_ROMAN_TITLE.match(plain):
+        return 3
+    if any(regex.pattern.startswith("^") and regex.search(plain)
+           for role, _, regex in ROLES if role in _HEADING_ROLES):
+        return 3
+    if _RE_LETTER_TITLE.match(plain) or _RE_PARAGRAPH_SIGN.match(plain):
+        return 4
+    if _RE_SUBLETTER_TITLE.match(plain):
+        return 5
+    return None
 
 # Detected label -> canonical division type (informational; the tree is positional).
 TYPE_BY_WORD = {

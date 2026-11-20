@@ -18,7 +18,7 @@ from domain.parsing.label_rules import ROLES
 from domain.parsing.paragraph import Footnote, Paragraph
 
 from .html_utils import (BOILERPLATE_SELECTORS, HEADINGS, _real_headings,
-                         _remove_legacy_boilerplate)
+                         _remove_legacy_boilerplate, wrap_loose_text)
 from .metadata import extract_header_metadata
 from .node import _Node
 from .normalise import normalise
@@ -145,26 +145,44 @@ def compute_statistics(structure: BookStructure) -> Statistics:
     return stats
 
 
-def _count_captured_words(nodes: List[Division]) -> int:
-    """Sums words in paragraphs + titles across the whole tree."""
-    total = 0
-    for node in nodes:
-        total += sum(p.word_count for p in node.paragraphs)
-        if node.title and not node.synthetic:
-            total += len(node.title.split())
-        total += _count_captured_words(node.divisions)
-    return total
+_WHITESPACE = re.compile(r"\s+")
 
 
-def _coverage(nodes: List[Division], body_words: int,
-             warnings: List[str]) -> Tuple[int, float]:
-    captured = _count_captured_words(nodes)
-    coverage = round(captured / body_words, 3) if body_words else 1.0
-    if coverage < 0.9 and body_words > 200:
+def _chars(text: str) -> int:
+    """Non-whitespace characters: the unit that does not depend on a script
+    separating its words with spaces."""
+    return len(_WHITESPACE.sub("", text))
+
+
+def _kept_texts(divisions: List[Division], footnotes: List[Footnote]) -> List[str]:
+    """Every piece of source text the acervo will keep.
+
+    Run after `collect_footnotes`: a footnote's text leaves the tree, and only
+    a footnote with an id survives the write (NoteRepository keys on it).
+    Titles count unless synthetic — a placeholder like "Full text" is not
+    the book's text.
+    """
+    texts = [f.text for f in footnotes if f.id or f.anchor]
+    for division in _iter_divisions(divisions):
+        texts.extend(p.text for p in division.paragraphs)
+        if division.title and not division.synthetic:
+            # A bare "II" parses as label and title both: count it once.
+            label = division.label if division.label != division.title else ""
+            texts.append(f"{label} {division.title}")
+    return texts
+
+
+def _coverage(texts: List[str], body_chars: int,
+              warnings: List[str]) -> Tuple[int, int, float]:
+    """(captured words, captured chars, coverage)."""
+    words = sum(len(t.split()) for t in texts)
+    chars = sum(_chars(t) for t in texts)
+    coverage = round(min(chars / body_chars, 1.0), 3) if body_chars else 1.0
+    if coverage < 0.9 and body_chars > 1000:
         warnings.append(f"low text coverage ({coverage:.0%}): "
-                        f"{captured}/{body_words} words captured — "
+                        f"{chars}/{body_chars} characters captured — "
                         f"content possibly dropped (verse/table/apparatus?)")
-    return captured, coverage
+    return words, chars, coverage
 
 
 # ===========================================================================
@@ -196,7 +214,14 @@ class GutenbergParser:
         # Coverage denominator: visible words of the body, already without
         # boilerplate or toc. Measured here because the strategies ahead
         # mutate the tree.
-        body_words = len(body.get_text(" ", strip=True).split())
+        body_text = body.get_text(" ", strip=True)
+        body_words = len(body_text.split())
+        body_chars = _chars(body_text)
+
+        loose = wrap_loose_text(body)
+        if loose:
+            warnings.append(f"{loose} paragraphs recovered from bare text "
+                            f"between <br> (no <p> in the source)")
 
         strategy = ""
         result: Optional[Tuple[List[Paragraph], List[_Node]]] = None
@@ -235,7 +260,6 @@ class GutenbergParser:
         levels = sorted({int(h.name[1]) for h in body.find_all(HEADINGS)})
 
         divisions = normalise(preamble, roots, strategy, warnings)
-        captured, coverage = _coverage(divisions, body_words, warnings)
 
         diagnostics = Diagnostics(
             strategy=strategy,
@@ -243,8 +267,7 @@ class GutenbergParser:
             toc_entries=len(toc_entries),
             toc_entries_found=sum(1 for x in toc_entries if id(x) in matched_ids),
             body_words=body_words,
-            captured_words=captured,
-            text_coverage=coverage,
+            body_chars=body_chars,
             warnings=warnings)
         all_divisions = list(_iter_divisions(divisions))
         diagnostics.synthetic_nodes = sum(1 for d in all_divisions if d.synthetic)
@@ -261,6 +284,11 @@ class GutenbergParser:
                 setattr(structure, key, value)
 
         structure.footnotes = collect_footnotes(structure)
+        # Measured only now: footnotes have left the tree, and the ones with
+        # no id will not survive the write.
+        (diagnostics.captured_words, diagnostics.captured_chars,
+         diagnostics.text_coverage) = _coverage(
+            _kept_texts(structure.divisions, structure.footnotes), body_chars, warnings)
         structure.statistics = compute_statistics(structure)
 
         if not structure.publisher:
