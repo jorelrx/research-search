@@ -22,11 +22,13 @@ def test_health_reports_both_stores(client, monkeypatch) -> None:
     from presentation.api.routers import health
     monkeypatch.setattr(health, "postgres_available", lambda: (True, "PostgreSQL 18.6"))
     monkeypatch.setattr(health, "qdrant_available", lambda: (True, "2 collections"))
+    monkeypatch.setattr(health, "neo4j_available", lambda: (True, "connected"))
     monkeypatch.setattr(health, "_dense_sample", lambda: {"fragments": "ok", "books": "ok"})
 
     body = client.get("/health").json()
     assert body["postgres"]["ok"] is True
     assert body["qdrant"]["ok"] is True
+    assert body["neo4j"] == {"ok": True, "detail": "connected"}
     assert body["dense"]["fragments"] == "ok"
     # No lifespan ran in this fixture, so nothing is loaded — and saying so is
     # exactly what the field is for.
@@ -62,3 +64,16 @@ def test_health_is_503_when_a_store_is_down(client, monkeypatch) -> None:
     response = client.get("/health")
     assert response.status_code == 503
     assert "connection refused" in response.json()["postgres"]["detail"]
+
+
+def test_health_stays_200_when_only_neo4j_is_down(client, monkeypatch) -> None:
+    """The graph is derived: losing it must not take the acervo out of rotation."""
+    from presentation.api.routers import health
+    monkeypatch.setattr(health, "postgres_available", lambda: (True, "PostgreSQL 18.6"))
+    monkeypatch.setattr(health, "qdrant_available", lambda: (True, "2 collections"))
+    monkeypatch.setattr(health, "neo4j_available", lambda: (False, "refused"))
+    monkeypatch.setattr(health, "_dense_sample", lambda: {})
+
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["neo4j"] == {"ok": False, "detail": "refused"}

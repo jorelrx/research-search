@@ -23,7 +23,7 @@ def test_lifecycle_start_reports_through_progress(monkeypatch: pytest.MonkeyPatc
 
 
 def test_lifecycle_waits_service_by_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Two services come up one at a time — that is the bar's total.
+    """Three services come up one at a time — that is the bar's total.
 
     Unlike the use cases, `_wait_ready` owns its stage *and* knows the total
     upfront, so it passes it to `begin_stage` instead of `set_total`.
@@ -31,19 +31,21 @@ def test_lifecycle_waits_service_by_service(monkeypatch: pytest.MonkeyPatch) -> 
     progress = SpyProgress()
     monkeypatch.setattr(lifecycle, "postgres_available", lambda: (True, "16.1"))
     monkeypatch.setattr(lifecycle, "qdrant_available", lambda: (True, "v1.12.4"))
+    monkeypatch.setattr(lifecycle, "neo4j_available", lambda: (True, "connected"))
 
     lifecycle._wait_ready(progress=progress)
 
-    assert ("begin_stage", "waiting for the services", 2) in progress.calls
-    assert progress.names().count("advance") == 2
+    assert ("begin_stage", "waiting for the services", 3) in progress.calls
+    assert progress.names().count("advance") == 3
     assert progress.names().count("end_stage") == 1
 
 
-def test_status_reports_two_services(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_status_reports_three_services(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lifecycle, "postgres_available", lambda: (True, "16.1"))
     monkeypatch.setattr(lifecycle, "qdrant_available", lambda: (True, "v1.12.4"))
+    monkeypatch.setattr(lifecycle, "neo4j_available", lambda: (True, "connected"))
 
-    assert [name for name, _, _ in lifecycle.status()] == ["postgres", "qdrant"]
+    assert [name for name, _, _ in lifecycle.status()] == ["postgres", "qdrant", "neo4j"]
 
 
 def test_cli_has_no_enrich_or_consolidate_command() -> None:

@@ -62,6 +62,19 @@ class Settings:
         "POSTGRES_POOL_SIZE", 16))
     qdrant_url: str = field(default_factory=lambda: _text(
         "QDRANT_URL", "http://localhost:6333"))
+    # Neo4j is a third, *derived* store: everything in it can be rebuilt from
+    # Postgres and Qdrant. Nodes carry `v` (the acervo version), so one Neo4j
+    # serves every version without mixing them.
+    neo4j_uri: str = field(default_factory=lambda: _text(
+        "NEO4J_URI", "bolt://localhost:7687"))
+    neo4j_user: str = field(default_factory=lambda: _text("NEO4J_USER", "neo4j"))
+    neo4j_password: str = field(default_factory=lambda: _text(
+        "NEO4J_PASSWORD", "acervo123"))
+    # Echoes: how many neighbours to look for, and the floors below which a
+    # candidate (by score, or by fragment length in words) is not an echo.
+    echo_k: int = field(default_factory=lambda: _integer("ECHO_K", 5))
+    echo_min_score: float = field(default_factory=lambda: _real("ECHO_MIN_SCORE", 0.55))
+    echo_min_words: int = field(default_factory=lambda: _integer("ECHO_MIN_WORDS", 40))
 
     # models
     embedding_model: str = field(default_factory=lambda: _text(

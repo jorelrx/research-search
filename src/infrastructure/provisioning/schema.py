@@ -1,4 +1,4 @@
-"""Applies the Postgres schema. Idempotent."""
+"""Applies the Postgres schema and the Neo4j constraints. Idempotent."""
 from __future__ import annotations
 
 import re
@@ -8,10 +8,14 @@ import psycopg
 from psycopg import sql as pgsql
 
 from infrastructure.config.settings import settings
+from infrastructure.persistence.neo4j.driver import driver
 from infrastructure.persistence.postgres.connection import connect
 
 _SCHEMA_PATH = (Path(__file__).resolve().parents[1] / "persistence"
                 / "postgres" / "schema.sql")
+
+_CONSTRAINTS_PATH = (Path(__file__).resolve().parents[1] / "persistence"
+                     / "neo4j" / "constraints.cypher")
 
 
 def ensure_database() -> bool:
@@ -54,3 +58,16 @@ def apply_postgres_schema() -> None:
                     f"Refusing to touch a database on the wrong version."
                 )
         connection.execute(sql)
+
+
+def apply_neo4j_constraints() -> None:
+    """Creates the versioned uniqueness constraints. Idempotent (IF NOT EXISTS).
+
+    Every node carries `v`, the acervo version, so the constraints are
+    composite on (v, ...): one Neo4j serves every version without collisions.
+    """
+    text = _CONSTRAINTS_PATH.read_text(encoding="utf-8")
+    statements = [part.strip() for part in text.split(";") if part.strip()]
+    with driver().session() as session:
+        for statement in statements:
+            session.run(statement).consume()

@@ -25,3 +25,16 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  neo4j:
+    image: neo4j:5.26.0
+    container_name: acervo-neo4j
+    environment:
+      NEO4J_AUTH: neo4j/acervo123
+    ports: ["7474:7474", "7687:7687"]
+    volumes: ["./dados/neo4j/data:/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30

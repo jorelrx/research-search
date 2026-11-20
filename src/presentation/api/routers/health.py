@@ -10,6 +10,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request, Response
 
 from infrastructure.config.settings import settings
+from infrastructure.persistence.neo4j.driver import available as neo4j_available
 from infrastructure.persistence.postgres.connection import available as postgres_available
 from infrastructure.persistence.qdrant.client import available as qdrant_available
 from infrastructure.persistence.qdrant.repositories.book_vector_repository import (
@@ -50,6 +51,9 @@ def _dense_sample() -> dict:
 def health(request: Request, response: Response) -> dict:
     postgres_ok, postgres_detail = postgres_available()
     qdrant_ok, qdrant_detail = qdrant_available()
+    # Neo4j is derived: with it down the search still answers, so it reports
+    # but never changes the status code.
+    neo4j_ok, neo4j_detail = neo4j_available()
     if not (postgres_ok and qdrant_ok):
         response.status_code = 503
 
@@ -72,6 +76,7 @@ def health(request: Request, response: Response) -> dict:
         },
         "postgres": {"ok": postgres_ok, "detail": postgres_detail},
         "qdrant": {"ok": qdrant_ok, "detail": qdrant_detail},
+        "neo4j": {"ok": neo4j_ok, "detail": neo4j_detail},
         "models": {
             "embedder": "loaded" if embedder_loaded else "not loaded",
             # Deferred by design: it costs ~2GB most requests never use, so the
