@@ -8,9 +8,10 @@ from application.vector_store.reindex_book import _STAGE_LABELS as REINDEX_LABEL
 
 
 def test_ingestion_has_five_stages_ending_in_the_book_vector() -> None:
-    assert len(INGEST_LABELS) == 5
-    assert INGEST_LABELS[0].startswith("1/5")
-    assert INGEST_LABELS[4] == "5/5 book vector"
+    assert len(INGEST_LABELS) == 6
+    assert INGEST_LABELS[0].startswith("1/6")
+    assert INGEST_LABELS[4] == "5/6 book vector"
+    assert INGEST_LABELS[5] == "6/6 graph"
 
 
 def test_reindex_has_three_stages_ending_in_the_book_vector() -> None:
@@ -21,4 +22,4 @@ def test_reindex_has_three_stages_ending_in_the_book_vector() -> None:
 
 def test_every_ingestion_label_is_numbered_out_of_five() -> None:
     for index, label in enumerate(INGEST_LABELS, start=1):
-        assert label.startswith(f"{index}/5"), label
+        assert label.startswith(f"{index}/6"), label

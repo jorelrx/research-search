@@ -18,6 +18,8 @@ class JobKind(StrEnum):
     INGEST = "ingest"
     REINDEX = "reindex"
     BACKFILL = "backfill"
+    LINK = "link"
+    GRAPH_REBUILD = "graph_rebuild"
 
 
 TERMINAL_STATES = (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED)

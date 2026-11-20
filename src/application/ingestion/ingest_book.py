@@ -3,7 +3,7 @@ progress before the next one runs."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from typing import Callable, Literal, Protocol
 
 from application.chunking.chunk_book import ChunkBook
 from application.documents.fetch_book import FetchBook
@@ -21,13 +21,15 @@ from shared.contracts.unit_of_work import NullUnitOfWork, UnitOfWork
 from shared.exceptions import InsufficientCoverage
 
 # Kept short on purpose: a long label squeezes the bar's own columns, and the
-# panel shows all five at once.
+# panel shows all six at once. Stage 6 is derived data: its failure never
+# undoes the book.
 _STAGE_LABELS = (
-    "1/5 fetch and parse",
-    "2/5 fragment",
-    "3/5 text to Postgres",
-    "4/5 vectors to Qdrant",
-    "5/5 book vector",
+    "1/6 fetch and parse",
+    "2/6 fragment",
+    "3/6 text to Postgres",
+    "4/6 vectors to Qdrant",
+    "5/6 book vector",
+    "6/6 graph",
 )
 
 class BookStructureWriter(Protocol):
@@ -65,6 +67,9 @@ class IngestBook:
     # Spans the three writes of stage 3 (book, structure, fragments) so they
     # commit or roll back together — see shared.contracts.unit_of_work.
     unit_of_work: UnitOfWork = field(default_factory=NullUnitOfWork)
+    # Stage 6: links the book's fragments to the rest of the acervo in the
+    # derived graph. Wired with `own_stages=False` (this class owns the stage).
+    link_echoes: Callable[[int], int] | None = None
 
     def __call__(self, book_id: int, reingest: bool = False,
                  allow_low_coverage: bool = False) -> dict:
@@ -150,10 +155,28 @@ class IngestBook:
             raise
         self.progress.end_stage()
 
+        # Completed before the graph: the graph is derived, and a failure there
+        # must leave a finished book (`POST /books/{id}/link` redoes it).
         self.state.mark_stage(book_id, stage.COMPLETED, stage.OK)
+
+        result = {"book_id": book_id, "title": structure.title,
+                  "fragments": saved, "vectors": sent, "skipped": False}
+        self.progress.begin_stage(_STAGE_LABELS[5])
+        summary = ""
+        try:
+            if self.link_echoes is None:
+                self.progress.note("graph: not configured")
+            else:
+                result["echoes"] = self.link_echoes(book_id)
+                summary = f"{result['echoes']} echoes"
+        except Exception as error:                                     # noqa: BLE001
+            self.progress.note(f"graph: failed: {error}")
+            result["graph"] = f"failed: {error}"
+        finally:
+            self.progress.end_stage(summary)
+
         self.progress.note(f"done: {saved} fragments · {sent} vectors")
-        return {"book_id": book_id, "title": structure.title,
-                "fragments": saved, "vectors": sent, "skipped": False}
+        return result
 
     def _decide(self, book_id: int, reingest: bool) -> Literal["replace", "skip", "ingest"]:
         """One of 'replace', 'skip' or 'ingest'.

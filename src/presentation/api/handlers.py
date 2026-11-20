@@ -2,7 +2,7 @@
 
 Each handler does two things and no more: rebind the use case to this job's
 reporter, and run it. The use cases themselves are untouched by the whole
-conversion — `IngestBook` still owns its five stage labels, `StoreVectors` still
+conversion — `IngestBook` still owns its six stage labels, `StoreVectors` still
 only counts inside whatever stage its caller opened.
 
 FlagEmbedding does not declare itself thread-safe, and a search handler on the
@@ -58,8 +58,38 @@ def build_handlers(container) -> dict:
             progress.end_stage()
         return {"books": written, "considered": len(book_ids)}
 
+    def link(job: Job, progress: JobProgress) -> dict:
+        use_case = _with_progress(container.link_echoes, progress)
+        return {"book_id": job.book_id, "echoes": use_case(job.book_id)}
+
+    def graph_rebuild(job: Job, progress: JobProgress) -> dict:
+        """Sequential on purpose: one book at a time inside a single stage this
+        handler opens itself, so the linker runs with `own_stages=False`. A
+        book that fails is recorded and the loop goes on."""
+        linker = _with_progress(container.link_echoes_inline, progress)
+        book_ids = container.book_ids()
+        progress.plan(["1/1 relink books"])
+        progress.begin_stage("1/1 relink books", total=len(book_ids))
+        echoes, failed = 0, {}
+        try:
+            progress.set_total(len(book_ids))
+            for book_id in book_ids:
+                progress.detail(f"linking book {book_id}")
+                try:
+                    echoes += linker(book_id)
+                except Exception as error:                             # noqa: BLE001
+                    failed[book_id] = str(error)
+                progress.advance()
+        finally:
+            progress.end_stage()
+        result = {"books": len(book_ids), "echoes": echoes}
+        if failed:
+            result["failed"] = failed
+        return result
+
     return {JobKind.INGEST: ingest, JobKind.REINDEX: reindex,
-            JobKind.BACKFILL: backfill}
+            JobKind.BACKFILL: backfill, JobKind.LINK: link,
+            JobKind.GRAPH_REBUILD: graph_rebuild}
 
 
 def _with_progress(use_case, progress):
@@ -90,8 +120,13 @@ def _with_progress(use_case, progress):
         return clone
 
     clone = _rebind(use_case)
-    for name in ("store_vectors", "fetch_book"):
+    for name in ("store_vectors", "fetch_book", "link_echoes", "source"):
         inner = getattr(clone, name, None)
         if inner is not None and hasattr(inner, "progress"):
-            setattr(clone, name, _rebind(inner))
+            inner = _rebind(inner)
+            setattr(clone, name, inner)
+            # A linker reports through its echo source as well.
+            source = getattr(inner, "source", None)
+            if name == "link_echoes" and source is not None and hasattr(source, "progress"):
+                inner.source = _rebind(source)
     return clone

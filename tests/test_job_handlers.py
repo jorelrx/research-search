@@ -79,4 +79,58 @@ def test_backfill_encodes_only_the_books_without_a_vector() -> None:
 
 def test_every_kind_has_a_handler() -> None:
     handlers = build_handlers(FakeContainer())
-    assert set(handlers) == {JobKind.INGEST, JobKind.REINDEX, JobKind.BACKFILL}
+    assert set(handlers) == {JobKind.INGEST, JobKind.REINDEX, JobKind.BACKFILL,
+                           JobKind.LINK, JobKind.GRAPH_REBUILD}
+
+
+class _Linker:
+    def __init__(self, fail_on=()) -> None:
+        self.linked: list[int] = []
+        self.progress = None
+        self.fail_on = fail_on
+
+    def __call__(self, book_id):
+        if book_id in self.fail_on:
+            raise RuntimeError("boom")
+        self.linked.append(book_id)
+        return 2
+
+
+def _graph_container(book_ids, fail_on=()):
+    container = FakeContainer()
+    container.link_echoes = _Linker()
+    container.link_echoes_inline = _Linker(fail_on)
+    container.book_ids = lambda: list(book_ids)
+    return container
+
+
+def test_rebuild_links_every_book_in_order() -> None:
+    container = _graph_container([1, 2, 3])
+    result = build_handlers(container)[JobKind.GRAPH_REBUILD](
+        _job(JobKind.GRAPH_REBUILD), Progress())
+    assert container.link_echoes_inline.linked == [1, 2, 3]
+    assert result == {"books": 3, "echoes": 6}
+
+
+def test_rebuild_of_an_empty_acervo() -> None:
+    container = _graph_container([])
+    result = build_handlers(container)[JobKind.GRAPH_REBUILD](
+        _job(JobKind.GRAPH_REBUILD), Progress())
+    assert result == {"books": 0, "echoes": 0}
+
+
+def test_rebuild_records_a_failing_book_and_continues() -> None:
+    container = _graph_container([1, 2, 3], fail_on={2})
+    result = build_handlers(container)[JobKind.GRAPH_REBUILD](
+        _job(JobKind.GRAPH_REBUILD), Progress())
+    assert container.link_echoes_inline.linked == [1, 3]
+    assert result["failed"] == {2: "boom"}
+    assert result["echoes"] == 4
+
+
+def test_link_handler_links_the_jobs_book() -> None:
+    container = _graph_container([])
+    result = build_handlers(container)[JobKind.LINK](
+        _job(JobKind.LINK), Progress())
+    assert container.link_echoes.linked == [2680]
+    assert result == {"book_id": 2680, "echoes": 2}

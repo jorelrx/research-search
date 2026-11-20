@@ -54,6 +54,7 @@ ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS job_kind (kind TEXT PRIMARY KEY);
 INSERT INTO job_kind (kind) VALUES ('ingest'), ('reindex'), ('backfill'),
+  ('link'), ('graph_rebuild'),
   ('test')   -- tests/test_job_repository.py's live-DB isolation sentinel; not a real pipeline kind, do not remove
 ON CONFLICT DO NOTHING;
 

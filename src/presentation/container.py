@@ -12,6 +12,7 @@ from application.ingestion.ingest_book import IngestBook
 from application.ingestion.remove_book import RemoveBook
 from application.parsing.parse_document import ParseDocument
 from application.retrieval.log_unanswered import LogUnanswered
+from application.thoughts.link_echoes import LinkEchoes
 from application.retrieval.neighborhood import Neighborhood
 from application.retrieval.prepare_query import PrepareQuery
 from application.retrieval.search_acervo import SearchAcervo
@@ -42,9 +43,13 @@ from infrastructure.persistence.postgres.repositories.vocabulary_repository impo
     VocabularyRepository,
 )
 from infrastructure.persistence.postgres.unit_of_work import PostgresUnitOfWork
+from infrastructure.persistence.neo4j.repositories.graph_repository import (
+    GraphRepository,
+)
 from infrastructure.persistence.qdrant.repositories.book_vector_repository import (
     BookVectorRepository,
 )
+from infrastructure.persistence.qdrant.repositories.echo_source import QdrantEchoSource
 from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
     FragmentVectorRepository,
 )
@@ -65,6 +70,12 @@ class Container:
     book_vectors: BookVectorRepository
     embedding_model: EmbeddingModel
     book_ids: Callable[[], list[int]]
+    # Two linkers over the same adapters: one opens its own three stages (the
+    # `link` job), the other runs inside a stage its caller opened (stage 6 of
+    # the ingest, and the rebuild loop).
+    link_echoes: LinkEchoes
+    link_echoes_inline: LinkEchoes
+    echo_reader: GraphRepository
 
 
 def build(progress: ProgressReporter | None = None,
@@ -93,9 +104,22 @@ def build(progress: ProgressReporter | None = None,
     store_book_vector = StoreBookVector(
         metadata=books, vectors=book_vectors, embedding_model=embedding_model)
 
+    # Derived store: one graph per acervo version, like the Qdrant collections.
+    graph = GraphRepository()
+
+    def linker(own_stages: bool) -> LinkEchoes:
+        return LinkEchoes(
+            fragments=fragments, books=books,
+            source=QdrantEchoSource(progress=progress), graph=graph,
+            k=s.echo_k, min_score=s.echo_min_score, min_words=s.echo_min_words,
+            progress=progress, own_stages=own_stages)
+
+    link_echoes = linker(own_stages=True)
+    link_echoes_inline = linker(own_stages=False)
+
     remove_book = RemoveBook(
         vectors=FragmentVectorRepository(), fragments=fragments, books=books,
-        book_vectors=book_vectors,
+        book_vectors=book_vectors, graph=graph,
     )
 
     vocabulary = VocabularyRepository()
@@ -128,6 +152,7 @@ def build(progress: ProgressReporter | None = None,
         chunker_version=s.chunker_version, model_version=s.embedding_model,
         min_coverage=s.min_coverage, notes=notes, progress=progress,
         unit_of_work=PostgresUnitOfWork(),
+        link_echoes=link_echoes_inline,
     )
 
     # A rebuild reads the text Postgres already holds and distrusts what
@@ -169,4 +194,7 @@ def build(progress: ProgressReporter | None = None,
         book_vectors=book_vectors,
         embedding_model=embedding_model,
         book_ids=books.all_ids,
+        link_echoes=link_echoes,
+        link_echoes_inline=link_echoes_inline,
+        echo_reader=graph,
     )

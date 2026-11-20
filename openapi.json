@@ -985,6 +985,125 @@
         }
       }
     },
+    "/books/{book_id}/link": {
+      "post": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Link",
+        "operationId": "link_books__book_id__link_post",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Book Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/graph/rebuild": {
+      "post": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Rebuild",
+        "description": "Relinks every book, one at a time. Use it after the graph database was\nlost or its rules (`ECHO_*`) changed.",
+        "operationId": "rebuild_admin_graph_rebuild_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{book_id}/echoes": {
+      "get": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Echoes",
+        "description": "Edges are stored oriented by the lower book id; here each one is turned\nso `fragment` is always the requested book's side.",
+        "operationId": "echoes_books__book_id__echoes_get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Book Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EchoesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/jobs": {
       "get": {
         "tags": [
@@ -1715,6 +1834,55 @@
         ],
         "title": "DivisionTreeOut"
       },
+      "EchoOut": {
+        "properties": {
+          "fragment": {
+            "type": "string",
+            "title": "Fragment"
+          },
+          "other": {
+            "type": "string",
+            "title": "Other"
+          },
+          "other_book_id": {
+            "type": "integer",
+            "title": "Other Book Id"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fragment",
+          "other",
+          "other_book_id",
+          "score"
+        ],
+        "title": "EchoOut"
+      },
+      "EchoesOut": {
+        "properties": {
+          "book_id": {
+            "type": "integer",
+            "title": "Book Id"
+          },
+          "echoes": {
+            "items": {
+              "$ref": "#/components/schemas/EchoOut"
+            },
+            "type": "array",
+            "title": "Echoes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "book_id",
+          "echoes"
+        ],
+        "title": "EchoesOut"
+      },
       "FragmentOut": {
         "properties": {
           "book_id": {
@@ -1894,7 +2062,9 @@
         "enum": [
           "ingest",
           "reindex",
-          "backfill"
+          "backfill",
+          "link",
+          "graph_rebuild"
         ],
         "title": "JobKind"
       },

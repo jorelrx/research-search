@@ -80,14 +80,14 @@ def _ingest_book(progress, fragments, store_vectors=None, store_book_vector=None
     )
 
 
-def test_ingest_opens_and_closes_all_five_stages() -> None:
+def test_ingest_opens_and_closes_all_six_stages() -> None:
     progress = SpyProgress()
     _ingest_book(progress, [_fragment(1), _fragment(2)])(book_id=1342)
 
     labels = [call[1] for call in progress.calls if call[0] == "begin_stage"]
-    assert len(labels) == 5
-    assert labels[0].startswith("1/5") and labels[4].startswith("5/5")
-    assert progress.names().count("end_stage") == 5
+    assert len(labels) == 6
+    assert labels[0].startswith("1/6") and labels[5].startswith("6/6")
+    assert progress.names().count("end_stage") == 6
 
 
 def test_ingest_below_coverage_still_closes_the_stage_it_opened() -> None:
@@ -265,13 +265,13 @@ def test_rich_progress_survives_an_exception_inside_a_stage() -> None:
             raise ValueError("qdrant down")
 
 
-def test_ingest_announces_all_five_stages_before_the_first_one_runs() -> None:
+def test_ingest_announces_all_six_stages_before_the_first_one_runs() -> None:
     progress = SpyProgress()
     _ingest_book(progress, [_fragment(1)])(book_id=1342)
 
     planned = [call for call in progress.calls if call[0] == "plan"]
     assert len(planned) == 1
-    assert len(planned[0][1]) == 5
+    assert len(planned[0][1]) == 6
     assert progress.calls.index(planned[0]) < progress.names().index("begin_stage")
 
 

@@ -113,3 +113,34 @@ def test_qdrant_is_cleared_before_postgres_loses_the_row() -> None:
 
     assert order.index("book_vector") < order.index("book_row")
     assert order.index("fragment_vectors") < order.index("book_row")
+
+
+def test_remove_clears_graph_first() -> None:
+    order: list[str] = []
+
+    class Graph:
+        def delete_for_book(self, book_id: int) -> None:
+            order.append("graph")
+
+    class V(RecordingVectors):
+        def delete_for_book(self, book_id: int) -> None:
+            order.append("vectors")
+
+    remove = RemoveBook(vectors=V(), fragments=RecordingFragments(),
+                        books=RecordingBooks(), book_vectors=RecordingBookVectors(),
+                        graph=Graph())
+    remove(11)
+    assert order == ["graph", "vectors"]
+
+
+def test_remove_survives_graph_down() -> None:
+    class Graph:
+        def delete_for_book(self, book_id: int) -> None:
+            raise ConnectionError("neo4j down")
+
+    books = RecordingBooks()
+    remove = RemoveBook(vectors=RecordingVectors(), fragments=RecordingFragments(),
+                        books=books, book_vectors=RecordingBookVectors(),
+                        graph=Graph())
+    remove(11)
+    assert books.deleted == [11]
