@@ -1,6 +1,6 @@
 # Referência de comandos
 
-Duas frentes. A CLI (`acervo`) só cuida do ciclo de vida dos dois bancos —
+Duas frentes. A CLI (`acervo`) só cuida do ciclo de vida dos três bancos —
 subir, derrubar, inspecionar, apagar. Tudo que toca o acervo em si (buscar,
 catalogar, ingerir, remover, reindexar) é a API HTTP (`acervo-api`), servida em
 `127.0.0.1:8000` **sem autenticação** — não exponha essa porta fora de uma
@@ -26,8 +26,8 @@ segue aqui é a mesma verdade, em prosa.
 |---|---|
 | `acervo infra start` | Sobe Postgres/Qdrant/Neo4j (Docker Compose), espera o healthcheck de cada um, aplica o esquema SQL e cria as coleções do Qdrant. Idempotente. |
 | `acervo infra stop` | Derruba os containers e a rede Docker. Os dados ficam nos bind mounts em `dados/` — não são apagados. |
-| `acervo infra status` | Reporta a saúde dos dois bancos (`ok`/`DOWN`) e, se ambos `ok`, a contagem de livros/fragmentos no acervo e a integridade do índice denso (256 pontos amostrados). Sai com código `1` se algum serviço estiver `DOWN`. |
-| `acervo infra reset` | **Apaga todos os dados dos dois bancos, sem volta.** Pede confirmação digitando literalmente `APAGAR`; qualquer outra entrada cancela. Depois de zerar, sobe a infraestrutura de novo (vazia). |
+| `acervo infra status` | Reporta a saúde dos três bancos (`ok`/`DOWN`) e, se todos `ok`, a contagem de livros/fragmentos no acervo e a integridade do índice denso (256 pontos amostrados). Sai com código `1` se algum serviço estiver `DOWN`. |
+| `acervo infra reset` | **Apaga todos os dados dos três bancos (Postgres, Qdrant e Neo4j), sem volta.** Pede confirmação digitando literalmente `APAGAR`; qualquer outra entrada cancela. Depois de zerar, sobe a infraestrutura de novo (vazia). |
 
 Exemplo de saída — `acervo infra start` (primeira subida):
 
@@ -538,7 +538,7 @@ curl -s -X POST localhost:8000/books/1656/link
 {"job_id":"3c1d0a9e47b2","state":"queued","events":"/jobs/3c1d0a9e47b2/events"}
 ```
 
-Job concluído: `{"kind":"link","state":"completed","result":{"book_id":1656,"echoes":37}, ...}`.
+Job concluído (exemplo ilustrativo): `{"kind":"link","state":"completed","result":{"book_id":1656,"echoes":37}, ...}`.
 
 ### `POST /admin/graph/rebuild` — religa o acervo inteiro
 
@@ -554,6 +554,8 @@ curl -s -X POST localhost:8000/admin/graph/rebuild
 ```json
 {"job_id":"a91f6b0c22de","state":"queued","events":"/jobs/a91f6b0c22de/events"}
 ```
+
+*(exemplo ilustrativo)*
 
 ```json
 {"id":"a91f6b0c22de","kind":"graph_rebuild","state":"completed",
@@ -571,6 +573,8 @@ menor. `fragment` é sempre o lado *deste* livro.
 ```bash
 curl -s "localhost:8000/books/1656/echoes?limit=2"
 ```
+
+*(exemplo ilustrativo)*
 
 ```json
 {"book_id":1656,"echoes":[
