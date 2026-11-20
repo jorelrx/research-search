@@ -35,6 +35,24 @@ def test_health_reports_both_stores(client, monkeypatch) -> None:
     assert body["worker"] == "not started"
 
 
+def test_health_names_the_acervo_version_and_its_stores(client, monkeypatch) -> None:
+    from infrastructure.config.settings import settings
+    from presentation.api.routers import health
+    monkeypatch.setattr(health, "postgres_available", lambda: (True, "PostgreSQL 18.6"))
+    monkeypatch.setattr(health, "qdrant_available", lambda: (True, "2 collections"))
+    monkeypatch.setattr(health, "_dense_sample", lambda: {})
+
+    body = client.get("/health").json()
+
+    s = settings()
+    assert body["acervo"] == {
+        "version": s.acervo_version,
+        "database": s.postgres_database,
+        "collections": {"fragments": s.fragments_collection,
+                        "books": s.books_collection},
+    }
+
+
 def test_health_is_503_when_a_store_is_down(client, monkeypatch) -> None:
     from presentation.api.routers import health
     monkeypatch.setattr(health, "postgres_available", lambda: (False, "connection refused"))

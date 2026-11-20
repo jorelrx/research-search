@@ -60,6 +60,22 @@ def connect() -> Iterator[psycopg.Connection]:
         yield conn
 
 
+def server_available() -> tuple[bool, str]:
+    """(ok, description) for the *server*, through its maintenance database.
+
+    What `acervo infra start` waits on: the selected version's database may
+    not exist until provisioning creates it, and waiting on it would only
+    ever time out.
+    """
+    try:
+        with psycopg.connect(settings().postgres_admin_dsn,
+                             connect_timeout=3) as connection:
+            version = connection.execute("SELECT version()").fetchone()[0]
+        return True, version.split(",")[0]
+    except Exception as error:                                     # noqa: BLE001
+        return False, str(error).strip().splitlines()[0]
+
+
 def available() -> tuple[bool, str]:
     """(ok, description) — used by `acervo infra status`."""
     try:

@@ -14,6 +14,9 @@ from pathlib import Path
 
 from infrastructure.config.settings import settings
 from infrastructure.persistence.postgres.connection import available as postgres_available
+from infrastructure.persistence.postgres.connection import (
+    server_available as postgres_server_available,
+)
 from infrastructure.persistence.qdrant.client import available as qdrant_available
 from infrastructure.persistence.qdrant.collections import create_collections
 from shared.contracts.progress import NullProgress, ProgressReporter
@@ -105,7 +108,9 @@ def _wait_ready(progress: ProgressReporter | None = None) -> None:
     """Waits for both services to answer, up to MAX_WAIT seconds."""
     progress = progress or NullProgress()
     deadline = time.time() + MAX_WAIT
-    pending = {"postgres": postgres_available, "qdrant": qdrant_available}
+    # The server, not the version's database: provision() creates that one
+    # right after this returns.
+    pending = {"postgres": postgres_server_available, "qdrant": qdrant_available}
     progress.begin_stage("waiting for the services", total=len(pending))
     try:
         while pending and time.time() < deadline:
@@ -125,6 +130,18 @@ def _wait_ready(progress: ProgressReporter | None = None) -> None:
 
 def provision(progress: ProgressReporter | None = None) -> None:
     progress = progress or NullProgress()
+    s = settings()
+    progress.note(f"acervo version {s.acervo_version} · database "
+                  f"{s.postgres_database} · collections {s.fragments_collection}, "
+                  f"{s.books_collection}")
+    progress.begin_stage("creating the version's database")
+    try:
+        created_database = schema.ensure_database()
+    finally:
+        progress.end_stage()
+    if created_database:
+        progress.note(f"created database {s.postgres_database}")
+
     progress.begin_stage("applying the Postgres schema")
     try:
         schema.apply_postgres_schema()

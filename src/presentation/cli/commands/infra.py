@@ -38,6 +38,9 @@ def _status() -> int:
         finally:
             progress.end_stage()
 
+    s = settings()
+    print(f"  acervo version {s.acervo_version} · database {s.postgres_database} · "
+          f"collections {s.fragments_collection}, {s.books_collection}")
     problems = 0
     for name, ok, detail in services:
         mark = "ok  " if ok else "DOWN"
@@ -92,7 +95,10 @@ def _status() -> int:
 def _reset() -> int:
     # The confirmation prompt runs BEFORE any live region: rich's redraw and a
     # blocking input() on the same terminal fight over the cursor.
-    print("This WIPES all data in the two databases, no way back.")
+    # The wipe removes the data directories, so it takes every acervo version
+    # with it — not only ACERVO_VERSION. Say so: versions exist to be kept.
+    print("This WIPES all data in the two databases — EVERY acervo version, "
+          "not only the selected one — no way back.")
     if input('type "APAGAR" to confirm: ').strip() != "APAGAR":
         print("cancelled.")
         return 1

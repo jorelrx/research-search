@@ -4,10 +4,35 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import psycopg
+from psycopg import sql as pgsql
+
+from infrastructure.config.settings import settings
 from infrastructure.persistence.postgres.connection import connect
 
 _SCHEMA_PATH = (Path(__file__).resolve().parents[1] / "persistence"
                 / "postgres" / "schema.sql")
+
+
+def ensure_database() -> bool:
+    """Creates this acervo version's database when the server has none.
+
+    Each ACERVO_VERSION lives in its own database, so a new version starts
+    from an empty one and never touches an older version's data. Returns
+    True when it had to create it. CREATE DATABASE cannot run inside a
+    transaction, nor against the database it creates — hence the maintenance
+    database and autocommit.
+    """
+    s = settings()
+    with psycopg.connect(s.postgres_admin_dsn, autocommit=True,
+                         connect_timeout=10) as admin:
+        exists = admin.execute("SELECT 1 FROM pg_database WHERE datname = %s",
+                               (s.postgres_database,)).fetchone()
+        if exists:
+            return False
+        admin.execute(pgsql.SQL("CREATE DATABASE {}").format(
+            pgsql.Identifier(s.postgres_database)))
+    return True
 
 
 def apply_postgres_schema() -> None:

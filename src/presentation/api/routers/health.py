@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request, Response
 
+from infrastructure.config.settings import settings
 from infrastructure.persistence.postgres.connection import available as postgres_available
 from infrastructure.persistence.qdrant.client import available as qdrant_available
 from infrastructure.persistence.qdrant.repositories.book_vector_repository import (
@@ -59,7 +60,16 @@ def health(request: Request, response: Response) -> dict:
     embedder_loaded = getattr(state, "container", None) is not None
     worker = getattr(state, "worker", None)
 
+    s = settings()
     return {
+        # Which acervo this process serves: each ACERVO_VERSION has its own
+        # database and collections, so two processes may answer differently.
+        "acervo": {
+            "version": s.acervo_version,
+            "database": s.postgres_database,
+            "collections": {"fragments": s.fragments_collection,
+                            "books": s.books_collection},
+        },
         "postgres": {"ok": postgres_ok, "detail": postgres_detail},
         "qdrant": {"ok": qdrant_ok, "detail": qdrant_detail},
         "models": {
