@@ -384,3 +384,61 @@ def test_prompt_shares_no_text_with_the_gold_fragments():
             if common:
                 shared[key] = common
     assert shared == {}
+
+
+# Capitalised mid-sentence ("as Avicenna would", "(Socrates,"): the prompt's
+# proper names. Not names: the languages, and the quoted breadcrumb credit
+# "Translated by ...".
+_NOT_NAMES = {"English", "Brazilian", "Portuguese", "Translated"}
+
+
+_NAME = r"(?:(?<=[a-z,;] )|(?<=[(\"]))([A-Z][a-z][\w'-]*)"
+
+
+def _names(text: str) -> set[str]:
+    import re
+    # one line, so a name that starts a wrapped line is still mid-sentence
+    return set(re.findall(_NAME, " ".join(text.split()))) - _NOT_NAMES
+
+
+def _prompt_names() -> set[str]:
+    from infrastructure.annotation.llm_annotator import SYSTEM_PROMPT
+    return _names(SYSTEM_PROMPT)
+
+
+def _names_in(text: str, names: set[str]) -> set[str]:
+    import re
+    return {n for n in names if re.search(r"\b" + re.escape(n) + r"\b", text)}
+
+
+def test_prompt_names_are_found_by_the_check():
+    # the check itself: the a2 draft's names would have been caught
+    draft = 'a speaker in a dialogue (Socrates,\n  Thrasymachus) or ("Fechner had'
+    assert _names(draft) == {"Socrates", "Thrasymachus", "Fechner"}
+    assert "Avicenna" in _prompt_names()
+
+
+def test_prompt_names_nobody_from_the_gold():
+    names = _prompt_names()
+    shared = set()
+    for entry in load_gold(GOLD):
+        for fragment in entry["fragments"]:
+            shared |= _names_in(fragment.get("note", ""), names)
+            for claim in fragment["claims"]:
+                shared |= _names_in(claim["anchor"], names)
+    assert shared == set()
+
+
+@pytest.mark.live
+def test_prompt_names_nobody_from_the_gold_books():
+    # the whole books, not only the gold fragments
+    from infrastructure.persistence.postgres.connection import connect
+    names = _prompt_names()
+    ids = sorted(entry["book_id"] for entry in load_gold(GOLD))
+    with connect() as conn, conn.cursor() as cursor:
+        cursor.execute("SELECT book_id, text FROM fragment WHERE book_id = ANY(%s)",
+                       (ids,))
+        rows = cursor.fetchall()
+    assert rows
+    shared = {(book, name) for book, text in rows for name in _names_in(text, names)}
+    assert shared == set()

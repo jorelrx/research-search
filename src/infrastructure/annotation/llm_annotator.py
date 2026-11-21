@@ -46,16 +46,18 @@ Rules:
 
 `speaker` is who HOLDS the position, not who writes the sentence:
 - `author`: the book's author, in their own voice.
-- `character`: a speaker in a dialogue or a staged scene (Socrates,
-  Thrasymachus, a banqueter).
+- `character`: a speaker the book stages in a dialogue, a play or a story,
+  not the author speaking in their own voice.
 - `editor`: the writer of an editorial section (an introduction, a
   commentary, an editor's note), even when that person also translated the
   book.
-- `translator`: the writer of a preface or notes the book presents as the
-  translator's.
+- `translator`: a section titled or signed as the translator's (a
+  TRANSLATOR'S PREFACE, a translator's note). An introduction written by the
+  translator is `editor`; a "Translated by ..." credit in the breadcrumb
+  does not make a section the translator's.
 - `quoted`: a third party, neither the writer of the section nor the book's
-  author nor its characters: another thinker cited or paraphrased ("as Locke
-  would have it...", "the Stoics taught that..."), an anonymous opponent the
+  author nor its characters: another thinker cited or paraphrased ("as Avicenna
+  would have it...", "the followers of Mencius taught that..."), an anonymous opponent the
   writer stages ("it will be replied that...", "one might object...", a
   reasoning put in quotation marks for someone), or a common opinion the
   writer sets out to refuse. Put the holder's name in `speaker_name` when the
@@ -63,10 +65,10 @@ Rules:
 In an editorial section or the translator's preface, the writer relaying the
 book's author or its characters is `editor` / `translator` with stance
 `reports`, never `quoted`; that writer's own judgements are `asserts`.
-Tell the section from `breadcrumb` and `role`, checked against the text:
-`voice` is often wrong, and a section stored as an introduction may be the
-author's own preface. In the author's own sections, never use `editor` or
-`translator`.
+The section's title and signature in the text decide whose section it is.
+`breadcrumb` helps; `role` and `voice` can be wrong in either direction: an
+author's own preface stored as an introduction, an editorial note stored as
+`content`. In the author's own sections, never use `editor` or `translator`.
 
 `stance` is what the passage does with the claim:
 - `asserts`: the speaker puts it forward as true.
@@ -78,10 +80,10 @@ author's own preface. In the author's own sections, never use `editor` or
   presents them (`editor` / `translator` + `reports`).
 - `hypothesis`: put forward to be examined, not affirmed.
 - `example`: an illustration of a point.
-- `reductio`: a step taken only to draw an absurd consequence from a view the
-  speaker refuses ("then the drunkard would be the wisest of men", drawn
-  against a view of pleasure), or an argument that, carried further, ends up
-  establishing the opposite of its own aim. Never `asserts`.
+- `reductio`: a step of a reduction to absurdity: the speaker assumes a view
+  only to derive from it an absurd or contradictory consequence, and refuses
+  the view because of it. The derived consequence is `reductio`, never
+  `asserts`.
 When one sentence carries both the author's verdict and another's view, make
 two claims: the other's view (`quoted`) and the author's verdict (`author`).
 """

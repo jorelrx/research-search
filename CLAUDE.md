@@ -661,15 +661,21 @@ prompt as convenções acima — posição de terceiro (nem quem escreve a seç�
 o autor do livro, nem os seus personagens) é `quoted` com a `stance` do que a
 passagem faz com ela, e `rejects` só quando a recusa está no próprio
 fragmento; veredito do autor na mesma frase é outra afirmação; a seção
-editorial é `editor` mesmo quando o organizador traduziu, `translator` só no
-prefácio ou nota do tradutor, e os dois, relatando o autor ou os personagens do
-livro, são `reports`, nunca `quoted`; a seção lida no `breadcrumb`/`role` e não
-na `voice`; e o que é `reductio` — sem mexer nas regras de citação. **Os
+editorial é `editor` mesmo quando o organizador traduziu, `translator` só numa
+seção intitulada ou assinada como do tradutor (o crédito "Translated by …" no
+`breadcrumb` não basta), e os dois, relatando o autor ou os personagens do
+livro, são `reports`, nunca `quoted`; quem decide a seção é o título e a
+assinatura no texto, porque `role` e `voice` erram nos dois sentidos; e
+`reductio` com uma definição genérica (assumir a tese, derivar o absurdo,
+recusá-la por isso) — sem mexer nas regras de citação. **Os
 exemplos do prompt são inventados:** como o `a2` é medido só nos fragmentos do
 gabarito, um exemplo copiado de lá seria corrigido contra si mesmo.
 `tests/test_evaluate_annotations.py::test_prompt_shares_no_text_with_the_gold`
 falha se o `SYSTEM_PROMPT` dividir uma sequência de 4 palavras com uma âncora
-do gabarito (a versão `live` confere contra o texto dos 30 fragmentos). Subir a versão
+do gabarito (a versão `live` confere contra o texto dos 30 fragmentos), e
+`test_prompt_names_nobody_from_the_gold` se um nome próprio do prompt aparecer
+nas âncoras ou notas (a versão `live`, em qualquer fragmento dos sete livros).
+Paráfrase de uma âncora nenhum dos dois pega: isso é revisão. Subir a versão
 deixa tudo pendente de novo: meça o `a2` com `--annotate-gold` antes de gastar
 cota com o resto do acervo.
 
