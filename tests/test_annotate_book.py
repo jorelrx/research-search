@@ -33,6 +33,7 @@ class Reader:
 class Store:
     def __init__(self):
         self.saved, self.failed, self.runs, self.finished = {}, {}, [], []
+        self.updates = []
         self.done_map = {}
 
     def done(self, book_id, prompt_version):
@@ -58,6 +59,9 @@ class Store:
             self.done_map.pop(p, None)
             self.saved.pop(p, None)
         return len(gone)
+
+    def update_run(self, run_id, counters):
+        self.updates.append(dict(counters))
 
     def finish_run(self, run_id, status, counters, error=None):
         self.finished.append((status, counters, error))
@@ -280,8 +284,122 @@ def test_own_stages_flag():
         def set_total(self, total):
             events.append(("total", total))
 
+        def end_stage(self, summary=""):
+            events.append(("end",))
+
     make([frag("1.p1")], Annotator(), progress=P())[0](BOOK)
-    assert events == [("begin", "1/1 annotate", 1)]
+    assert events == [("begin", "1/1 annotate", 1), ("end",)]
     events.clear()
     make([frag("1.p1")], Annotator(), progress=P(), own_stages=False)[0](BOOK)
     assert events == [("total", 1)]
+
+
+def test_three_zero_key_batches_in_a_row_stop():
+    # The model answers, but with no key from the batch: every fragment is
+    # marked failed, and without counting the batch as failed a relaunch pays
+    # for the whole book again.
+    ann = Annotator(lambda n, ins: [FragmentDraft("9.p9", (), ())])
+    uc, store = make(_ten(), ann, batch_max=1)
+    with pytest.raises(AnnotatorUnavailable, match="no annotation returned"):
+        uc(BOOK)
+    assert len(ann.calls) == 3
+    assert store.finished[0][0] == "failed"
+    assert store.finished[0][1]["fragments_failed"] == 3
+
+
+def test_zero_key_batch_does_not_count_when_a_key_matched():
+    def fn(n, ins):
+        if n in (1, 2, 4, 5):
+            return []
+        return [FragmentDraft(i.key, (), ()) for i in ins]
+    fs = [frag(f"{i}.p1", text=("w " * 400).strip()) for i in range(1, 7)]
+    r = make(fs, Annotator(fn), batch_max=1)[0](BOOK)
+    assert r["failed"] == 4 and r["annotated"] == 2
+
+
+def test_draft_key_with_surrounding_spaces_still_matches():
+    ann = Annotator(lambda n, ins: [FragmentDraft(" 1.p1	", (concept(),), ())])
+    uc, store = make([frag("1.p1")], ann)
+    r = uc(BOOK)
+    assert r["annotated"] == 1 and r["failed"] == 0
+    assert "1.p1" in store.saved
+
+
+def test_counters_are_persisted_after_every_batch():
+    uc, store = make(_ten(), Annotator())
+    uc(BOOK)  # three batches: 4, 4, 2
+    assert [u["fragments_done"] for u in store.updates] == [4, 8, 10]
+    for u in store.updates:
+        assert set(u) >= {"fragments_done", "fragments_failed", "concepts_kept",
+                          "claims_kept", "quotes_rejected"}
+
+
+def test_failed_batch_counters_are_persisted_too():
+    def fn(n, ins):
+        raise ValueError("boom")
+    uc, store = make(_ten(), Annotator(fn))
+    with pytest.raises(AnnotatorUnavailable):
+        uc(BOOK)
+    assert [u["fragments_failed"] for u in store.updates] == [4, 8, 10]
+
+
+def test_run_is_finished_even_when_progress_setup_raises():
+    class P(NullProgress):
+        def begin_stage(self, label, total=None):
+            raise RuntimeError("reporter broke")
+    uc, store = make([frag("1.p1")], Annotator(), progress=P())
+    with pytest.raises(RuntimeError, match="reporter broke"):
+        uc(BOOK)
+    assert store.runs == [1]
+    assert store.finished and store.finished[0][0] == "failed"
+
+
+def test_inline_run_is_finished_even_when_set_total_raises():
+    class P(NullProgress):
+        def set_total(self, total):
+            raise RuntimeError("reporter broke")
+    uc, store = make([frag("1.p1")], Annotator(), progress=P(), own_stages=False)
+    with pytest.raises(RuntimeError):
+        uc(BOOK)
+    assert store.finished[0][0] == "failed"
+
+
+def test_concept_without_a_latin_key_is_rejected():
+    # concept_key keeps [a-z0-9] only: a label in Greek would be counted as
+    # kept by the gate and silently skipped by the repository.
+    ann = Annotator(lambda n, ins: [FragmentDraft("1.p1", (
+        ConceptDraft("ψυχή", "alma", (), QUOTE), concept()), ())])
+    uc, store = make([frag("1.p1")], ann)
+    r = uc(BOOK)
+    assert r["concepts"] == 1 and r["quotes_rejected"] == 1
+    assert [c.label_en for c in store.saved["1.p1"][1]] == ["soul"]
+
+
+@pytest.mark.parametrize("bad", ["", "   ", None, 3])
+def test_gate_rejects_blank_or_non_string_labels_and_claim_text(bad):
+    ann = Annotator(lambda n, ins: [FragmentDraft("1.p1", (
+        ConceptDraft(bad, "alma", (), QUOTE),
+        ConceptDraft("soul", bad, (), QUOTE),
+        concept(),
+    ), (
+        ClaimDraft(bad, "asserts", "author", "", QUOTE, ("soul",)),
+        claim(),
+    ))])
+    uc, store = make([frag("1.p1")], ann)
+    r = uc(BOOK)
+    assert r["concepts"] == 1 and r["claims"] == 1
+    assert r["quotes_rejected"] == 3
+
+
+def test_fragment_failed_in_one_run_is_sent_again_in_the_next():
+    def first(n, ins):
+        return [FragmentDraft("1.p1", (), ())]  # 2.p1 omitted
+    ann = Annotator(first)
+    uc, store = make([frag("1.p1"), frag("2.p1")], ann)
+    uc(BOOK)
+    assert "2.p1" in store.failed
+    ann.fn = None
+    ann.calls.clear()
+    r = uc(BOOK)
+    assert ann.calls == [["2.p1"]]
+    assert r["annotated"] == 1 and r["skipped"] == 1

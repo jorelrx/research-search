@@ -3,14 +3,16 @@
 Fragments are selected by a global rule, sent to the `Annotator` in batches,
 and every quote the model returns is checked literally against the fragment
 text before anything is written: a draft whose quote is not anchored (or whose
-stance/speaker is outside the vocabularies) is dropped and counted in
-`quotes_rejected`. Resumable: a fragment whose `(path, text_sha)` is already
+stance/speaker is outside the vocabularies, or whose label or claim text is
+blank) is dropped and counted in `quotes_rejected`. Three failed batches in a
+row stop the book as `AnnotatorUnavailable`; a batch whose answer names none
+of its fragments counts as failed. Resumable: a fragment whose `(path, text_sha)` is already
 annotated under the same prompt version is skipped, and rows for paths or
 texts that no longer exist are pruned first.
 """
 from __future__ import annotations
 
-from domain.annotation.anchor import anchored, text_sha
+from domain.annotation.anchor import anchored, concept_key, text_sha
 from domain.annotation.drafts import (
     ANNOTATED_ROLES, SPEAKERS, STANCES, AnnotationInput,
 )
@@ -44,7 +46,8 @@ class AnnotateBook:
         """Returns the run's counters.
 
         `quotes_rejected` counts drafts rejected at the gate (quote not a
-        string, not anchored, or stance/speaker outside the vocabularies), and
+        string or not anchored, stance/speaker outside the vocabularies, a
+        blank label or claim text, or a concept label with no usable key), and
         `anchor_rate` is accepted / (accepted + rejected), None without drafts.
         """
         eligible = [f for f in self.fragments.for_book(book_id)
@@ -68,14 +71,16 @@ class AnnotateBook:
         run_id = self.store.start_run(
             book_id, self.annotator.provider, self.annotator.model,
             self.annotator.prompt_version, len(pending))
-        if self.own_stages:
-            self.progress.plan([_STAGE_LABEL])
-            self.progress.begin_stage(_STAGE_LABEL, total=len(pending))
-        else:
-            self.progress.set_total(len(pending))
 
         status, error = "completed", None
         try:
+            # Inside the try: a reporter that raises here must still close the
+            # run, or it stays `running` forever.
+            if self.own_stages:
+                self.progress.plan([_STAGE_LABEL])
+                self.progress.begin_stage(_STAGE_LABEL, total=len(pending))
+            else:
+                self.progress.set_total(len(pending))
             failed_in_a_row = 0
             for batch in self._batches(pending):
                 self.progress.detail(f"{batch[0].path} .. {batch[-1].path}")
@@ -88,15 +93,27 @@ class AnnotateBook:
                         self.store.mark_failed(run_id, book_id, f.path,
                                                shas[f.path], str(exc))
                     counters["failed"] += len(batch)
+                    failure = exc
+                else:
+                    batch_accepted, matched = self._store_batch(
+                        run_id, book_id, batch, shas, drafts, counters)
+                    accepted += batch_accepted
+                    # An answer that names no fragment of the batch is a
+                    # failed batch too: otherwise a model that always answers
+                    # with the wrong keys never trips the stop below.
+                    failure = None if matched else "no annotation returned"
+                # Per batch, so a process killed mid-book keeps its numbers.
+                self.store.update_run(run_id, _run_counters(counters))
+                if failure is None:
+                    failed_in_a_row = 0
+                else:
                     failed_in_a_row += 1
                     if failed_in_a_row >= _MAX_FAILED_BATCHES_IN_A_ROW:
-                        raise AnnotatorUnavailable(
-                            f"{failed_in_a_row} batches failed in a row; "
-                            f"last error: {exc}") from exc
-                else:
-                    failed_in_a_row = 0
-                    accepted += self._store_batch(
-                        run_id, book_id, batch, shas, drafts, counters)
+                        message = (f"{failed_in_a_row} batches failed in a row; "
+                                   f"last error: {failure}")
+                        if isinstance(failure, Exception):
+                            raise AnnotatorUnavailable(message) from failure
+                        raise AnnotatorUnavailable(message)
                 self.progress.advance(len(batch))
             if counters["failed"]:
                 status = "partial"
@@ -109,32 +126,27 @@ class AnnotateBook:
         finally:
             total = accepted + counters["quotes_rejected"]
             counters["anchor_rate"] = accepted / total if total else None
-            # The run row names its counters after its columns.
-            self.store.finish_run(run_id, status, {
-                **counters,
-                "fragments_done": counters["annotated"],
-                "fragments_failed": counters["failed"],
-                "concepts_kept": counters["concepts"],
-                "claims_kept": counters["claims"],
-            }, error)
+            self.store.finish_run(run_id, status, _run_counters(counters), error)
             if self.own_stages:
                 self.progress.end_stage()
         return counters
 
-    def _store_batch(self, run_id, book_id, batch, shas, drafts, counters) -> int:
-        """Gate and write one batch. Returns the number of accepted quotes."""
+    def _store_batch(self, run_id, book_id, batch, shas, drafts,
+                     counters) -> tuple[int, int]:
+        """Gate and write one batch.
+
+        Returns (accepted quotes, fragments of the batch the answer named)."""
         by_path = {f.path: f for f in batch}
         seen: set[str] = set()
         accepted = 0
         for draft in drafts:
-            fragment = by_path.get(draft.key)
-            if fragment is None or draft.key in seen:
+            key = draft.key.strip() if isinstance(draft.key, str) else None
+            fragment = by_path.get(key)
+            if fragment is None or key in seen:
                 continue  # a key the batch never contained (or a repeat)
-            seen.add(draft.key)
-            concepts = [c for c in draft.concepts if _quote_ok(c.quote, fragment.text)]
-            claims = [c for c in draft.claims
-                      if c.stance in STANCES and c.speaker in SPEAKERS
-                      and _quote_ok(c.quote, fragment.text)]
+            seen.add(key)
+            concepts = [c for c in draft.concepts if _concept_ok(c, fragment.text)]
+            claims = [c for c in draft.claims if _claim_ok(c, fragment.text)]
             kept = len(concepts) + len(claims)
             accepted += kept
             counters["quotes_rejected"] += (
@@ -149,7 +161,7 @@ class AnnotateBook:
                 self.store.mark_failed(run_id, book_id, f.path, shas[f.path],
                                        "no annotation returned")
                 counters["failed"] += 1
-        return accepted
+        return accepted, len(seen)
 
     def _batches(self, pending):
         """Consecutive fragments, closed before the word or count limit is passed.
@@ -168,6 +180,32 @@ class AnnotateBook:
 
 def _quote_ok(quote, text: str) -> bool:
     return isinstance(quote, str) and anchored(quote, text)
+
+
+def _filled(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _concept_ok(draft, text: str) -> bool:
+    # An empty key (a label with no Latin letter or digit) would be counted as
+    # kept here and then silently skipped by the store.
+    return (_filled(draft.label_en) and _filled(draft.label_pt)
+            and bool(concept_key(draft.label_en))
+            and _quote_ok(draft.quote, text))
+
+
+def _claim_ok(draft, text: str) -> bool:
+    return (_filled(draft.text_pt) and draft.stance in STANCES
+            and draft.speaker in SPEAKERS and _quote_ok(draft.quote, text))
+
+
+def _run_counters(counters: dict) -> dict:
+    """The run row names its counters after its columns."""
+    return {**counters,
+            "fragments_done": counters["annotated"],
+            "fragments_failed": counters["failed"],
+            "concepts_kept": counters["concepts"],
+            "claims_kept": counters["claims"]}
 
 
 def _input(f) -> AnnotationInput:

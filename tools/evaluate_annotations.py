@@ -1,8 +1,9 @@
 """How well does the LLM annotation read the passages? Measured against a gold set.
 
 The gold set lives in `tests/gold/annotations/<book_id>.json`, one file per
-book: fragments annotated by hand with the claims they make, each claim an
-`anchor` copied from `fragment.text`, a `stance` and a `speaker`. A gold claim
+book: fragments annotated in a Claude draft pending human review with the
+claims they make, each claim an `anchor` copied from `fragment.text`, a
+`stance` and a `speaker`. A gold claim
 is paired with a predicted one (a row of `claim`) when their quotes `match`;
 the report then says
 
@@ -181,8 +182,9 @@ def report(gold: list[dict], predicted: dict[tuple[int, str], list[dict]],
     three counters and `ok_fragments`, the `ok` rows it last wrote).
 
     A run counts toward `anchor_rate` only if it finished **and** recorded
-    fragments: the counters are written at the end, so a run still going (or
-    killed) reports zeros, and a run finished before 55190a1 stored 0 kept
+    fragments: a run still going reports only the batches done so far (the
+    counters are written per batch; a killed run is closed as `failed` by the
+    next run of its book), and a run finished before 55190a1 stored 0 kept
     next to its real rejections, which would drag the rate toward 0."""
     unfinished = [r for r in runs if not r["finished"]]
     no_counters = [r for r in runs if r["finished"]

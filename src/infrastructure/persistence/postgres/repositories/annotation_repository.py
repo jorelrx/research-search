@@ -24,13 +24,22 @@ class AnnotationRepository:
 
     def start_run(self, book_id: int, provider: str, model: str,
                   prompt_version: str, total: int) -> int:
+        """Opens a run, closing as `failed` any earlier run of the book still
+        marked `running`: one worker per version (the advisory lock in
+        `worker_lock.py`) means such a run belongs to a process that died."""
         with connect() as connection:
-            return connection.execute(
+            run_id = connection.execute(
                 "INSERT INTO annotation_run (book_id, provider, model,"
                 " prompt_version, status, fragments_total)"
                 " VALUES (%s,%s,%s,%s,'running',%s) RETURNING id",
                 (book_id, provider, model, prompt_version, total),
             ).fetchone()[0]
+            connection.execute(
+                "UPDATE annotation_run SET status = 'failed', finished_at = now(),"
+                " error = %s WHERE book_id = %s AND status = 'running' AND id <> %s",
+                (f"interrupted (superseded by run {run_id})", book_id, run_id),
+            )
+        return run_id
 
     def save_fragment(self, run_id: int, book_id: int, path: str, sha: str,
                       concepts: list[ConceptDraft],
@@ -94,8 +103,15 @@ class AnnotationRepository:
                     error: str) -> None:
         with connect() as connection:
             with connection.cursor() as cursor:
-                # Anything stored for this path described older text.
-                self._clear_fragment(cursor, book_id, path)
+                cursor.execute(
+                    "SELECT text_sha FROM fragment_annotation"
+                    " WHERE book_id = %s AND path = %s", (book_id, path))
+                row = cursor.fetchone()
+                # Concepts and claims of the same text are still a good reading
+                # (force=true or a prompt bump failed to replace them); only
+                # those of a text that changed are stale.
+                if row is None or row[0] != sha:
+                    self._clear_fragment(cursor, book_id, path)
                 self._mark(cursor, run_id, book_id, path, sha, "error", error)
 
     def prune(self, book_id: int, keep: dict[str, str]) -> int:
@@ -123,6 +139,16 @@ class AnnotationRepository:
                     )
         return len(stale)
 
+    def update_run(self, run_id: int, counters: dict) -> None:
+        """The counters so far, written per batch: a killed process keeps them."""
+        with connect() as connection:
+            connection.execute(
+                "UPDATE annotation_run SET fragments_done = %s, fragments_failed = %s,"
+                " concepts_kept = %s, claims_kept = %s, quotes_rejected = %s"
+                " WHERE id = %s",
+                (*_run_columns(counters), run_id),
+            )
+
     def finish_run(self, run_id: int, status: str, counters: dict,
                    error: str | None = None) -> None:
         with connect() as connection:
@@ -130,10 +156,7 @@ class AnnotationRepository:
                 "UPDATE annotation_run SET status = %s, finished_at = now(),"
                 " fragments_done = %s, fragments_failed = %s, concepts_kept = %s,"
                 " claims_kept = %s, quotes_rejected = %s, error = %s WHERE id = %s",
-                (status, counters.get("fragments_done", 0),
-                 counters.get("fragments_failed", 0), counters.get("concepts_kept", 0),
-                 counters.get("claims_kept", 0), counters.get("quotes_rejected", 0),
-                 error, run_id),
+                (status, *_run_columns(counters), error, run_id),
             )
 
     def summary(self, book_id: int, limit: int = 50) -> dict:
@@ -205,3 +228,10 @@ class AnnotationRepository:
         if cursor.rowcount != 1:
             # Raising rolls back the whole unit, including the rows just written.
             raise ValueError(f"annotation run {run_id} does not exist")
+
+
+def _run_columns(counters: dict) -> tuple[int, int, int, int, int]:
+    """Strict on purpose: a renamed counter raises instead of storing zeros."""
+    return (counters["fragments_done"], counters["fragments_failed"],
+            counters["concepts_kept"], counters["claims_kept"],
+            counters["quotes_rejected"])

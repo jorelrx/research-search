@@ -98,7 +98,9 @@ def test_delete_book_cascades(repo) -> None:
         ConceptDraft(TEST_OTHER, "determinismo", (), "q one two")],
         [_claim("x", (TEST_OTHER,))])
     repo.mark_failed(run, BOOK_A, "1.p2", "sha", "boom")
-    repo.finish_run(run, "partial", {"fragments_done": 1, "fragments_failed": 1})
+    repo.finish_run(run, "partial", {"fragments_done": 1, "fragments_failed": 1,
+                                     "concepts_kept": 1, "claims_kept": 1,
+                                     "quotes_rejected": 0})
     assert repo.summary(BOOK_A)["fragments"] == {"ok": 1, "error": 1}
     with connect() as connection:
         connection.execute("DELETE FROM book WHERE id = %s", (BOOK_A,))
@@ -115,3 +117,68 @@ def test_unknown_run_id_raises_and_saves_nothing(repo) -> None:
     with pytest.raises(ValueError, match="987654321"):
         repo.mark_failed(987_654_321, BOOK_A, "1.p1", "sha", "boom")
     assert repo.done(BOOK_A, "v1") == {}
+
+
+def _run_row(run_id: int) -> tuple:
+    with connect() as connection:
+        return connection.execute(
+            "SELECT status, finished_at IS NOT NULL, fragments_done, fragments_failed,"
+            " concepts_kept, claims_kept, quotes_rejected, error"
+            " FROM annotation_run WHERE id = %s", (run_id,)).fetchone()
+
+
+_COUNTERS = {"fragments_done": 3, "fragments_failed": 1, "concepts_kept": 5,
+             "claims_kept": 2, "quotes_rejected": 4}
+
+
+def test_update_run_persists_counters_and_keeps_it_running(repo) -> None:
+    run = repo.start_run(BOOK_A, "p", "m", "v1", 4)
+    repo.update_run(run, _COUNTERS)
+    assert _run_row(run) == ("running", False, 3, 1, 5, 2, 4, None)
+    repo.finish_run(run, "partial", {**_COUNTERS, "fragments_done": 4})
+    assert _run_row(run)[:3] == ("partial", True, 4)
+
+
+def test_run_counters_are_read_strictly(repo) -> None:
+    run = repo.start_run(BOOK_A, "p", "m", "v1", 1)
+    for write in (lambda c: repo.update_run(run, c),
+                  lambda c: repo.finish_run(run, "completed", c)):
+        with pytest.raises(KeyError, match="claims_kept"):
+            write({k: v for k, v in _COUNTERS.items() if k != "claims_kept"})
+
+
+def test_start_run_closes_an_earlier_running_run_of_the_same_book(repo) -> None:
+    killed = repo.start_run(BOOK_A, "p", "m", "v1", 4)
+    repo.update_run(killed, _COUNTERS)
+    other_book = repo.start_run(BOOK_B, "p", "m", "v1", 1)
+    finished = repo.start_run(BOOK_A, "p", "m", "v1", 1)
+    repo.finish_run(finished, "completed", _COUNTERS)
+    current = repo.start_run(BOOK_A, "p", "m", "v1", 1)
+    status, ended, done, *_, error = _run_row(killed)
+    assert (status, ended, done) == ("failed", True, 3)   # its numbers survive
+    assert error == f"interrupted (superseded by run {finished})"
+    assert _run_row(finished)[0] == "completed"            # untouched
+    assert _run_row(other_book)[0] == "running"            # another book
+    assert _run_row(current)[0] == "running"
+
+
+def test_mark_failed_keeps_annotations_of_the_same_text(repo) -> None:
+    run = repo.start_run(BOOK_A, "p", "m", "v1", 2)
+    concept = ConceptDraft(TEST_OTHER, "determinismo", (), "q one two")
+    for path in ("1.p1", "1.p2"):
+        repo.save_fragment(run, BOOK_A, path, "sha1", [concept],
+                           [_claim(path, (TEST_OTHER,))])
+    # force=true or a prompt bump: same text, and the new attempt failed.
+    repo.mark_failed(run, BOOK_A, "1.p1", "sha1", "boom")
+    # the text changed and the new attempt failed: the old reading is stale.
+    repo.mark_failed(run, BOOK_A, "1.p2", "sha2", "boom")
+    with connect() as connection:
+        claims = [r[0] for r in connection.execute(
+            "SELECT path FROM claim WHERE book_id = %s ORDER BY path",
+            (BOOK_A,)).fetchall()]
+        concepts = [r[0] for r in connection.execute(
+            "SELECT path FROM fragment_concept WHERE book_id = %s ORDER BY path",
+            (BOOK_A,)).fetchall()]
+    assert claims == ["1.p1"] and concepts == ["1.p1"]
+    assert repo.summary(BOOK_A)["fragments"] == {"ok": 0, "error": 2}
+    assert repo.done(BOOK_A, "v1") == {}   # both are retried next run
