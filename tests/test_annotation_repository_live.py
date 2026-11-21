@@ -21,7 +21,7 @@ def _wipe() -> None:
     with connect() as connection:
         connection.execute("DELETE FROM book WHERE id = ANY(%s)", ([BOOK_A, BOOK_B],))
         # Only concepts carrying the test marker: `concept` is global.
-        connection.execute("DELETE FROM concept WHERE key LIKE 'zz test %% 990001'")
+        connection.execute("DELETE FROM concept WHERE key LIKE 'zz test % 990001'")
 
 
 @pytest.fixture
@@ -69,7 +69,7 @@ def test_concept_resolves_across_books_by_normalised_label(repo) -> None:
 
 def test_save_fragment_replaces_previous_annotation(repo) -> None:
     run = repo.start_run(BOOK_A, "p", "m", "v1", 1)
-    concept = ConceptDraft("Free Will", "livre-arbítrio", (), "q one two")
+    concept = ConceptDraft(TEST_PLAIN, "livre-arbítrio", (), "q one two")
     repo.save_fragment(run, BOOK_A, "1.p1", "sha1", [concept], [_claim("first")])
     repo.save_fragment(run, BOOK_A, "1.p1", "sha2", [concept], [_claim("second")])
     summary = repo.summary(BOOK_A)
