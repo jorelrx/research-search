@@ -583,10 +583,12 @@ aspas, o metafísico de Nietzsche); `stance` continua sendo o que a passagem faz
 com ela (`reports`, `rejects`, …). As afirmações do próprio autor são
 `author`; os interlocutores do diálogo de Platão e os oradores do *In Vino
 Veritas* são `character`. `editor` é a introdução ou nota do organizador;
-`translator` só um prefácio assinado como do tradutor. Afirmações de leitura
-genuinamente dupla ficam **fora** do gabarito em vez de ganhar um rótulo
-arbitrário: o organizador ou tradutor relatando a posição do próprio autor do
-livro (editor, author ou quoted?), uma citação que o autor endossa (reports ou
+`translator` só um prefácio assinado como do tradutor. **O organizador ou
+tradutor relatando a posição do próprio autor do livro numa passagem
+editorial é `reports` + `editor` (ou `translator`)** — a voz do texto, o caso
+F4 da spec. Afirmações de leitura genuinamente dupla ficam **fora** do gabarito
+em vez de ganhar um rótulo arbitrário: uma citação literal do autor dentro da
+introdução (quoted ou editor?), uma citação que o autor endossa (reports ou
 asserts?), a hipótese do determinista só anunciada (reports ou hypothesis?).
 `voice` do fragmento não decide nada: várias divisões estão com a voz errada no
 acervo (a conclusão de Bergson e os prefácios de Kant, Nietzsche e

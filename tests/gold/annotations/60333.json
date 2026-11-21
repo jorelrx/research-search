@@ -6,6 +6,11 @@
       "path": "3.1.2.f14",
       "claims": [
         {
+          "anchor": "In previous works Kierkegaard had already intimated that what furnished man the impetus to rise into the highest sphere",
+          "stance": "reports",
+          "speaker": "editor"
+        },
+        {
           "anchor": "which seems a patent contradiction",
           "stance": "asserts",
           "speaker": "editor"
@@ -26,7 +31,7 @@
         "dread",
         "aesthetic sphere"
       ],
-      "note": "Hollander's INTRODUCTION, the editor's own verdicts: a patent contradiction, the least palatable of the works, excels the Symposium. The spec's F4 sentence ('In previous works Kierkegaard had already intimated') is left out: as a report of the book author's view its speaker is two-way (editor, author or quoted)."
+      "note": "Hollander's INTRODUCTION. The spec's F4 sentence ('In previous works Kierkegaard had already intimated') is the editor reporting the book author's view: reports/editor, the voice of the text. The verdicts (a patent contradiction, the least palatable of the works, excels the Symposium) are the editor's own."
     },
     {
       "path": "3.1.2.f24",
@@ -60,6 +65,11 @@
           "anchor": "It would hardly be possible to characterize the contents of Kierkegaard's first great book, Enten-Eller \"Either-Or,\" more inclusively and tersely",
           "stance": "asserts",
           "speaker": "editor"
+        },
+        {
+          "anchor": "humanity is in apparent possession of the divine truth, but utterly perverts it",
+          "stance": "reports",
+          "speaker": "editor"
         }
       ],
       "concepts": [
@@ -67,7 +77,7 @@
         "aesthetic existence",
         "Christendom"
       ],
-      "note": "Editor's introduction. Only the editor's own verdict on Either-Or is labelled; the Kierkegaard quotation and the report of his 'great idea' are left out as two-way (quoted or author)."
+      "note": "Editor's introduction: the verdict on Either-Or is the editor's own, and Kierkegaard's 'great idea' is reported by the editor (reports/editor). The literal Kierkegaard quotation inside it is left out (quoted or editor is still two-way)."
     },
     {
       "path": "3.1.11.f1",

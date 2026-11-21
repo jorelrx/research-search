@@ -136,12 +136,17 @@
           "speaker": "translator"
         },
         {
-          "anchor": "It is no doubt misleading to attempt to sum up a system of philosophy in a sentence",
-          "stance": "asserts",
+          "anchor": "He shows that quantitative differences are applicable only to magnitudes",
+          "stance": "reports",
           "speaker": "translator"
         },
         {
-          "anchor": "perhaps some part of the spirit of Professor Bergson's philosophy may be gathered from the motto",
+          "anchor": "freedom, though not definable in abstract or conceptual terms, is declared to be one of the clearest facts established by observation",
+          "stance": "reports",
+          "speaker": "translator"
+        },
+        {
+          "anchor": "It is no doubt misleading to attempt to sum up a system of philosophy in a sentence",
           "stance": "asserts",
           "speaker": "translator"
         }
@@ -151,7 +156,7 @@
         "free will",
         "intensity"
       ],
-      "note": "TRANSLATOR'S PREFACE, signed F. L. Pogson, but stored as voice=author. Only Pogson's own judgments are labelled (speaker translator); his summaries of what Bergson 'shows' are left out, since whether the speaker of a reported book-author view is the translator, the author or quoted is a two-way reading."
+      "note": "TRANSLATOR'S PREFACE, signed F. L. Pogson, but stored as voice=author. Pogson's summaries of what Bergson 'shows' and 'declares' are reports/translator (the voice of the text); the centring on duration and the warning about summaries are his own judgments."
     },
     {
       "path": "2.3.12.f5",
