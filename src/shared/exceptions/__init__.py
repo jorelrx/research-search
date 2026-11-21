@@ -34,3 +34,11 @@ class JobCancelled(AcervoError):
     `except BaseException` and re-raises, so this propagates cleanly and leaves
     no stage half-open.
     """
+
+
+class AnnotatorUnavailable(AcervoError):
+    """The annotation provider cannot be used right now.
+
+    No session, quota exhausted, or failing several batches in a row. The book
+    stays searchable; annotation stays pending and resumes from what was saved.
+    """
