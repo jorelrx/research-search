@@ -403,3 +403,45 @@ def test_fragment_failed_in_one_run_is_sent_again_in_the_next():
     r = uc(BOOK)
     assert ann.calls == [["2.p1"]]
     assert r["annotated"] == 1 and r["skipped"] == 1
+
+
+def test_paths_limit_the_run_to_those_eligible_fragments():
+    fs = [frag("1.p1"), frag("2.p1"), frag("3.p1"), frag("4.p1", role="index")]
+    ann = Annotator()
+    uc, _ = make(fs, ann)
+    r = uc(BOOK, paths=["3.p1", "1.p1", "4.p1", "9.p9", "3.p1"])
+    assert ann.calls == [["1.p1", "3.p1"]]     # book order, not request order
+    assert r["eligible"] == 2 and r["annotated"] == 2
+    # a path that is not there, or not eligible, is ignored and reported
+    assert r["unknown_paths"] == ["4.p1", "9.p9"]
+
+
+def test_paths_still_skip_what_is_done_unless_forced():
+    fs = [frag("1.p1"), frag("2.p1")]
+    ann = Annotator()
+    uc, _ = make(fs, ann)
+    uc(BOOK, paths=["1.p1"])
+    ann.calls.clear()
+    r = uc(BOOK, paths=["1.p1", "2.p1"])
+    assert ann.calls == [["2.p1"]] and r["skipped"] == 1
+    ann.calls.clear()
+    uc(BOOK, paths=["1.p1"], force=True)
+    assert ann.calls == [["1.p1"]]
+
+
+def test_paths_never_prune_the_other_fragments():
+    fs = [frag("1.p1"), frag("2.p1"), frag("3.p1")]
+    ann = Annotator()
+    uc, store = make(fs, ann)
+    uc(BOOK)
+    pruned = []
+    store.prune = lambda book_id, keep: pruned.append(keep) or 0
+    del fs[2]                                   # 3.p1 vanished from the book
+    r = uc(BOOK, paths=["2.p1"])
+    assert pruned == [] and r["pruned"] == 0
+    assert set(store.saved) == {"1.p1", "2.p1", "3.p1"}
+
+
+def test_without_paths_there_is_no_unknown_paths_key():
+    uc, _ = make([frag("1.p1")], Annotator())
+    assert "unknown_paths" not in uc(BOOK)

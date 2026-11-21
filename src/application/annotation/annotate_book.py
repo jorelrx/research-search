@@ -8,7 +8,8 @@ blank) is dropped and counted in `quotes_rejected`. Three failed batches in a
 row stop the book as `AnnotatorUnavailable`; a batch whose answer names none
 of its fragments counts as failed. Resumable: a fragment whose `(path, text_sha)` is already
 annotated under the same prompt version is skipped, and rows for paths or
-texts that no longer exist are pruned first.
+texts that no longer exist are pruned first (except when the run is limited
+to a list of paths).
 """
 from __future__ import annotations
 
@@ -42,21 +43,32 @@ class AnnotateBook:
         # call: then only set_total/advance/detail are reported.
         self.own_stages = own_stages
 
-    def __call__(self, book_id: int, force: bool = False) -> dict:
+    def __call__(self, book_id: int, force: bool = False,
+                 paths: list[str] | None = None) -> dict:
         """Returns the run's counters.
 
         `quotes_rejected` counts drafts rejected at the gate (quote not a
         string or not anchored, stance/speaker outside the vocabularies, a
         blank label or claim text, or a concept label with no usable key), and
         `anchor_rate` is accepted / (accepted + rejected), None without drafts.
+
+        `paths` restricts the run to those eligible fragments (the counters
+        then speak for the selection). Nothing is pruned, since a partial
+        selection says nothing about the other fragments, and the paths that
+        name no eligible fragment are ignored and listed in `unknown_paths`.
         """
         eligible = [f for f in self.fragments.for_book(book_id)
                     if f.indexable and f.word_count >= self.min_words
                     and f.role in ANNOTATED_ROLES]
         eligible.sort(key=lambda f: f.global_order)
+        unknown: list[str] | None = None
+        if paths is not None:
+            wanted = set(paths)
+            unknown = sorted(wanted - {f.path for f in eligible})
+            eligible = [f for f in eligible if f.path in wanted]
         shas = {f.path: text_sha(f.text) for f in eligible}
 
-        pruned = self.store.prune(book_id, dict(shas))
+        pruned = 0 if paths is not None else self.store.prune(book_id, dict(shas))
         done = {} if force else self.store.done(book_id, self.annotator.prompt_version)
         pending = [f for f in eligible if done.get(f.path) != shas[f.path]]
 
@@ -64,6 +76,8 @@ class AnnotateBook:
                     "annotated": 0, "skipped": len(eligible) - len(pending),
                     "failed": 0, "concepts": 0, "claims": 0,
                     "quotes_rejected": 0, "anchor_rate": None, "pruned": pruned}
+        if unknown is not None:
+            counters["unknown_paths"] = unknown
         if not pending:
             return counters
 

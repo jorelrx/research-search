@@ -66,6 +66,18 @@ def test_post_annotate_without_body_defaults_force_false(client) -> None:
     assert client.store.enqueued == [(JobKind.ANNOTATE, 2, {"force": False})]
 
 
+def test_post_annotate_passes_paths(client) -> None:
+    response = client.post("/books/2/annotate", json={"paths": ["1.f1", "2.f3"]})
+    assert response.status_code == 202
+    assert client.store.enqueued == [
+        (JobKind.ANNOTATE, 2, {"force": False, "paths": ["1.f1", "2.f3"]})]
+
+
+def test_post_annotate_rejects_paths_that_are_not_a_list(client) -> None:
+    assert client.post("/books/2/annotate", json={"paths": "1.f1"}).status_code == 422
+    assert client.store.enqueued == []
+
+
 def test_post_annotate_unknown_book_is_404(client) -> None:
     assert client.post("/books/99/annotate").status_code == 404
     assert client.store.enqueued == []

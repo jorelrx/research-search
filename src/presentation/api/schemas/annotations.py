@@ -10,6 +10,10 @@ class AnnotateIn(BaseModel):
     force: bool = False
     """Annotate every eligible fragment again, even those already done under
     the current prompt version."""
+    paths: list[str] | None = None
+    """Only these fragments (still skipping those already done unless
+    `force`). Nothing is pruned; paths naming no eligible fragment are
+    ignored and reported in the result's `unknown_paths`."""
 
 
 class RunOut(BaseModel):

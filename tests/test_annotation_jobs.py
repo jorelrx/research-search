@@ -27,11 +27,13 @@ class FakeAnnotator:
         self.fail = fail or {}
         self.calls: list[int] = []
         self.forces: list[bool] = []
+        self.paths: list = []
         self.progress = None
 
-    def __call__(self, book_id, force=False):
+    def __call__(self, book_id, force=False, paths=None):
         self.calls.append(book_id)
         self.forces.append(force)
+        self.paths.append(paths)
         if book_id in self.fail:
             raise self.fail[book_id]
         return {"book_id": book_id, "annotated": 2, "claims": 3, "concepts": 4}
@@ -56,6 +58,17 @@ def test_annotate_job_runs_the_use_case_for_one_book() -> None:
     assert annotator.calls == [2]
     assert annotator.forces == [True]
     assert result["book_id"] == 2
+    assert annotator.paths == [None]
+
+
+def test_annotate_job_passes_the_paths_through() -> None:
+    annotator = FakeAnnotator()
+    handlers = build_handlers(_container(annotator))
+    handlers[JobKind.ANNOTATE](
+        _job(JobKind.ANNOTATE, 2, {"force": False, "paths": ["1.f1", "2.f3"]}),
+        SpyProgress())
+    assert annotator.calls == [2]
+    assert annotator.paths == [["1.f1", "2.f3"]]
 
 
 def test_backfill_stops_on_unavailable_and_resumes() -> None:

@@ -127,7 +127,8 @@ def build_handlers(container) -> dict:
 
     def annotate(job: Job, progress: JobProgress) -> dict:
         use_case = _with_progress(container.annotate_book, progress)
-        return use_case(job.book_id, force=bool(job.params.get("force", False)))
+        return use_case(job.book_id, force=bool(job.params.get("force", False)),
+                        paths=job.params.get("paths"))
 
     def annotate_backfill(job: Job, progress: JobProgress) -> dict:
         """Every book, one at a time, inside a single stage this handler opens

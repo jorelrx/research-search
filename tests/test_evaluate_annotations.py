@@ -212,3 +212,92 @@ def test_gold_anchors_are_literal():
     gold = load_gold(GOLD)
     texts = fetch_fragments(sorted({entry["book_id"] for entry in gold}))
     assert check_anchors(gold, texts) == []
+
+
+# --------------------------------------------------------------------------
+# --annotate-gold: requests built, HTTP faked
+# --------------------------------------------------------------------------
+
+def _openapi(with_paths=True):
+    props = {"force": {"type": "boolean"}}
+    if with_paths:
+        props["paths"] = {"type": "array"}
+    return {"components": {"schemas": {"AnnotateIn": {"properties": props}}}}
+
+
+def test_gold_requests_one_post_per_book_with_its_gold_paths():
+    from evaluate_annotations import gold_requests
+    gold = [_gold(3, ("1.f1", []), ("2.f4", [])), _gold(9, ("7.f2", [])),
+            _gold(12)]                                # no fragments: no request
+    assert gold_requests(gold, "http://h:9/") == [
+        ("http://h:9/books/3/annotate", {"paths": ["1.f1", "2.f4"]}),
+        ("http://h:9/books/9/annotate", {"paths": ["7.f2"]}),
+    ]
+
+
+def test_annotate_gold_posts_and_prints_the_job_ids(capsys):
+    from evaluate_annotations import annotate_gold
+    posted, got = [], []
+
+    def post(url, body):
+        posted.append((url, body))
+        return {"job_id": f"job-{len(posted)}", "state": "queued"}
+
+    def get(url):
+        got.append(url)
+        return _openapi()
+
+    gold = [_gold(3, ("1.f1", [])), _gold(9, ("7.f2", []), ("8.f1", []))]
+    assert annotate_gold(gold, "http://api", post=post, get=get) == 0
+    assert got == ["http://api/openapi.json"]
+    assert posted == [("http://api/books/3/annotate", {"paths": ["1.f1"]}),
+                      ("http://api/books/9/annotate", {"paths": ["7.f2", "8.f1"]})]
+    out = capsys.readouterr().out
+    assert "job job-1" in out and "job job-2" in out
+
+
+def test_annotate_gold_sends_nothing_to_an_api_without_paths(capsys):
+    # an older process ignores the unknown field and annotates whole books
+    from evaluate_annotations import annotate_gold
+    posted = []
+    status = annotate_gold([_gold(3, ("1.f1", []))], "http://api",
+                           post=lambda u, b: posted.append(u),
+                           get=lambda url: _openapi(with_paths=False))
+    assert status == 2 and posted == []
+    assert "whole books" in capsys.readouterr().err
+
+
+def test_annotate_gold_reports_a_failed_post_and_sends_the_rest(capsys):
+    from evaluate_annotations import annotate_gold
+    posted = []
+
+    def post(url, body):
+        posted.append(url)
+        if "/books/3/" in url:
+            raise RuntimeError("404 Not Found")
+        return {"job_id": "j9"}
+
+    status = annotate_gold([_gold(3, ("1.f1", [])), _gold(9, ("7.f2", []))],
+                           "http://api", post=post, get=lambda url: _openapi())
+    assert status == 1 and len(posted) == 2
+    assert "404 Not Found" in capsys.readouterr().err
+
+
+def test_the_real_api_accepts_paths():
+    from evaluate_annotations import accepts_paths
+    from presentation.api.main import app
+    assert accepts_paths(app.openapi())
+
+
+def test_main_annotate_gold_honours_book_and_api(monkeypatch):
+    import evaluate_annotations as tool
+    calls = []
+    monkeypatch.setattr(tool, "annotate_gold",
+                        lambda gold, api: calls.append((gold, api)) or 0)
+    monkeypatch.setattr(tool, "fetch_fragments", lambda ids: pytest.fail(
+        "--annotate-gold must not read the database"))
+    assert tool.main(["--annotate-gold", "--book", "56852",
+                      "--api", "http://x:1"]) == 0
+    (gold, api), = calls
+    assert api == "http://x:1"
+    assert [e["book_id"] for e in gold] == [56852]

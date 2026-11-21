@@ -44,8 +44,11 @@ def annotate(request: Request, book_id: int,
             detail=f"book {book_id} has no text in Postgres — nothing to "
                    f"annotate. Ingest it first: POST /books/{book_id}/ingest")
     body = body or AnnotateIn()
+    params: dict = {"force": body.force}
+    if body.paths is not None:
+        params["paths"] = body.paths
     return _accepted(_store(request).enqueue(
-        kind=JobKind.ANNOTATE, book_id=book_id, params={"force": body.force}))
+        kind=JobKind.ANNOTATE, book_id=book_id, params=params))
 
 
 @router.post("/admin/annotations/backfill", response_model=JobAccepted,

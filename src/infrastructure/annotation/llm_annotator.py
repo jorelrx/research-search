@@ -17,7 +17,11 @@ from infrastructure.llm.base import (
 )
 from shared.exceptions import AnnotatorUnavailable
 
-PROMPT_VERSION = "a1"
+# a1 -> a2 (2026-11-21): a1 measured anchor 99.9%, stance 80% and speaker 75%
+# on 20 gold pairs, below the 85% gate. a2 spells out who holds a position
+# (another's view is `quoted`, an introduction is `editor`) and what a
+# `reductio` is, matching the gold conventions. Bumping it re-annotates all.
+PROMPT_VERSION = "a2"
 
 SYSTEM_PROMPT = """\
 You annotate fragments of public-domain books for a semantic library.
@@ -34,15 +38,45 @@ Rules:
   "culpa por descansar").
 - `text_pt` is the claim paraphrased in one Portuguese sentence. Add no cause
   or conclusion that the passage does not have.
-- `stance` is what the passage does with the claim: `asserts`, `rejects` (a
-  position the passage refuses), `reports` (another's position, reported),
-  `hypothesis`, `example`, or `reductio` (a step of a reduction to absurdity).
-- `speaker` is who actually asserts it: `author`, `translator`, `character`,
-  `editor` (comment by the editor or the introduction), or `quoted` (a cited
-  author; put the name in `speaker_name`, otherwise leave it empty).
 - A claim's `concepts` lists the `label_en` of the concepts it involves.
 - Return only the JSON object required by the schema, with one entry per
   fragment key you were given and no other keys.
+
+`speaker` is who HOLDS the position, not who writes the sentence:
+- `author`: the book's author, in their own voice.
+- `quoted`: a position held by someone other than the writer of the section:
+  a named author cited or paraphrased ("Fechner had already reduced...",
+  "so Hume says..."), an anonymous opponent the writer stages ("they will
+  say...", "one might object...", a reasoning put in quotation marks for
+  someone), or a common opinion the writer sets out to refuse. Put the
+  holder's name in `speaker_name` when the text names one; otherwise leave it
+  empty.
+- `character`: a speaker in a dialogue or a staged scene (Socrates,
+  Thrasymachus, a banqueter).
+- `editor`: the writer of an editorial section (an introduction, a
+  commentary, an editor's note), even when that person also translated the
+  book.
+- `translator`: only the translator's own preface or notes about the
+  translation.
+Tell the section from `breadcrumb` and `role`, checked against the text:
+`voice` is often wrong, and a section stored as an introduction may be the
+author's own preface. In the author's own sections, never use `editor` or
+`translator`.
+
+`stance` is what the passage does with the claim:
+- `asserts`: the speaker puts it forward as true.
+- `rejects`: the passage refuses it. Another's view that the author argues
+  against is `quoted` + `rejects`.
+- `reports`: relayed without a verdict here: a cited author's view, or, in an
+  editorial section, the book author's own view as the editor presents it
+  (`editor` + `reports`). The editor's own judgements are `asserts`.
+- `hypothesis`: put forward to be examined, not affirmed.
+- `example`: an illustration of a point.
+- `reductio`: a step the author takes only to draw an absurd consequence
+  from a view they refuse. An argument that "ends in proving its absolute
+  necessity" against that view is `reductio`, not `asserts`.
+When one sentence carries both the author's verdict and another's view, make
+two claims: the other's view (`quoted`) and the author's verdict (`author`).
 """
 
 _STR = {"type": "string"}

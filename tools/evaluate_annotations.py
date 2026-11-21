@@ -23,7 +23,16 @@ version are the ones measured (`--prompt-version` picks another one).
     python tools/evaluate_annotations.py --book 56852
     python tools/evaluate_annotations.py --json
 
-Read-only: it never writes to the database and never calls a model. Before it
+    python tools/evaluate_annotations.py --annotate-gold   # enqueue, then wait
+
+`--annotate-gold` measures nothing: it asks the running `acervo-api` (`--api`)
+to annotate exactly the gold fragments, one `POST /books/{id}/annotate` per
+gold book with that book's gold paths, and prints the job ids. The API's job
+worker is the one that calls the model; this script never does. Measure once
+the jobs are done. It is how a new prompt version is checked without
+annotating the gold books whole.
+
+Otherwise read-only: it never writes to the database and never calls a model. Before it
 scores anything it checks that every gold anchor is still a literal, unique
 substring of an annotated fragment — a gold set that drifted from the text
 would otherwise measure nothing.
@@ -357,6 +366,71 @@ def fetch_annotations(book_ids: list[int], prompt_version: str | None = None
     return prompt_version, predicted, annotated, runs
 
 
+# --------------------------------------------------------------------------
+# annotating the gold fragments, through the API
+# --------------------------------------------------------------------------
+
+DEFAULT_API = "http://127.0.0.1:8000"
+
+
+def gold_requests(gold: list[dict], api: str = DEFAULT_API) -> list[tuple[str, dict]]:
+    """(url, body) of one `POST /books/{id}/annotate` per gold book, asking
+    for that book's gold paths only."""
+    base = api.rstrip("/")
+    return [(f"{base}/books/{entry['book_id']}/annotate",
+             {"paths": [f["path"] for f in entry["fragments"]]})
+            for entry in gold if entry["fragments"]]
+
+
+def _post(url: str, body: dict) -> dict:
+    import requests
+    response = requests.post(url, json=body, timeout=30)
+    response.raise_for_status()
+    return response.json()
+
+
+def _get(url: str) -> dict:
+    import requests
+    response = requests.get(url, timeout=30)
+    response.raise_for_status()
+    return response.json()
+
+
+def accepts_paths(openapi: dict) -> bool:
+    """Whether the API's `POST /books/{id}/annotate` body has `paths`. A
+    process built before it would ignore the field and annotate whole books."""
+    schema = openapi.get("components", {}).get("schemas", {}).get("AnnotateIn", {})
+    return "paths" in schema.get("properties", {})
+
+
+def annotate_gold(gold: list[dict], api: str = DEFAULT_API, post=_post,
+                  get=_get) -> int:
+    """Enqueues the gold fragments' annotation and prints each job id.
+    1 when a request failed (the others are still sent); 2, sending nothing,
+    when the API does not accept `paths`."""
+    base = api.rstrip("/")
+    try:
+        supported = accepts_paths(get(f"{base}/openapi.json"))
+    except Exception as exc:                                      # noqa: BLE001
+        print(f"GET {base}/openapi.json: {exc}", file=sys.stderr)
+        return 2
+    if not supported:
+        print(f"{base} does not accept `paths` on POST /books/{{id}}/annotate: it "
+              f"would annotate the whole books. Restart it on the current code.",
+              file=sys.stderr)
+        return 2
+    status = 0
+    for url, body in gold_requests(gold, api):
+        try:
+            job_id = post(url, body)["job_id"]
+        except Exception as exc:                                  # noqa: BLE001
+            print(f"POST {url}: {exc}", file=sys.stderr)
+            status = 1
+            continue
+        print(f"{url}  {len(body['paths'])} fragments  job {job_id}")
+    return status
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Measure the LLM annotation against the annotation gold set.")
@@ -365,6 +439,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--prompt-version",
                         help="measure this prompt version (default: the latest run's)")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
+    parser.add_argument("--annotate-gold", action="store_true",
+                        help="enqueue, through the API, the annotation of the gold "
+                             "fragments only, print the job ids and exit")
+    parser.add_argument("--api", default=DEFAULT_API,
+                        help=f"acervo-api base URL for --annotate-gold "
+                             f"(default {DEFAULT_API})")
     args = parser.parse_args(argv)
 
     gold = load_gold()
@@ -373,6 +453,8 @@ def main(argv: list[str] | None = None) -> int:
         if not gold:
             print(f"no gold file for {args.book}", file=sys.stderr)
             return 2
+    if args.annotate_gold:
+        return annotate_gold(gold, args.api)
     book_ids = [e["book_id"] for e in gold]
 
     problems = check_anchors(gold, fetch_fragments(book_ids))
