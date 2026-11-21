@@ -628,17 +628,20 @@ acervo.
 
 Postgres schema and column names are **English**, and so are the enumerated data
 values. `schema_version` is now `'5.0'` and
-`infrastructure/persistence/postgres/schema.sql` declares **32 tables**: 20 of
-data and 12 of vocabulary.
+`infrastructure/persistence/postgres/schema.sql` declares **42 tables**: 27 of
+data and 15 of vocabulary.
 
 **As de dado:** `book`, `author`, `book_author`, `book_language`, `book_shelf`,
 `book_subject`, `book_format`, `book_summary`, `book_toc_entry`, `shelf`,
 `subject`, `division`, `illustration`, `fragment`, `fragment_mark`, `note`,
-`note_reference`, `ingestion`, `job`, `schema_version`.
+`note_reference`, `ingestion`, `job`, `schema_version`, `annotation_run`,
+`fragment_annotation`, `concept`, `concept_alias`, `fragment_concept`, `claim`,
+`claim_concept`.
 
 **As de vocabulário** — `division_role`, `division_type`, `voice`,
 `fragment_type`, `mark_type`, `contribution`, `shelf_kind`, `job_kind`,
-`job_state`, `ingestion_stage`, `ingestion_status`, `language` — são semeadas
+`job_state`, `ingestion_stage`, `ingestion_status`, `language`, `claim_stance`, `claim_speaker`,
+`annotation_status` — são semeadas
 por `INSERT` no próprio `schema.sql`, e **toda coluna `TEXT` que carrega um
 desses valores as referencia por FK**. O Postgres é a única fonte do
 vocabulário: `VocabularyRepository` lê `division_role.editorial` e

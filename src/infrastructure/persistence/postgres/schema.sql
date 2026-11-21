@@ -322,6 +322,102 @@ CREATE TABLE IF NOT EXISTS job (
 );
 CREATE INDEX IF NOT EXISTS job_queue ON job (state, created_at);
 
+-- LLM annotation (Phase 2). Additive: nothing above changes shape, so
+-- schema_version stays '5.0'. Rows reference book(id), NOT fragment: a reingest
+-- deletes and reinserts the book's fragments, and an FK to them would throw the
+-- model's work away. Resume identity is (book_id, path, text_sha, prompt_version).
+INSERT INTO job_kind (kind) VALUES ('annotate'), ('annotate_backfill')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS claim_stance (stance TEXT PRIMARY KEY);
+INSERT INTO claim_stance (stance) VALUES ('asserts'), ('rejects'), ('reports'),
+  ('hypothesis'), ('reductio'), ('example')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS claim_speaker (speaker TEXT PRIMARY KEY);
+INSERT INTO claim_speaker (speaker) VALUES ('author'), ('editor'),
+  ('translator'), ('quoted'), ('character')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS annotation_status (status TEXT PRIMARY KEY);
+INSERT INTO annotation_status (status) VALUES ('running'), ('completed'),
+  ('partial'), ('failed'), ('cancelled')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS annotation_run (
+  id               BIGSERIAL PRIMARY KEY,
+  book_id          INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
+  provider         TEXT NOT NULL,
+  model            TEXT NOT NULL,
+  prompt_version   TEXT NOT NULL,
+  status           TEXT NOT NULL REFERENCES annotation_status(status),
+  started_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at      TIMESTAMPTZ,
+  fragments_total  INTEGER NOT NULL DEFAULT 0,
+  fragments_done   INTEGER NOT NULL DEFAULT 0,
+  fragments_failed INTEGER NOT NULL DEFAULT 0,
+  concepts_kept    INTEGER NOT NULL DEFAULT 0,
+  claims_kept      INTEGER NOT NULL DEFAULT 0,
+  quotes_rejected  INTEGER NOT NULL DEFAULT 0,
+  error            TEXT
+);
+CREATE INDEX IF NOT EXISTS annotation_run_book ON annotation_run (book_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS fragment_annotation (
+  book_id         INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
+  path            TEXT NOT NULL,
+  text_sha        TEXT NOT NULL,
+  prompt_version  TEXT NOT NULL,
+  model           TEXT NOT NULL,
+  run_id          BIGINT REFERENCES annotation_run(id) ON DELETE SET NULL,
+  status          TEXT NOT NULL CHECK (status IN ('ok', 'error')),
+  error           TEXT,
+  annotated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (book_id, path)
+);
+
+CREATE TABLE IF NOT EXISTS concept (
+  id        BIGSERIAL PRIMARY KEY,
+  key       TEXT UNIQUE NOT NULL,
+  label_en  TEXT NOT NULL,
+  label_pt  TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS concept_alias (
+  concept_id  BIGINT NOT NULL REFERENCES concept(id) ON DELETE CASCADE,
+  alias       TEXT NOT NULL,
+  key         TEXT NOT NULL,
+  PRIMARY KEY (concept_id, key)
+);
+CREATE INDEX IF NOT EXISTS concept_alias_key ON concept_alias (key);
+
+CREATE TABLE IF NOT EXISTS fragment_concept (
+  book_id     INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
+  path        TEXT NOT NULL,
+  concept_id  BIGINT NOT NULL REFERENCES concept(id) ON DELETE CASCADE,
+  quote       TEXT NOT NULL,
+  PRIMARY KEY (book_id, path, concept_id)
+);
+
+CREATE TABLE IF NOT EXISTS claim (
+  id            BIGSERIAL PRIMARY KEY,
+  book_id       INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
+  path          TEXT NOT NULL,
+  text_pt       TEXT NOT NULL,
+  stance        TEXT NOT NULL REFERENCES claim_stance(stance),
+  speaker       TEXT NOT NULL REFERENCES claim_speaker(speaker),
+  speaker_name  TEXT NOT NULL DEFAULT '',
+  quote         TEXT NOT NULL,
+  run_id        BIGINT REFERENCES annotation_run(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS claim_fragment ON claim (book_id, path);
+
+CREATE TABLE IF NOT EXISTS claim_concept (
+  claim_id    BIGINT NOT NULL REFERENCES claim(id) ON DELETE CASCADE,
+  concept_id  BIGINT NOT NULL REFERENCES concept(id) ON DELETE CASCADE,
+  PRIMARY KEY (claim_id, concept_id)
+);
+
 CREATE TABLE IF NOT EXISTS schema_version (
   version     TEXT PRIMARY KEY,
   applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
