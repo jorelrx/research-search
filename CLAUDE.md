@@ -379,7 +379,19 @@ perguntas diferentes:
   um aviso e `GET /health` diz `worker: "standby (another process holds the
   worker lock)"`. O mesmo vale para `annotation_run`: `start_run` fecha como
   `failed` ("interrupted (superseded by run N)") um run anterior do livro
-  ainda `running`, o que só é verdade com um worker.
+  ainda `running`, o que só é verdade com um worker. Três limites do lock:
+  - **Um processo de antes do lock não pega lock nenhum** — roda
+    `requeue_running` e o worker como sempre, e rouba jobs do dono. Numa
+    atualização, **pare o processo velho primeiro**, depois suba o novo.
+  - **Se a conexão do lock cair** (restart do Postgres), o lock é liberado em
+    silêncio: o processo continua rodando o worker sem segurá-lo, e um segundo
+    processo que subir depois pega o lock e roda o seu também. Depois de
+    reiniciar o Postgres, reinicie a API.
+  - **Num processo standby, `GET /jobs/{id}/events` não mostra progresso:** o
+    `JobRegistry` é da memória do processo que roda o job, então o SSE do
+    standby só manda heartbeats e, quando o job termina, o frame `state` final.
+    `GET /jobs/{id}` continua certo, porque lê o Postgres (com o atraso da
+    janela de um segundo).
 - **`JobRegistry`, em memória**, é a metade viva — toda mudança de estado em
   resolução total, enquanto o processo existir, e nada além disso. Existe
   porque `GET /jobs/{id}/events` (SSE) precisa reagir a *este* fragmento
@@ -548,8 +560,15 @@ verificada contra o `fragment.text`.
   laço segue. Três livros seguidos com tudo falhado (`annotated == 0 and failed
   > 0`) também param como `AnnotatorUnavailable` — livro pequeno nunca chega a
   três lotes; livro sem nada pendente não mexe na sequência. Resultado: `{"books", "annotated", "claims", "concepts", "failed"?}`.
-- **Rotas:** `POST /books/{id}/annotate` (corpo opcional `{"force": bool}`, job
-  `annotate`, etapa única `1/1 annotate`, 404 sem texto no Postgres),
+- **Uma lista de fragmentos.** `AnnotateBook(book_id, paths=[...])` só anota os
+  fragmentos elegíveis com esses `path` (ainda pulando os já feitos na versão
+  do prompt, salvo `force`). **Não poda**: uma seleção parcial não diz nada
+  sobre os outros fragmentos, e podar apagaria as anotações deles. Path que não
+  nomeia fragmento elegível é ignorado e listado em `unknown_paths` no
+  resultado; com `paths`, `eligible`/`skipped` falam da seleção.
+- **Rotas:** `POST /books/{id}/annotate` (corpo opcional `{"force": bool,
+  "paths": [str]}`, job `annotate`, etapa única `1/1 annotate`, 404 sem texto
+  no Postgres),
   `POST /admin/annotations/backfill` (job `annotate_backfill`),
   `GET /books/{id}/annotations?limit=50` (somente leitura: execuções, contagem de
   fragmentos, conceitos e afirmações; livro sem anotação devolve listas vazias).
@@ -561,7 +580,17 @@ python tools/evaluate_annotations.py                 # todos os livros do gabari
 python tools/evaluate_annotations.py --book 56852    # só um (repetível)
 python tools/evaluate_annotations.py --json          # o relatório em JSON
 python tools/evaluate_annotations.py --prompt-version a1
+python tools/evaluate_annotations.py --annotate-gold  # enfileira os 30 fragmentos
 ```
+
+`--annotate-gold` não mede nem chama modelo: faz, pela API (`--api`, padrão
+`http://127.0.0.1:8000`), um `POST /books/{id}/annotate` por livro do gabarito
+com os `paths` do gabarito daquele livro, imprime os ids dos jobs e sai
+(respeita `--book`). Quem chama a LLM é o worker da API. Antes de enfileirar,
+lê o `/openapi.json` e se recusa (saída 2, nada enviado) se o corpo da rota não
+tiver `paths` — um processo de código anterior ignoraria o campo e anotaria os
+livros inteiros. É o jeito de medir uma versão nova do prompt sem anotar sete
+livros: rode-o, espere os jobs, e meça.
 
 Gabarito: `tests/gold/annotations/<book_id>.json`, 30 fragmentos em 7 livros
 (8 do Bergson 56852, com passos de redução ao absurdo e posições de outros; 8
@@ -619,6 +648,20 @@ Steiner como `translator`; o prefácio do tradutor de Bergson e a nota do editor
 de Steiner como `author`), e o gabarito inclui esses casos de propósito.
 `rejects` quando a posição é recusada no próprio fragmento; `reports` quando é
 apenas relatada, sem veredito ali.
+
+**Versões do prompt.** `a1` foi a primeira medição real (2026-11-21, livros
+56852 e 60333, 20 pares): `anchor_rate` 99,9% (2188/2) passou, mas `stance`
+80% e `speaker` 75% ficaram abaixo do corte. Os desacordos eram de convenção:
+o introdutor-tradutor Hollander lido como `translator`, posições de outros
+(parafraseadas, encenadas, entre aspas) lidas como `author`, e um passo de
+redução ao absurdo lido como `asserts`. `a2` (`PROMPT_VERSION`) escreve no
+prompt as convenções acima — posição de outro é `quoted` com a `stance` do que
+a passagem faz com ela, veredito do autor na mesma frase é outra afirmação, a
+seção editorial é `editor` mesmo quando o organizador traduziu, `translator` só
+no prefácio ou nota do tradutor, a seção lida no `breadcrumb`/`role` e não na
+`voice`, e o que é `reductio` — sem mexer nas regras de citação. Subir a versão
+deixa tudo pendente de novo: meça o `a2` com `--annotate-gold` antes de gastar
+cota com o resto do acervo.
 
 ## A coleção `books`
 
@@ -766,7 +809,8 @@ nova — cada uma tem a sua tabela `job` e o seu worker. Dois processos na
 **mesma** versão (outro `API_PORT`, por exemplo) podem conviver, mas só um roda
 o worker: o primeiro a pegar o advisory lock do database da versão; o outro
 fica standby — lê e enfileira, e o job dele é executado pelo dono do lock (ver
-"Jobs"). Ao trocar, basta
+"Jobs"). Um processo com código de antes do lock não respeita isso: numa
+atualização, pare o velho antes de subir o novo. Ao trocar, basta
 reiniciar a de produção na versão nova. **`acervo infra reset` apaga todas as
 versões**, porque apaga os diretórios de dados.
 

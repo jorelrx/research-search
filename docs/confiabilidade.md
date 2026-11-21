@@ -1,6 +1,9 @@
 # Confiabilidade e verificação
 
-O núcleo do Acervo ingere e recupera passagens sem LLM. O agente em
+O núcleo do Acervo não usa LLM no caminho de leitura: a busca nunca chama
+modelo. A LLM só entra em jobs, na anotação (etapa `7/7 annotate` da
+ingestão, não fatal, e `POST /books/{id}/annotate`), e só grava o que tem
+citação literal conferida por código. O agente em
 `tools/agent/` é um consumidor opcional com modelo local, fora desse núcleo.
 
 ## Substituição e retomada

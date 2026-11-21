@@ -172,7 +172,16 @@ veredictos de `acervo infra status`: `ok`, `DEAD`, `N/256` ou `empty`.
 `worker` é `"running"` no processo que segura o advisory lock de worker da
 versão e `"standby (another process holds the worker lock)"` num segundo
 `acervo-api` da mesma `ACERVO_VERSION`: esse serve leitura e enfileira jobs,
-mas quem os executa é o dono do lock.
+mas quem os executa é o dono do lock. Três limites:
+
+- um `acervo-api` com código de antes do lock não tenta pegá-lo e rouba os jobs
+  do dono — numa atualização, pare o processo velho antes de subir o novo;
+- se a conexão do lock cair (restart do Postgres), o lock some em silêncio e o
+  processo segue rodando o worker; reinicie a API depois de reiniciar o
+  Postgres;
+- no standby, `GET /jobs/{id}/events` não mostra progresso (só heartbeats e o
+  `state` final), porque o progresso vivo fica na memória do dono do lock;
+  `GET /jobs/{id}` continua funcionando.
 
 ## Descoberta (`discover`, `parse`) — nada é escrito
 
@@ -583,11 +592,18 @@ rotas existem para anotar à mão. Detalhes em `CLAUDE.md`, seção "A anotaçã
 
 ### `POST /books/{book_id}/annotate` — anota (ou reanota) um livro
 
-Uma etapa (`1/1 annotate`). Corpo opcional `{"force": true}` reanota também o que
-já estava feito. `404` se o livro não tem texto no Postgres.
+Uma etapa (`1/1 annotate`). Corpo opcional, todos os campos opcionais:
+
+| Campo | O que faz |
+|---|---|
+| `force` | `true` reanota também o que já estava feito na versão atual do prompt |
+| `paths` | lista de `path`: só esses fragmentos (elegíveis) são anotados, e nada é podado; path que não nomeia fragmento elegível é ignorado e volta em `unknown_paths` |
+
+`404` se o livro não tem texto no Postgres.
 
 ```bash
 curl -s -X POST localhost:8000/books/1656/annotate -H "content-type: application/json" -d '{"force": false}'
+curl -s -X POST localhost:8000/books/56852/annotate -H "content-type: application/json" -d '{"paths": ["2.3.5.f2", "2.3.9.f14"]}'
 ```
 
 Job concluído (exemplo ilustrativo): `{"kind":"annotate","state":"completed","result":{"book_id":1656,"eligible":120,"annotated":118,"skipped":0,"failed":2,"concepts":310,"claims":260,"quotes_rejected":9,"anchor_rate":0.97,"pruned":0}, ...}`.
@@ -625,7 +641,18 @@ python tools/evaluate_annotations.py                 # todos os livros do gabari
 python tools/evaluate_annotations.py --book 56852    # só um livro (repetível)
 python tools/evaluate_annotations.py --json          # relatório em JSON
 python tools/evaluate_annotations.py --prompt-version a1   # outra versão do prompt
+python tools/evaluate_annotations.py --annotate-gold        # enfileira só os fragmentos do gabarito
+python tools/evaluate_annotations.py --annotate-gold --api http://127.0.0.1:8001
 ```
+
+`--annotate-gold` não mede: faz um `POST /books/{id}/annotate` com
+`{"paths": [...]}` por livro do gabarito (respeita `--book`), imprime os ids
+dos jobs e sai. Quem chama a LLM é o worker da API. Antes, confere no
+`/openapi.json` que a rota aceita `paths` e, se não aceitar (processo de código
+anterior, que anotaria os livros inteiros), sai com código 2 sem enviar nada.
+Espere os jobs (`GET /jobs/{id}`) e só então meça. A versão atual do prompt é
+`a2`; a `a1` mediu `anchor_rate` 99,9%, `stance` 80% e `speaker` 75% em 20
+pares, abaixo do corte (ver `CLAUDE.md`, "Versões do prompt").
 
 Mede contra `tests/gold/annotations/<book_id>.json` (30 fragmentos, rascunho
 do Claude pendente de revisão humana): `anchor_rate` dos `annotation_run` terminados que registraram fragmentos, `coverage` (afirmações do
