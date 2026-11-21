@@ -202,3 +202,6 @@ class AnnotationRepository:
             """,
             (book_id, path, sha, status, error, run_id),
         )
+        if cursor.rowcount != 1:
+            # Raising rolls back the whole unit, including the rows just written.
+            raise ValueError(f"annotation run {run_id} does not exist")

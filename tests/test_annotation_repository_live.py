@@ -12,14 +12,16 @@ from infrastructure.persistence.postgres.repositories.annotation_repository impo
 )
 
 BOOK_A, BOOK_B = 990_001, 990_002
-SYNTHETIC_KEYS = ("free will", "determinism")
+TEST_PLAIN = "zz test free will 990001"
+TEST_HYPHEN = "ZZ-Test Free-Will 990001"
+TEST_OTHER = "zz test determinism 990001"
 
 
 def _wipe() -> None:
     with connect() as connection:
         connection.execute("DELETE FROM book WHERE id = ANY(%s)", ([BOOK_A, BOOK_B],))
-        connection.execute("DELETE FROM concept WHERE key = ANY(%s)",
-                           (list(SYNTHETIC_KEYS),))
+        # Only concepts carrying the test marker: `concept` is global.
+        connection.execute("DELETE FROM concept WHERE key LIKE 'zz test %% 990001'")
 
 
 @pytest.fixture
@@ -40,7 +42,7 @@ def _count(table: str, book_id: int) -> int:
             f"SELECT count(*) FROM {table} WHERE book_id = %s", (book_id,)).fetchone()[0]
 
 
-def _claim(text: str, concepts=("Free Will",)) -> ClaimDraft:
+def _claim(text: str, concepts=(TEST_PLAIN,)) -> ClaimDraft:
     return ClaimDraft(text, "asserts", "author", "", "a literal quote here", tuple(concepts))
 
 
@@ -48,12 +50,12 @@ def test_concept_resolves_across_books_by_normalised_label(repo) -> None:
     run_a = repo.start_run(BOOK_A, "p", "m", "v1", 1)
     run_b = repo.start_run(BOOK_B, "p", "m", "v1", 1)
     repo.save_fragment(run_a, BOOK_A, "1.p1", "sha", [
-        ConceptDraft("Free Will", "livre-arbítrio", ("arbítrio livre",), "q one two")], [])
+        ConceptDraft(TEST_PLAIN, "livre-arbítrio", ("arbítrio livre",), "q one two")], [])
     repo.save_fragment(run_b, BOOK_B, "1.p1", "sha", [
-        ConceptDraft("free-will", "", ("vontade livre",), "q one two")], [])
+        ConceptDraft(TEST_HYPHEN, "", ("vontade livre",), "q one two")], [])
     with connect() as connection:
         concepts = connection.execute(
-            "SELECT id, label_pt FROM concept WHERE key = 'free will'").fetchall()
+            "SELECT id, label_pt FROM concept WHERE key = 'zz test free will 990001'").fetchall()
         aliases = {r[0] for r in connection.execute(
             "SELECT alias FROM concept_alias WHERE concept_id = %s",
             (concepts[0][0],)).fetchall()}
@@ -72,7 +74,7 @@ def test_save_fragment_replaces_previous_annotation(repo) -> None:
     repo.save_fragment(run, BOOK_A, "1.p1", "sha2", [concept], [_claim("second")])
     summary = repo.summary(BOOK_A)
     assert [c["text_pt"] for c in summary["claims"]] == ["second"]
-    assert summary["claims"][0]["concepts"] == ["Free Will"]
+    assert summary["claims"][0]["concepts"] == [TEST_PLAIN]
     assert repo.done(BOOK_A, "v1") == {"1.p1": "sha2"}
     assert repo.done(BOOK_A, "v2") == {}
 
@@ -93,15 +95,23 @@ def test_prune_drops_vanished_and_changed(repo) -> None:
 def test_delete_book_cascades(repo) -> None:
     run = repo.start_run(BOOK_A, "p", "m", "v1", 1)
     repo.save_fragment(run, BOOK_A, "1.p1", "sha", [
-        ConceptDraft("Determinism", "determinismo", (), "q one two")],
-        [_claim("x", ("Determinism",))])
+        ConceptDraft(TEST_OTHER, "determinismo", (), "q one two")],
+        [_claim("x", (TEST_OTHER,))])
     repo.mark_failed(run, BOOK_A, "1.p2", "sha", "boom")
     repo.finish_run(run, "partial", {"fragments_done": 1, "fragments_failed": 1})
     assert repo.summary(BOOK_A)["fragments"] == {"ok": 1, "error": 1}
     with connect() as connection:
         connection.execute("DELETE FROM book WHERE id = %s", (BOOK_A,))
         remaining = connection.execute(
-            "SELECT count(*) FROM concept WHERE key = 'determinism'").fetchone()[0]
+            "SELECT count(*) FROM concept WHERE key = 'zz test determinism 990001'").fetchone()[0]
     for table in ("annotation_run", "fragment_annotation", "fragment_concept", "claim"):
         assert _count(table, BOOK_A) == 0, table
     assert remaining == 1
+
+
+def test_unknown_run_id_raises_and_saves_nothing(repo) -> None:
+    with pytest.raises(ValueError, match="987654321"):
+        repo.save_fragment(987_654_321, BOOK_A, "1.p1", "sha", [], [])
+    with pytest.raises(ValueError, match="987654321"):
+        repo.mark_failed(987_654_321, BOOK_A, "1.p1", "sha", "boom")
+    assert repo.done(BOOK_A, "v1") == {}
