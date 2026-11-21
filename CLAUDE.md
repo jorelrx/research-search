@@ -445,6 +445,35 @@ ver "Arestas com dois lados" abaixo.
 - **Rotas:** `POST /books/{id}/link` (job `link`), `POST /admin/graph/rebuild`
   (job `graph_rebuild`), `GET /books/{id}/echoes?limit=`.
 
+## A LLM dos jobs (`infrastructure/llm/`)
+
+Só jobs chamam modelo gerativo; a busca nunca. `chat_model()`
+(`infrastructure/llm/factory.py`) é o único lugar que mapeia
+`RESEARCH_LLM_PROVIDER` para um adaptador, todos com o mesmo
+`complete(messages, schema=None) -> Completion`:
+
+- **`codex`** (padrão, modelo `gpt-6.2-sol`) — HTTP direto em
+  `chatgpt.com/backend-api/codex/responses`, o mesmo transporte que o
+  forge-videos usa para o roteiro (`FORGE_CODEX_TRANSPORT=native`). Lê e
+  renova **no lugar** o login oficial do Codex (`~/.codex/auth.json`,
+  `RESEARCH_CODEX_AUTH_FILE`), com o mesmo `<arquivo>.lock` (`filelock`) do
+  forge, para os dois projetos nunca girarem o refresh token ao mesmo tempo.
+  Não passa pelo `codex exec`: medido em 2026-11-20, o CLI devolve
+  `model_not_found` para `gpt-6.2-sol`/`gpt-6.1-sol` mesmo logado de novo,
+  e o endpoint serve os dois. `store=false`, sem ferramentas, sem
+  `temperature`; resposta de outro modelo, incompleta ou vazia é erro.
+- **`lm-studio`** — `/chat/completions` OpenAI-compatible em `LM_STUDIO_URL`,
+  com `requests` (o pacote `openai` é só extra do `tools/agent`).
+- **`claude`** — `claude -p` com a assinatura, com as flags que o forge
+  mediu (`--safe-mode`, `--tools=`), chaves de API herdadas removidas do
+  ambiente. Nunca token extraído: o login da assinatura Anthropic só pode ser
+  usado pelas ferramentas da Anthropic.
+
+Falha é tipada (`LLMAuthError`, `LLMUsageLimitError`, `LLMError`), sem retry
+que gaste cota e sem fallback para outro modelo ou API paga.
+`python tools/check_llm.py [--provider X] [--model Y]` faz uma chamada de
+texto e uma de JSON — custa duas chamadas da cota.
+
 ## A coleção `books`
 
 Uma segunda coleção no Qdrant, `books` (`settings().books_collection`,

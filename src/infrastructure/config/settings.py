@@ -34,6 +34,14 @@ ACERVO_VERSION = "1.0.1"
 LEGACY_VERSION = "1.0"
 _VERSION = re.compile(r"\d+\.\d+(?:\.\d+)?")
 
+# The model each RESEARCH_LLM_PROVIDER uses when RESEARCH_LLM_MODEL is unset.
+# `gpt-6.2-sol` is the model the user chose for the acervo (spec D2).
+LLM_DEFAULT_MODELS = {
+    "codex": "gpt-6.2-sol",
+    "lm-studio": "qwen3.8-9b-distill",
+    "claude": "claude-opus-5-5",
+}
+
 
 def _text(key: str, default: str) -> str:
     return os.getenv(key, default)
@@ -75,6 +83,19 @@ class Settings:
     echo_k: int = field(default_factory=lambda: _integer("ECHO_K", 5))
     echo_min_score: float = field(default_factory=lambda: _real("ECHO_MIN_SCORE", 0.55))
     echo_min_words: int = field(default_factory=lambda: _integer("ECHO_MIN_WORDS", 40))
+
+    # Generative model for the annotation jobs — never the read path. The
+    # provider is the user's choice (spec D2); `codex` goes over the same HTTP
+    # transport forge-videos uses, on the official Codex login file.
+    llm_provider: str = field(default_factory=lambda: _text(
+        "RESEARCH_LLM_PROVIDER", "codex"))
+    llm_model: str = field(default_factory=lambda: _text("RESEARCH_LLM_MODEL", ""))
+    llm_timeout: float = field(default_factory=lambda: _real("RESEARCH_LLM_TIMEOUT", 180.0))
+    codex_auth_file: Path = field(default_factory=lambda: Path(_text(
+        "RESEARCH_CODEX_AUTH_FILE", str(Path.home() / ".codex" / "auth.json"))))
+    lm_studio_url: str = field(default_factory=lambda: _text(
+        "LM_STUDIO_URL", "http://localhost:1234/v1"))
+    claude_bin: str = field(default_factory=lambda: _text("CLAUDE_BIN", "claude"))
 
     # models
     embedding_model: str = field(default_factory=lambda: _text(
@@ -179,6 +200,11 @@ class Settings:
             raise ValueError(
                 f"ACERVO_VERSION must look like 1.0 or 1.0.1, got "
                 f"{self.acervo_version!r}")
+
+    @property
+    def llm_resolved_model(self) -> str:
+        """`RESEARCH_LLM_MODEL`, or the provider's default when unset."""
+        return self.llm_model or LLM_DEFAULT_MODELS.get(self.llm_provider, "")
 
     @property
     def _store_suffix(self) -> str:

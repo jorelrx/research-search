@@ -176,8 +176,8 @@ Seguindo as camadas do projeto:
   verifica âncora → grava), `RelateClaims` (pares de `ECHOES` → relação),
   `ProjectGraph` (Postgres → Neo4j). Mesmo `ProgressReporter` dos outros jobs.
 - `infrastructure/llm/` — adaptador do `Annotator` sobre um endpoint
-  OpenAI-compatible (LM Studio local por padrão; ver decisão D2), saída
-  estruturada por JSON Schema, com retry curto.
+  `infrastructure/llm.factory.chat_model` (provider por configuração; ver
+  decisão D2), saída estruturada por JSON Schema, sem retry que gaste cota.
 - `infrastructure/persistence/neo4j/` — driver e repositórios; `postgres/` ganha
   as tabelas de anotação.
 - `presentation/` — jobs `annotate` e `relate` no `JobWorker`; endpoints de
@@ -291,12 +291,19 @@ caem ≥ 50% e rodadas de revisão caem.
 - **D2 — Provider selecionável.** A anotação roda por `lm-studio`, `codex` ou
   `claude`, escolhido pelo usuário em configuração (`RESEARCH_LLM_PROVIDER`,
   `RESEARCH_LLM_MODEL`). Modelo ativo pedido: **`gpt-6.2-sol`** via `codex`.
-  Constatado em 2026-11-20: o `codex` CLI desta máquina está logado na conta
-  ChatGPT, que recusa `gpt-6.2-sol` (`model_not_found`); o modelo aparece só
-  para a identidade do Codex desktop. Resolver antes da Fase 2 — reautenticar o
-  CLI ou escolher um modelo que a conta aceite (`gpt-6-astra`, `gpt-5.6-sol`).
-  `codex` e `claude` vão sempre pelos CLIs oficiais (`codex exec`, `claude -p`),
-  nunca por token extraído, no mesmo espírito do forge.
+  Constatado em 2026-11-20: o `codex` CLI recusa `gpt-6.2-sol` e
+  `gpt-6.1-sol` (`model_not_found`) mesmo depois de um `codex login` novo,
+  enquanto o endpoint Codex chamado por HTTP com o mesmo login serve os dois.
+  **Decisão revista no mesmo dia, a pedido do usuário: o `codex` usa o
+  transporte do forge-videos** (`FORGE_CODEX_TRANSPORT=native`) — HTTP direto
+  em `chatgpt.com/backend-api/codex/responses`, lendo e renovando o login
+  oficial em `~/.codex/auth.json` no lugar (sem copiar, com o mesmo lock do
+  forge), `store=false`, sem ferramentas, resposta de outro modelo é erro.
+  Implementado em `infrastructure/llm/` (`codex.py`, `codex_auth.py`),
+  conferido com `python tools/check_llm.py`. `claude` continua só pelo CLI
+  oficial (`claude -p`): o login da assinatura Anthropic só pode ser usado
+  pelas ferramentas da Anthropic. `lm-studio` é o endpoint OpenAI-compatible
+  local.
 - **D3 — A anotação é uma etapa da ingestão.** `POST /books/{id}/ingest` ganha
   uma etapa de anotação depois dos vetores. Os livros já ingeridos são
   anotados por um job de backfill que o worker processa **em sequência**, um
