@@ -204,7 +204,7 @@ data: {"id":"908745b82703","kind":"ingest","state":"completed","book_id":2680,
 milissegundos e `skipped: true`. Um livro novo emite vários `event: progress`
 primeiro — um por fragmento/etapa — antes do `event: state` final.)
 
-As cinco etapas de um ingest que roda de verdade, na ordem de `stages`:
+As sete etapas de um ingest que roda de verdade, na ordem de `stages`:
 
 1. **fetch and parse** — baixa o livro do Gutendex/Project Gutenberg e parseia
    com o parser em `infrastructure/parsing` (contrato V5, árvore de divisões
@@ -221,6 +221,15 @@ As cinco etapas de um ingest que roda de verdade, na ordem de `stages`:
 5. **book vector** — monta o texto de catálogo (título, autores, assuntos) a
    partir do que a etapa 3 acabou de gravar, codifica um vetor e escreve na
    coleção `books` — o que faz `GET /books/search` funcionar para este livro.
+6. **graph** — liga os fragmentos do livro aos dos outros no grafo derivado
+   (Neo4j). Não é fatal: se o Neo4j estiver fora, o livro fica `completed` e
+   `POST /books/{id}/link` refaz depois.
+7. **annotate** — a LLM extrai conceitos e afirmações dos fragmentos, e só
+   fica o que traz uma citação literal conferida no texto. Também não é
+   fatal: com o provider fora (login ou cota), o livro continua pesquisável e a
+   anotação fica pendente — `POST /books/{id}/annotate` refaz, e
+   `POST /admin/annotations/backfill` anota o acervo inteiro. Desligue a
+   etapa com `ANNOTATE_ON_INGEST=false` no `.env`.
 
 **Porta de cobertura de 90%:** se `text_coverage < MIN_COVERAGE` (padrão 0.90,
 configurável em `.env`), o job **para na etapa 1** e nada é gravado — o job

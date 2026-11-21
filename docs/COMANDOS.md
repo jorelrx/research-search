@@ -115,11 +115,14 @@ Saída real:
 
 ```
 POST     /admin/book-vectors/backfill
+POST     /admin/annotations/backfill
 POST     /admin/graph/rebuild
 GET      /books
 GET      /books/search
 GET      /books/{book_id}
 DELETE   /books/{book_id}
+POST     /books/{book_id}/annotate
+GET      /books/{book_id}/annotations
 GET      /books/{book_id}/divisions
 GET      /books/{book_id}/echoes
 GET      /books/{book_id}/fragments/{path}
@@ -458,8 +461,8 @@ data: {"id":"908745b82703","kind":"ingest","state":"completed","book_id":2680,
 
 Um ingest real (não pulado) emite `event: progress` a cada fragmento/etapa
 antes do `event: state` final, com `stages` cheio de
-`["1/5 fetch and parse", "2/5 fragment", "3/5 text to Postgres",
-"4/5 vectors to Qdrant", "5/5 book vector"]`. Cobertura abaixo de
+`["1/7 fetch and parse", "2/7 fragment", "3/7 text to Postgres",
+"4/7 vectors to Qdrant", "5/7 book vector", "6/7 graph", "7/7 annotate"]`. Cobertura abaixo de
 `MIN_COVERAGE` (padrão 90%) sem `{"allow_low_coverage": true}` termina o job em `failed`
 com o erro pedindo exatamente esse corpo.
 
@@ -522,7 +525,7 @@ curl -s -X POST "localhost:8000/admin/book-vectors/backfill?all=false"
 ## O grafo derivado (`link`, `graph/rebuild`, `echoes`)
 
 O Neo4j é derivado: só guarda o que Postgres e Qdrant permitem recomputar.
-A etapa `6/6 graph` da ingestão já liga o livro; estas rotas existem para
+A etapa `6/7 graph` da ingestão já liga o livro; estas rotas existem para
 religar à mão. Detalhes em `CLAUDE.md`, seção "O grafo derivado (Neo4j)".
 
 ### `POST /books/{book_id}/link` — religa um livro
@@ -565,6 +568,49 @@ curl -s -X POST localhost:8000/admin/graph/rebuild
 `failed` só aparece se algum livro falhou (id -> mensagem); os demais são ligados
 normalmente. `DELETE /jobs/{id}` cancela o job em andamento.
 
+## A anotação por LLM (`annotate`, `annotations/backfill`, `annotations`)
+
+Conceitos e afirmações de cada fragmento, gravados só com citação literal
+conferida. A etapa `7/7 annotate` da ingestão já anota o livro (desligável com
+`ANNOTATE_ON_INGEST=false`; uma falha do provider não derruba a ingestão); estas
+rotas existem para anotar à mão. Detalhes em `CLAUDE.md`, seção "A anotação
+(Fase 2)". A busca nunca chama modelo.
+
+### `POST /books/{book_id}/annotate` — anota (ou reanota) um livro
+
+Uma etapa (`1/1 annotate`). Corpo opcional `{"force": true}` reanota também o que
+já estava feito. `404` se o livro não tem texto no Postgres.
+
+```bash
+curl -s -X POST localhost:8000/books/1656/annotate -H "content-type: application/json" -d '{"force": false}'
+```
+
+Job concluído (exemplo ilustrativo): `{"kind":"annotate","state":"completed","result":{"book_id":1656,"eligible":120,"annotated":118,"skipped":0,"failed":2,"concepts":310,"claims":260,"quotes_rejected":9,"anchor_rate":0.97,"pruned":0}, ...}`.
+
+### `POST /admin/annotations/backfill` — anota o acervo inteiro
+
+Um livro por vez, numa etapa só (`1/1 annotate books`). Se o provider esgotar a
+cota ou perder o login, o job termina `failed` com a mensagem e os livros já
+feitos ficam; relançar continua de onde parou, sem repetir chamadas.
+
+```bash
+curl -s -X POST localhost:8000/admin/annotations/backfill
+```
+
+Resultado (exemplo ilustrativo): `{"books":36,"annotated":9200,"claims":7400,"concepts":8100}`,
+com `failed: {"<id>": "<erro>"}` para livros que falharam por outro motivo.
+
+### `GET /books/{book_id}/annotations?limit=<N>` — o que foi gravado
+
+Somente leitura. Devolve as últimas execuções (`runs`), a contagem de
+fragmentos (`fragments.ok`/`fragments.error`), os conceitos mais frequentes e as
+afirmações com `stance`, `speaker` e a `quote` literal. `404` se o livro não
+existe; livro sem anotação responde `200` com listas vazias e `runs: []`.
+
+```bash
+curl -s "localhost:8000/books/1656/annotations?limit=2"
+```
+
 ### `GET /books/{book_id}/echoes?limit=<N>` — ecos do livro
 
 Leitura direta (sem job). `limit` de 1 a 500, padrão 50, do maior score para o
@@ -599,7 +645,7 @@ mesmo:
 | parâmetro | valores | o que restringe |
 |---|---|---|
 | `state` | `queued`, `running`, `completed`, `failed`, `cancelled` | o estado |
-| `kind` | `ingest`, `reindex`, `backfill`, `link`, `graph_rebuild` | o tipo de trabalho |
+| `kind` | `ingest`, `reindex`, `backfill`, `link`, `graph_rebuild`, `annotate`, `annotate_backfill` | o tipo de trabalho |
 | `book_id` | um id de livro | os jobs daquele livro |
 
 ```bash

@@ -42,8 +42,8 @@ class FakeStore:
 
 def _job(job_id="j1", state=JobState.RUNNING) -> Job:
     return Job(id=job_id, kind="ingest", state=state, book_id=2680,
-               stages=["1/6 fetch and parse", "2/6 fragment"],
-               stage="2/6 fragment", stage_index=1, done=812, total=1204,
+               stages=["1/7 fetch and parse", "2/7 fragment"],
+               stage="2/7 fragment", stage_index=1, done=812, total=1204,
                detail="encoding 3.2.p11")
 
 
@@ -62,9 +62,9 @@ def test_a_job_reports_its_stage_and_counts(client, monkeypatch) -> None:
     _install(monkeypatch, FakeStore([_job()]))
     body = client.get("/jobs/j1").json()
     assert body["state"] == "running"
-    assert body["stage"] == "2/6 fragment"
+    assert body["stage"] == "2/7 fragment"
     assert (body["done"], body["total"]) == (812, 1204)
-    assert body["stages"][0] == "1/6 fetch and parse"
+    assert body["stages"][0] == "1/7 fetch and parse"
 
 
 def test_an_unknown_job_is_404(client, monkeypatch) -> None:
@@ -124,7 +124,7 @@ def test_a_disconnecting_subscriber_does_not_wipe_the_snapshot_for_another() -> 
 
     store = FakeStore([_job(state=JobState.RUNNING)])
     registry = JobRegistry()
-    registry.put("j1", {"stage": "2/6 fragment", "done": 812})
+    registry.put("j1", {"stage": "2/7 fragment", "done": 812})
 
     first = _stream_job_events("j1", store, registry)
     next(first)  # subscribes, then yields the initial snapshot as "progress"

@@ -1,0 +1,58 @@
+"""What the annotation routes accept and return."""
+from __future__ import annotations
+
+from datetime import datetime
+
+from pydantic import BaseModel
+
+
+class AnnotateIn(BaseModel):
+    force: bool = False
+    """Annotate every eligible fragment again, even those already done under
+    the current prompt version."""
+
+
+class RunOut(BaseModel):
+    id: int
+    provider: str
+    model: str
+    prompt_version: str
+    status: str
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    fragments_total: int = 0
+    fragments_done: int = 0
+    fragments_failed: int = 0
+    concepts_kept: int = 0
+    claims_kept: int = 0
+    quotes_rejected: int = 0
+    error: str | None = None
+
+
+class FragmentCountsOut(BaseModel):
+    ok: int = 0
+    error: int = 0
+
+
+class ConceptOut(BaseModel):
+    label_en: str
+    label_pt: str | None = None
+    fragments: int
+
+
+class ClaimOut(BaseModel):
+    path: str
+    text_pt: str
+    stance: str
+    speaker: str
+    speaker_name: str | None = None
+    quote: str
+    concepts: list[str] = []
+
+
+class AnnotationsOut(BaseModel):
+    book_id: int
+    runs: list[RunOut]
+    fragments: FragmentCountsOut
+    concepts: list[ConceptOut]
+    claims: list[ClaimOut]

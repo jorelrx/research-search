@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
+from application.annotation.annotate_book import AnnotateBook
 from application.chunking.chunk_book import ChunkBook
 from application.chunking.slice_windows import SliceWindows
 from application.documents.discover_books import DiscoverBooks
@@ -23,11 +24,16 @@ from domain.chunking.chunking_policy import ChunkingPolicy, WindowPolicy
 from domain.embeddings.ports import EmbeddingModel
 from shared.contracts.progress import NullProgress, ProgressReporter
 from infrastructure.config.settings import settings
+from infrastructure.annotation.llm_annotator import LLMAnnotator
 from infrastructure.embeddings.bge_m3 import BgeM3
 from infrastructure.embeddings.bge_reranker import BgeReranker
 from infrastructure.gutendex.client import GutendexSource
+from infrastructure.llm.factory import chat_model
 from infrastructure.logging.unanswered_log import FileUnansweredLog
 from infrastructure.parsing.gutenberg_parser import GutenbergParser
+from infrastructure.persistence.postgres.repositories.annotation_repository import (
+    AnnotationRepository,
+)
 from infrastructure.persistence.postgres.repositories.book_repository import BookRepository
 from infrastructure.persistence.postgres.repositories.fragment_repository import (
     FragmentRepository,
@@ -78,6 +84,11 @@ class Container:
     echo_reader: GraphRepository
     # The same repository as a writer: the rebuild wipes the version with it.
     graph: GraphRepository
+    # Same split as the linkers: the `annotate` job opens its own stage, stage 7
+    # of the ingest and the backfill loop run inside one their caller opened.
+    annotate_book: AnnotateBook
+    annotate_book_inline: AnnotateBook
+    annotations: AnnotationRepository
 
 
 def build(progress: ProgressReporter | None = None,
@@ -119,6 +130,21 @@ def build(progress: ProgressReporter | None = None,
     link_echoes = linker(own_stages=True)
     link_echoes_inline = linker(own_stages=False)
 
+    # Building the chat model makes no network call: a missing login only
+    # shows up when a job actually annotates.
+    annotations = AnnotationRepository()
+    annotator = LLMAnnotator(chat_model())
+
+    def annotator_use_case(own_stages: bool) -> AnnotateBook:
+        return AnnotateBook(
+            fragments=fragments, annotator=annotator, store=annotations,
+            min_words=s.annotate_min_words, batch_words=s.annotate_batch_words,
+            batch_max=s.annotate_batch_max, progress=progress,
+            own_stages=own_stages)
+
+    annotate_book = annotator_use_case(own_stages=True)
+    annotate_book_inline = annotator_use_case(own_stages=False)
+
     remove_book = RemoveBook(
         vectors=FragmentVectorRepository(), fragments=fragments, books=books,
         book_vectors=book_vectors, graph=graph,
@@ -155,6 +181,7 @@ def build(progress: ProgressReporter | None = None,
         min_coverage=s.min_coverage, notes=notes, progress=progress,
         unit_of_work=PostgresUnitOfWork(),
         link_echoes=link_echoes_inline,
+        annotate_book=annotate_book_inline if s.annotate_on_ingest else None,
     )
 
     # A rebuild reads the text Postgres already holds and distrusts what
@@ -200,4 +227,7 @@ def build(progress: ProgressReporter | None = None,
         link_echoes_inline=link_echoes_inline,
         echo_reader=graph,
         graph=graph,
+        annotate_book=annotate_book,
+        annotate_book_inline=annotate_book_inline,
+        annotations=annotations,
     )

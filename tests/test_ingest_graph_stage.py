@@ -27,9 +27,9 @@ def test_graph_stage_runs_after_vectors_and_reports_echoes() -> None:
 
     assert result["echoes"] == 7
     labels = [c[1] for c in progress.calls if c[0] == "begin_stage"]
-    assert labels[-1] == "6/6 graph" == _STAGE_LABELS[-1]
-    assert len(labels) == 6
-    assert progress.names().count("end_stage") == 6
+    assert labels[5] == "6/7 graph" == _STAGE_LABELS[5]
+    assert len(labels) == 7
+    assert progress.names().count("end_stage") == 7
 
 
 def test_graph_stage_failure_keeps_the_book_completed() -> None:
@@ -43,7 +43,7 @@ def test_graph_stage_failure_keeps_the_book_completed() -> None:
 
     assert result["graph"].startswith("failed:")
     assert ("completed", "ok") in [(s, st) for s, st in ingest.state.marks]
-    assert progress.names().count("end_stage") == 6
+    assert progress.names().count("end_stage") == 7
     assert any(c[0] == "note" and c[1].startswith("graph: failed")
                for c in progress.calls)
 

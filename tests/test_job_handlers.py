@@ -80,7 +80,8 @@ def test_backfill_encodes_only_the_books_without_a_vector() -> None:
 def test_every_kind_has_a_handler() -> None:
     handlers = build_handlers(FakeContainer())
     assert set(handlers) == {JobKind.INGEST, JobKind.REINDEX, JobKind.BACKFILL,
-                           JobKind.LINK, JobKind.GRAPH_REBUILD}
+                           JobKind.LINK, JobKind.GRAPH_REBUILD,
+                           JobKind.ANNOTATE, JobKind.ANNOTATE_BACKFILL}
 
 
 class _Linker:

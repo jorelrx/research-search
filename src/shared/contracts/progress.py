@@ -7,7 +7,7 @@ presentation.progress.rich_reporter).
 
 Lifecycle rule: whoever knows a stage's *name and numbering* opens and closes
 it (`begin_stage`/`end_stage`); whatever runs inside that stage only reports
-its own count (`set_total`/`advance`). That keeps `2/6` from being spelled in
+its own count (`set_total`/`advance`). That keeps `2/7` from being spelled in
 two places, and keeps use cases callable outside the CLI.
 """
 from __future__ import annotations

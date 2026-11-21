@@ -21,15 +21,16 @@ from shared.contracts.unit_of_work import NullUnitOfWork, UnitOfWork
 from shared.exceptions import InsufficientCoverage, JobCancelled
 
 # Kept short on purpose: a long label squeezes the bar's own columns, and the
-# panel shows all six at once. Stage 6 is derived data: its failure never
-# undoes the book.
+# panel shows all seven at once. Stages 6 and 7 are derived data: their
+# failure never undoes the book.
 _STAGE_LABELS = (
-    "1/6 fetch and parse",
-    "2/6 fragment",
-    "3/6 text to Postgres",
-    "4/6 vectors to Qdrant",
-    "5/6 book vector",
-    "6/6 graph",
+    "1/7 fetch and parse",
+    "2/7 fragment",
+    "3/7 text to Postgres",
+    "4/7 vectors to Qdrant",
+    "5/7 book vector",
+    "6/7 graph",
+    "7/7 annotate",
 )
 
 class BookStructureWriter(Protocol):
@@ -61,7 +62,7 @@ class IngestBook:
     min_coverage: float
     notes: NoteWriter | None = None
     # Owns the stage lifecycle. `store_vectors` shares this reporter but only
-    # advances inside the stage opened for it here — the `n/6` numbering lives
+    # advances inside the stage opened for it here — the `n/7` numbering lives
     # in one place.
     progress: ProgressReporter = field(default_factory=NullProgress)
     # Spans the three writes of stage 3 (book, structure, fragments) so they
@@ -70,11 +71,15 @@ class IngestBook:
     # Stage 6: links the book's fragments to the rest of the acervo in the
     # derived graph. Wired with `own_stages=False` (this class owns the stage).
     link_echoes: Callable[[int], int] | None = None
+    # Stage 7: concepts and claims by LLM. Like the graph it runs after the
+    # book is `completed` and its failure never undoes it. Wired with
+    # `own_stages=False`; a provider outage leaves the annotation pending.
+    annotate_book: Callable[[int], dict] | None = None
 
     def __call__(self, book_id: int, reingest: bool = False,
                  allow_low_coverage: bool = False) -> dict:
         # Decided before anything is planned: a skipped book should not leave
-        # six pending stages drawn on the panel.
+        # seven pending stages drawn on the panel.
         decision = self._decide(book_id, reingest)
         if decision == "skip":
             self.progress.note(f"book {book_id} already ingested · skipped")
@@ -174,6 +179,23 @@ class IngestBook:
         except Exception as error:                                     # noqa: BLE001
             self.progress.note(f"graph: failed: {error}")
             result["graph"] = f"failed: {error}"
+        finally:
+            self.progress.end_stage(summary)
+
+        self.progress.begin_stage(_STAGE_LABELS[6])
+        summary = ""
+        try:
+            if self.annotate_book is None:
+                self.progress.note("annotation: not configured")
+            else:
+                result["annotation"] = self.annotate_book(book_id)
+                summary = (f"{result['annotation'].get('annotated', 0)} fragments"
+                           f" annotated")
+        except JobCancelled:
+            raise
+        except Exception as error:                                     # noqa: BLE001
+            self.progress.note(f"annotation: failed: {error}")
+            result["annotation"] = f"failed: {error}"
         finally:
             self.progress.end_stage(summary)
 

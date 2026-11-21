@@ -2,7 +2,7 @@
 
 Each handler does two things and no more: rebind the use case to this job's
 reporter, and run it. The use cases themselves are untouched by the whole
-conversion — `IngestBook` still owns its six stage labels, `StoreVectors` still
+conversion — `IngestBook` still owns its seven stage labels, `StoreVectors` still
 only counts inside whatever stage its caller opened.
 
 FlagEmbedding does not declare itself thread-safe, and a search handler on the
@@ -19,7 +19,7 @@ import copy
 
 from domain.jobs.job import Job, JobKind
 
-from shared.exceptions import JobCancelled
+from shared.exceptions import AnnotatorUnavailable, JobCancelled
 
 from .progress import JobProgress
 
@@ -123,9 +123,46 @@ def build_handlers(container) -> dict:
             result["failed"] = failed
         return result
 
+    def annotate(job: Job, progress: JobProgress) -> dict:
+        use_case = _with_progress(container.annotate_book, progress)
+        return use_case(job.book_id, force=bool(job.params.get("force", False)))
+
+    def annotate_backfill(job: Job, progress: JobProgress) -> dict:
+        """Every book, one at a time, inside a single stage this handler opens
+        (so the use case runs with `own_stages=False`). A provider that is out
+        of quota or logged out stops the loop and fails the job: books already
+        done stay, and a rerun skips them (the use case resumes by text hash).
+        Any other failure is recorded per book and the loop goes on."""
+        annotator = _with_progress(container.annotate_book_inline, _DetailOnly(progress))
+        book_ids = container.book_ids()
+        progress.plan(["1/1 annotate books"])
+        progress.begin_stage("1/1 annotate books", total=len(book_ids))
+        totals = {"annotated": 0, "claims": 0, "concepts": 0}
+        failed = {}
+        try:
+            for book_id in book_ids:
+                progress.detail(f"annotating book {book_id}")
+                try:
+                    outcome = annotator(book_id)
+                    for key in totals:
+                        totals[key] += outcome.get(key, 0)
+                except (JobCancelled, AnnotatorUnavailable):
+                    raise
+                except Exception as error:                             # noqa: BLE001
+                    failed[book_id] = str(error)
+                progress.advance()
+        finally:
+            progress.end_stage()
+        result = {"books": len(book_ids), **totals}
+        if failed:
+            result["failed"] = failed
+        return result
+
     return {JobKind.INGEST: ingest, JobKind.REINDEX: reindex,
             JobKind.BACKFILL: backfill, JobKind.LINK: link,
-            JobKind.GRAPH_REBUILD: graph_rebuild}
+            JobKind.GRAPH_REBUILD: graph_rebuild,
+            JobKind.ANNOTATE: annotate,
+            JobKind.ANNOTATE_BACKFILL: annotate_backfill}
 
 
 def _with_progress(use_case, progress):
@@ -156,7 +193,7 @@ def _with_progress(use_case, progress):
         return clone
 
     clone = _rebind(use_case)
-    for name in ("store_vectors", "fetch_book", "link_echoes", "source"):
+    for name in ("store_vectors", "fetch_book", "link_echoes", "annotate_book", "source"):
         inner = getattr(clone, name, None)
         if inner is not None and hasattr(inner, "progress"):
             inner = _rebind(inner)

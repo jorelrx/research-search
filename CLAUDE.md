@@ -234,7 +234,7 @@ never fails.
   `POST /books/{id}/ingest` refuses the book unless the body sends
   `{"allow_low_coverage": true}`.
 
-## The pipeline behind `POST /books/{id}/ingest` (six stages)
+## The pipeline behind `POST /books/{id}/ingest` (seven stages)
 
 `IngestBook` (`application/ingestion/ingest_book.py`), assembled by
 `presentation/container.py`:
@@ -270,8 +270,8 @@ never fails.
    caminho.
 
 The stage labels reported through the job (`GET /jobs/{id}`, or streamed live by
-`GET /jobs/{id}/events`) are `1/6 fetch and parse`, `2/6 fragment`, `3/6 text to
-Postgres`, `4/6 vectors to Qdrant`, `5/6 book vector`, `6/6 graph` — the numbering lives in
+`GET /jobs/{id}/events`) are `1/7 fetch and parse`, `2/7 fragment`, `3/7 text to
+Postgres`, `4/7 vectors to Qdrant`, `5/7 book vector`, `6/7 graph`, `7/7 annotate` — the numbering lives in
 `_STAGE_LABELS` in `ingest_book.py` and nowhere else.
 
 `IngestBook` lê `ingestion` antes de iniciar: um livro `completed` com as mesmas
@@ -399,7 +399,7 @@ ver "Arestas com dois lados" abaixo.
   (a `ACERVO_VERSION`) e toda instrução filtra por ele; `constraints.cypher`
   declara constraints compostas `(v, id)` / `(v, key)`. Duas versões convivem
   sem se ver. `GraphRepository(version=None)` usa a versão do processo.
-- **Etapa 6 da ingestão (`6/6 graph`) não é fatal.** O livro é marcado
+- **Etapa 6 da ingestão (`6/7 graph`) não é fatal.** O livro é marcado
   `completed` *antes* dela: se o Neo4j estiver fora, a ingestão termina e o
   grafo se conserta depois com `POST /books/{id}/link`.
 - **Arestas com dois lados.** O kNN do Qdrant é assimétrico: um par de
@@ -473,6 +473,54 @@ Falha é tipada (`LLMAuthError`, `LLMUsageLimitError`, `LLMError`), sem retry
 que gaste cota e sem fallback para outro modelo ou API paga.
 `python tools/check_llm.py [--provider X] [--model Y]` faz uma chamada de
 texto e uma de JSON — custa duas chamadas da cota.
+
+## A anotação (Fase 2)
+
+Conceitos e afirmações tipadas de cada fragmento, produzidos por LLM e **só
+gravados depois de conferidos por código**: a regra D1 vale aqui — a busca nunca
+chama modelo, e nada que o modelo devolveu entra sem uma citação literal
+verificada contra o `fragment.text`.
+
+- **Quem anota.** `AnnotateBook` (`application/annotation`) seleciona os
+  fragmentos (`indexable`, `word_count >= ANNOTATE_MIN_WORDS`, `role` em
+  `ANNOTATED_ROLES`), manda lotes ao `Annotator` (`LLMAnnotator`,
+  `infrastructure/annotation`, sobre o `chat_model()` selecionável) e grava via
+  `AnnotationRepository`. Lotes: até `ANNOTATE_BATCH_MAX` fragmentos ou
+  `ANNOTATE_BATCH_WORDS` palavras.
+- **Tabelas** (aditivas, `schema_version` continua `'5.0'`): `annotation_run`,
+  `fragment_annotation`, `concept`, `concept_alias`, `fragment_concept`, `claim`,
+  `claim_concept`, mais os vocabulários `claim_stance`, `claim_speaker` e
+  `annotation_status`. Referenciam `book(id) ON DELETE CASCADE`, **não**
+  `fragment`: o reingest apaga e reinsere os fragmentos, e um FK jogaria fora o
+  trabalho da LLM. O `concept` é global e resolvido pelo rótulo normalizado
+  ("Free Will" e "free-will" são um conceito só).
+- **Âncora literal.** Toda `claim` carrega uma `quote` que precisa ser
+  substring do texto do fragmento depois da normalização (NFKC, casefold,
+  aspas e travessões unificados, espaços colapsados), com no mínimo 3 palavras.
+  Falhou, ou `stance`/`speaker` fora do vocabulário: descartada e contada em
+  `quotes_rejected`; `anchor_rate` é aceitas / (aceitas + rejeitadas).
+- **Retomada.** A identidade é `(book_id, path, text_sha, prompt_version)`: um
+  fragmento já anotado com o mesmo texto e a mesma versão do prompt é pulado
+  (nenhuma chamada nova); texto que mudou é reanotado; `path` que sumiu é
+  podado. `force=true` reanota tudo.
+- **Etapa 7 (`7/7 annotate`) não é fatal.** Corre depois de `completed`, como o
+  grafo: provider fora deixa o livro pesquisável e a anotação pendente
+  (`result["annotation"] = "failed: …"`); `JobCancelled` sobe.
+  `ANNOTATE_ON_INGEST=false` desliga a etapa (nota `annotation: not configured`).
+- **Cota.** Sem retry que gaste cota: `LLMAuthError`/`LLMUsageLimitError` viram
+  `AnnotatorUnavailable` e param o livro com o progresso já gravado; outra falha
+  de um lote marca os fragmentos dele como `error` e segue; 3 lotes seguidos com
+  falha também param.
+- **Backfill.** `POST /admin/annotations/backfill` percorre `book_ids()` numa
+  etapa só (`1/1 annotate books`). `AnnotatorUnavailable` **para o laço** e o job
+  termina `failed` com a mensagem — os livros feitos ficam e relançar não repete
+  chamadas para eles; outra exceção por livro vai para `failed` no resultado e o
+  laço segue. Resultado: `{"books", "annotated", "claims", "concepts", "failed"?}`.
+- **Rotas:** `POST /books/{id}/annotate` (corpo opcional `{"force": bool}`, job
+  `annotate`, etapa única `1/1 annotate`, 404 sem texto no Postgres),
+  `POST /admin/annotations/backfill` (job `annotate_backfill`),
+  `GET /books/{id}/annotations?limit=50` (somente leitura: execuções, contagem de
+  fragmentos, conceitos e afirmações; livro sem anotação devolve listas vazias).
 
 ## A coleção `books`
 
@@ -701,7 +749,7 @@ carregamento do BGE-M3).
 
 **Regra de propriedade da etapa:** quem conhece o *nome e a numeração* da etapa
 chama `begin_stage`/`end_stage`; o que roda dentro dela só reporta a própria
-contagem (`set_total`/`advance`). Por isso `IngestBook` abre as 5 etapas
+contagem (`set_total`/`advance`). Por isso `IngestBook` abre as 7 etapas
 (`ReindexBook` as suas 3) e `StoreVectors` nunca abre nenhuma — é chamado por
 casos de uso diferentes e não sabe que número é. `lifecycle._wait_ready` é a
 exceção legítima: ele é dono da própria etapa **e** já sabe o total (um por

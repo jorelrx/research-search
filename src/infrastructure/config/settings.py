@@ -84,6 +84,17 @@ class Settings:
     echo_min_score: float = field(default_factory=lambda: _real("ECHO_MIN_SCORE", 0.55))
     echo_min_words: int = field(default_factory=lambda: _integer("ECHO_MIN_WORDS", 40))
 
+    # Annotation (concepts and claims by LLM). On by default: stage 7 of the
+    # ingest; a provider outage never fails an ingest.
+    annotate_on_ingest: bool = field(default_factory=lambda: _text(
+        "ANNOTATE_ON_INGEST", "true").lower() not in ("", "0", "false", "no"))
+    annotate_min_words: int = field(default_factory=lambda: _integer(
+        "ANNOTATE_MIN_WORDS", 40))
+    annotate_batch_words: int = field(default_factory=lambda: _integer(
+        "ANNOTATE_BATCH_WORDS", 1800))
+    annotate_batch_max: int = field(default_factory=lambda: _integer(
+        "ANNOTATE_BATCH_MAX", 6))
+
     # Generative model for the annotation jobs — never the read path. The
     # provider is the user's choice (spec D2); `codex` goes over the same HTTP
     # transport forge-videos uses, on the official Codex login file.
