@@ -268,6 +268,10 @@ never fails.
    coleção `books`. Um embed, sub-segundo. Lê o metadado do Postgres, não do
    parse, e é por isso que ingestão, reindex e backfill compartilham o mesmo
    caminho.
+6. **graph** — `LinkEchoes` liga os fragmentos do livro aos dos outros no Neo4j
+   (derivado, não fatal; ver "O grafo derivado").
+7. **annotate** — `AnnotateBook` extrai conceitos e afirmações por LLM, só com
+   citação literal conferida (derivado, não fatal; ver "A anotação (Fase 2)").
 
 The stage labels reported through the job (`GET /jobs/{id}`, or streamed live by
 `GET /jobs/{id}/events`) are `1/7 fetch and parse`, `2/7 fragment`, `3/7 text to
@@ -510,7 +514,12 @@ verificada contra o `fragment.text`.
 - **Cota.** Sem retry que gaste cota: `LLMAuthError`/`LLMUsageLimitError` viram
   `AnnotatorUnavailable` e param o livro com o progresso já gravado; outra falha
   de um lote marca os fragmentos dele como `error` e segue; 3 lotes seguidos com
-  falha também param.
+  falha também param. Isso vale igual para o backfill: três lotes seguidos com
+  falha o param com a mesma semântica da cota (job `failed`, progresso mantido) e
+  relançar retoma.
+- **Configuração ruim do provider** não derruba a API: o modelo é resolvido só na
+  primeira anotação, e um `RESEARCH_LLM_PROVIDER` inválido vira falha da etapa 7
+  (`failed: …`) ou do job `annotate`, nunca erro de startup.
 - **Backfill.** `POST /admin/annotations/backfill` percorre `book_ids()` numa
   etapa só (`1/1 annotate books`). `AnnotatorUnavailable` **para o laço** e o job
   termina `failed` com a mensagem — os livros feitos ficam e relançar não repete

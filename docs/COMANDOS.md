@@ -114,8 +114,8 @@ PY
 Saída real:
 
 ```
-POST     /admin/book-vectors/backfill
 POST     /admin/annotations/backfill
+POST     /admin/book-vectors/backfill
 POST     /admin/graph/rebuild
 GET      /books
 GET      /books/search

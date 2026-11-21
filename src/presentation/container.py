@@ -130,10 +130,11 @@ def build(progress: ProgressReporter | None = None,
     link_echoes = linker(own_stages=True)
     link_echoes_inline = linker(own_stages=False)
 
-    # Building the chat model makes no network call: a missing login only
-    # shows up when a job actually annotates.
+    # The chat model is resolved on the first annotation: a bad provider
+    # setting must not stop the API (search never needs a model).
     annotations = AnnotationRepository()
-    annotator = LLMAnnotator(chat_model())
+    annotator = LLMAnnotator(factory=chat_model, provider=s.llm_provider,
+                             model=s.llm_resolved_model)
 
     def annotator_use_case(own_stages: bool) -> AnnotateBook:
         return AnnotateBook(

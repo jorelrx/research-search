@@ -7,12 +7,13 @@ fragment text, and drops what does not match.
 from __future__ import annotations
 
 import json
+from typing import Callable
 
 from domain.annotation.drafts import (
     SPEAKERS, STANCES, AnnotationInput, ClaimDraft, ConceptDraft, FragmentDraft,
 )
 from infrastructure.llm.base import (
-    ChatModel, LLMAuthError, LLMUsageLimitError, Message,
+    ChatModel, LLMAuthError, LLMError, LLMUsageLimitError, Message,
 )
 from shared.exceptions import AnnotatorUnavailable
 
@@ -78,16 +79,31 @@ ANNOTATION_SCHEMA: dict = {
 class LLMAnnotator:
     prompt_version = PROMPT_VERSION
 
-    def __init__(self, chat: ChatModel) -> None:
+    def __init__(self, chat: ChatModel | None = None, *,
+                 factory: Callable[[], ChatModel] | None = None,
+                 provider: str = "", model: str = "") -> None:
+        """Either a ready `chat`, or a `factory` resolved on the first
+        `annotate` (with `provider`/`model` reported meanwhile): a bad LLM
+        configuration then fails an annotation, never the process."""
         self._chat = chat
-        self.provider = chat.provider
-        self.model = chat.model
+        self._factory = factory
+        self.provider = chat.provider if chat is not None else provider
+        self.model = chat.model if chat is not None else model
+
+    def _resolve(self) -> ChatModel:
+        if self._chat is None:
+            try:
+                self._chat = self._factory()
+            except LLMError as exc:
+                raise AnnotatorUnavailable(str(exc)) from exc
+            self.provider, self.model = self._chat.provider, self._chat.model
+        return self._chat
 
     def annotate(self, inputs: list[AnnotationInput]) -> list[FragmentDraft]:
         messages = [Message("system", SYSTEM_PROMPT),
                     Message("user", _render(inputs))]
         try:
-            completion = self._chat.complete(messages, schema=ANNOTATION_SCHEMA)
+            completion = self._resolve().complete(messages, schema=ANNOTATION_SCHEMA)
         except (LLMUsageLimitError, LLMAuthError) as exc:
             raise AnnotatorUnavailable(str(exc)) from exc
         try:
