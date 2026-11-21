@@ -6,8 +6,8 @@
       "path": "3.1.2.f14",
       "claims": [
         {
-          "anchor": "In previous works Kierkegaard had already intimated that what furnished man the impetus to rise into the highest sphere",
-          "stance": "reports",
+          "anchor": "which seems a patent contradiction",
+          "stance": "asserts",
           "speaker": "editor"
         },
         {
@@ -26,50 +26,39 @@
         "dread",
         "aesthetic sphere"
       ],
-      "note": "The spec's F4 sentence. Hollander's INTRODUCTION: he reports what Kierkegaard intimated and judges the books himself (least palatable; excels the Symposium). Every claim is the editor's, including the ones about Kierkegaard."
+      "note": "Hollander's INTRODUCTION, the editor's own verdicts: a patent contradiction, the least palatable of the works, excels the Symposium. The spec's F4 sentence ('In previous works Kierkegaard had already intimated') is left out: as a report of the book author's view its speaker is two-way (editor, author or quoted)."
     },
     {
-      "path": "3.1.2.f5",
+      "path": "3.1.2.f24",
       "claims": [
         {
-          "anchor": "Central, both in the theory and in the practice of Socrates (according to Kierkegaard), is his irony",
-          "stance": "reports",
-          "speaker": "editor"
-        },
-        {
-          "anchor": "Kierkegaard makes less (and rather too little) of the positive side of Socrates' method",
+          "anchor": "Kierkegaard is not easy reading",
           "stance": "asserts",
           "speaker": "editor"
         },
         {
-          "anchor": "this Socratic irony becomes, in Kierkegaard's definition, merely \"the negative liberation of subjectivity\"",
-          "stance": "reports",
+          "anchor": "They alone would be sufficient to place Kierkegaard in the front rank of prose writers of the nineteenth century",
+          "stance": "asserts",
+          "speaker": "editor"
+        },
+        {
+          "anchor": "When Kierkegaard died, his influence, like that of Socrates, was just beginning to make itself felt",
+          "stance": "asserts",
           "speaker": "editor"
         }
       ],
       "concepts": [
-        "irony",
-        "Socratic method",
-        "subjectivity"
+        "Kierkegaard's style",
+        "reception"
       ],
-      "note": "The editor reports Kierkegaard's reading of Socrates ('according to Kierkegaard', 'in Kierkegaard's definition') and then criticises it in his own voice ('rather too little')."
+      "note": "Hollander's INTRODUCTION: the editor's own judgments on Kierkegaard's style, rank and influence. Speaker editor."
     },
     {
       "path": "3.1.2.f6",
       "claims": [
         {
-          "anchor": "It is one thing to compose one's own life, another, to let one's life be composed",
-          "stance": "reports",
-          "speaker": "quoted"
-        },
-        {
           "anchor": "It would hardly be possible to characterize the contents of Kierkegaard's first great book, Enten-Eller \"Either-Or,\" more inclusively and tersely",
           "stance": "asserts",
-          "speaker": "editor"
-        },
-        {
-          "anchor": "humanity is in apparent possession of the divine truth, but utterly perverts it",
-          "stance": "reports",
           "speaker": "editor"
         }
       ],
@@ -78,7 +67,7 @@
         "aesthetic existence",
         "Christendom"
       ],
-      "note": "Introduction by the editor with Kierkegaard quoted inside it: the quoted sentence is Kierkegaard's (speaker quoted, Kierkegaard), the verdict on Either-Or is the editor's, and Kierkegaard's 'great idea' is reported by the editor."
+      "note": "Editor's introduction. Only the editor's own verdict on Either-Or is labelled; the Kierkegaard quotation and the report of his 'great idea' are left out as two-way (quoted or author)."
     },
     {
       "path": "3.1.11.f1",
@@ -94,7 +83,7 @@
           "speaker": "author"
         },
         {
-          "anchor": "faith was a task for a whole life-time",
+          "anchor": "In our times, as was remarked, no one is content with faith",
           "stance": "asserts",
           "speaker": "author"
         }
@@ -117,7 +106,7 @@
         {
           "anchor": "has then history not sufficiently, or more than sufficiently, made good its claim as to who he was",
           "stance": "rejects",
-          "speaker": "author"
+          "speaker": "quoted"
         },
         {
           "anchor": "The proofs for the divinity of Christ given in Scripture, such as the miracles and his resurrection from the grave exist, too, only for faith",
@@ -130,7 +119,7 @@
         "paradox",
         "proof"
       ],
-      "note": "The imagined objector's case from 1800 years of history is put in quotation marks and refused at once ('No, indeed, history has by no means'); the claims about proof and faith are the author's."
+      "note": "The imagined objector's case from 1800 years of history is another's position, in quotation marks, refused at once (rejects/quoted). The claims about proof and faith are the author's."
     },
     {
       "path": "3.1.18.f12",
@@ -143,12 +132,12 @@
         {
           "anchor": "faith is something of no great significance, or that it is an easy matter",
           "stance": "rejects",
-          "speaker": "author"
+          "speaker": "quoted"
         },
         {
           "anchor": "mercy is praised which restored Isaac to him—it was but a trial!",
           "stance": "rejects",
-          "speaker": "author"
+          "speaker": "quoted"
         }
       ],
       "concepts": [
@@ -156,7 +145,7 @@
         "resignation",
         "Abraham"
       ],
-      "note": "The author's confession and thesis about faith; the view that faith is easy and the sermon reading of the story ('it was but a trial!') are positions the passage refuses and mocks."
+      "note": "The confession and the thesis about faith are the author's. That faith is easy, and the sermon reading of the story ('it was but a trial!'), are other people's positions the passage refuses (rejects/quoted)."
     },
     {
       "path": "3.1.6.f4",

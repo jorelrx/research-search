@@ -8,7 +8,7 @@
         {
           "anchor": "It has hitherto been assumed that our cognition must conform to the objects",
           "stance": "rejects",
-          "speaker": "author"
+          "speaker": "quoted"
         },
         {
           "anchor": "if we assume that the objects must conform to our cognition",
@@ -26,33 +26,33 @@
         "a priori cognition",
         "metaphysics"
       ],
-      "note": "Kant's PREFACE TO THE SECOND EDITION, stored as voice=translator: the speaker is the author. The old assumption is refused ('rendered abortive'), the reversal is proposed as an experiment (hypothesis), and Copernicus is the analogy."
+      "note": "Kant's PREFACE TO THE SECOND EDITION, stored as voice=translator: Kant is the author. The earlier assumption is his predecessors' (rejects/quoted, 'rendered abortive'). The reversal is proposed as an experiment (hypothesis), and Copernicus is the analogy."
     },
     {
-      "path": "5.64.f4",
+      "path": "5.81.f2",
       "claims": [
         {
-          "anchor": "For let it be granted that it has a beginning",
-          "stance": "reductio",
-          "speaker": "author"
+          "anchor": "If something exists, an absolutely necessary being must likewise exist",
+          "stance": "reports",
+          "speaker": "quoted"
         },
         {
-          "anchor": "there must have been a time in which the world did not exist, that is, a void time",
-          "stance": "reductio",
-          "speaker": "author"
-        },
-        {
-          "anchor": "Both proofs originate fairly from the nature of the case",
+          "anchor": "this argument really begins at experience, and is not completely à priori, or ontological",
           "stance": "asserts",
           "speaker": "author"
+        },
+        {
+          "anchor": "Consequently, a Supreme Being necessarily exists",
+          "stance": "reports",
+          "speaker": "quoted"
         }
       ],
       "concepts": [
-        "antinomy",
-        "beginning of the world",
-        "void time"
+        "cosmological argument",
+        "necessary being",
+        "ens realissimum"
       ],
-      "note": "Proof of the antithesis of the first antinomy: assume the opposite, derive a void time, conclude. These are steps of a reductio inside a dialectical proof Kant does not endorse; his own remark is that both proofs are fair."
+      "note": "Kant sets out the cosmological proof as its proponents frame it (reports/quoted). His own remark is that it really begins in experience and is not completely a priori."
     },
     {
       "path": "5.80.f4",

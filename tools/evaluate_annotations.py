@@ -120,13 +120,19 @@ def _words(text: str) -> set[str]:
     return set(re.findall(r"\w+", normalise(text)))
 
 
+def _contains(text: str, part: str) -> bool:
+    """`part` occurs in `text` on word boundaries: "is immortal" is not in
+    "this immortal"."""
+    return re.search(r"(?<!\w)" + re.escape(part) + r"(?!\w)", text) is not None
+
+
 def _closeness(predicted_quote: str, gold_anchor: str) -> float:
-    """1.0 when one quote contains the other; otherwise the share of the
-    smaller one's words that the other has too."""
+    """1.0 when one quote contains the other (whole words); otherwise the
+    share of the smaller one's words that the other has too."""
     a, b = normalise(predicted_quote), normalise(gold_anchor)
     if not a or not b:
         return 0.0
-    if a in b or b in a:
+    if _contains(b, a) or _contains(a, b):
         return 1.0
     wa, wb = _words(a), _words(b)
     smaller = min(wa, wb, key=len)
@@ -134,8 +140,8 @@ def _closeness(predicted_quote: str, gold_anchor: str) -> float:
 
 
 def match(predicted_quote: str, gold_anchor: str) -> bool:
-    """One contains the other after `normalise`, or >= 50% of the smaller
-    one's words are in common."""
+    """One contains the other after `normalise` (on word boundaries), or
+    >= 50% of the smaller one's words are in common."""
     return _closeness(predicted_quote, gold_anchor) >= 0.5
 
 
@@ -171,12 +177,20 @@ def report(gold: list[dict], predicted: dict[tuple[int, str], list[dict]],
     """The numbers, from data already read. `predicted` maps (book, path) to
     its claims (`quote`, `stance`, `speaker`, `speaker_name`); `annotated` is
     the set of (book, path) annotated `ok`; `runs` the `annotation_run` rows
-    of the gold books. A run counts toward `anchor_rate` only once finished
-    (`"finished": True`, the default): its counters are written at the end,
-    so a run still going — or killed — reports zeros."""
-    finished = [r for r in runs if r.get("finished", True)]
-    kept = sum(r["concepts_kept"] + r["claims_kept"] for r in finished)
-    rejected = sum(r["quotes_rejected"] for r in finished)
+    of the gold books (`finished`, `fragments_done`, `fragments_failed`, the
+    three counters and `ok_fragments`, the `ok` rows it last wrote).
+
+    A run counts toward `anchor_rate` only if it finished **and** recorded
+    fragments: the counters are written at the end, so a run still going (or
+    killed) reports zeros, and a run finished before 55190a1 stored 0 kept
+    next to its real rejections, which would drag the rate toward 0."""
+    unfinished = [r for r in runs if not r["finished"]]
+    no_counters = [r for r in runs if r["finished"]
+                   and r["fragments_done"] + r["fragments_failed"] == 0]
+    counted = [r for r in runs if r["finished"]
+               and r["fragments_done"] + r["fragments_failed"] > 0]
+    kept = sum(r["concepts_kept"] + r["claims_kept"] for r in counted)
+    rejected = sum(r["quotes_rejected"] for r in counted)
 
     gold_claims = paired = 0
     agree = {"stance": 0, "speaker": 0}
@@ -210,7 +224,11 @@ def report(gold: list[dict], predicted: dict[tuple[int, str], list[dict]],
     return {
         "anchor_rate": _ratio(kept, kept + rejected),
         "quotes_kept": kept, "quotes_rejected": rejected,
-        "runs_counted": len(finished), "runs_unfinished": len(runs) - len(finished),
+        "runs_counted": len(counted), "runs_unfinished": len(unfinished),
+        "runs_without_counters": len(no_counters),
+        # how much of what is annotated the rate actually speaks for
+        "ok_fragments_counted": sum(r["ok_fragments"] for r in counted),
+        "ok_fragments_annotated": len(annotated),
         "gold_claims": gold_claims, "paired": paired,
         "coverage": _ratio(paired, gold_claims),
         "stance_precision": _ratio(agree["stance"], paired),
@@ -235,9 +253,13 @@ def render(r: dict) -> str:
         return "\n".join(lines)
     lines += [
         f"anchor_rate        {_pct(r['anchor_rate'])}  "
-        f"({r['quotes_kept']} kept, {r['quotes_rejected']} rejected, "
-        f"{r['runs_counted']} finished runs; {r['runs_unfinished']} unfinished "
-        f"not counted)",
+        f"({r['quotes_kept']} kept, {r['quotes_rejected']} rejected)",
+        f"  runs             {r['runs_counted']} counted; not counted: "
+        f"{r['runs_unfinished']} unfinished, {r['runs_without_counters']} "
+        f"finished without fragment counters (before 55190a1)",
+        f"  ok fragments     {r['ok_fragments_counted']} of "
+        f"{r['ok_fragments_annotated']} annotated in the gold books come from "
+        f"counted runs",
         f"coverage           {_pct(r['coverage'])}  "
         f"({r['paired']}/{r['gold_claims']} gold claims paired)",
         f"stance_precision   {_pct(r['stance_precision'])}",
@@ -301,13 +323,18 @@ def fetch_annotations(book_ids: list[int], prompt_version: str | None = None
                 return None, {}, set(), []
             prompt_version = row[0]
         cursor.execute(
-            "SELECT book_id, concepts_kept, claims_kept, quotes_rejected,"
-            " finished_at IS NOT NULL"
-            " FROM annotation_run WHERE book_id = ANY(%s) AND prompt_version = %s",
+            "SELECT r.id, r.book_id, r.concepts_kept, r.claims_kept,"
+            " r.quotes_rejected, r.fragments_done, r.fragments_failed,"
+            " r.finished_at IS NOT NULL,"
+            " (SELECT count(*) FROM fragment_annotation a"
+            "   WHERE a.run_id = r.id AND a.status = 'ok')"
+            " FROM annotation_run r"
+            " WHERE r.book_id = ANY(%s) AND r.prompt_version = %s",
             (book_ids, prompt_version))
-        runs = [{"book_id": b, "concepts_kept": c, "claims_kept": k,
-                 "quotes_rejected": r, "finished": f}
-                for b, c, k, r, f in cursor.fetchall()]
+        runs = [{"id": i, "book_id": b, "concepts_kept": c, "claims_kept": k,
+                 "quotes_rejected": r, "fragments_done": d,
+                 "fragments_failed": f, "finished": fin, "ok_fragments": ok}
+                for i, b, c, k, r, d, f, fin, ok in cursor.fetchall()]
         cursor.execute(
             "SELECT book_id, path FROM fragment_annotation"
             " WHERE book_id = ANY(%s) AND prompt_version = %s AND status = 'ok'",

@@ -63,13 +63,8 @@
           "speaker": "editor"
         },
         {
-          "anchor": "Socrates is quite ready to accept the new position, which he equally turns against Thrasymachus by the help of the analogy of the arts",
-          "stance": "reports",
-          "speaker": "editor"
-        },
-        {
-          "anchor": "justice has an interest which is the interest not of the ruler or judge, but of those who come under his sway",
-          "stance": "reports",
+          "anchor": "Of course this was not the original assertion",
+          "stance": "asserts",
           "speaker": "editor"
         }
       ],
@@ -78,7 +73,7 @@
         "interest of the stronger",
         "art"
       ],
-      "note": "Jowett's INTRODUCTION AND ANALYSIS (voice=translator in the store): an editor summarising the dialogue (reports) and judging Thrasymachus in his own voice."
+      "note": "Jowett's INTRODUCTION AND ANALYSIS (voice=translator in the store): the editor's own judgments only. His paraphrases of the dialogue are left out as two-way (editor or character)."
     }
   ]
 }

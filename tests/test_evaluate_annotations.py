@@ -36,6 +36,18 @@ def test_match_rules():
     assert not match("", "anything at all")
 
 
+def test_containment_is_on_word_boundaries():
+    # "is immortal" sits inside "this immortal" as characters, not as words:
+    # containment no longer fires, only the word overlap is left to decide
+    from evaluate_annotations import _closeness
+    assert _closeness("this immortal soul", "is immortal") < 1.0
+    assert _closeness("the soul is immortal, he said", "is immortal") == 1.0
+    # character containment alone would pair these; as words they share 1 of 3
+    assert "is mortal man" in "this mortal manifold"
+    assert not match("this mortal manifold", "is mortal man")
+    assert match("the soul, he said, is mortal man", "is mortal man")
+
+
 def _gold(book_id, *fragments):
     return {"book_id": book_id, "source": "claude-draft",
             "fragments": [{"path": p, "claims": claims, "concepts": [], "note": ""}
@@ -48,6 +60,13 @@ def _claim(anchor, stance="asserts", speaker="author"):
 
 def _pred(quote, stance="asserts", speaker="author"):
     return {"quote": quote, "stance": stance, "speaker": speaker, "speaker_name": ""}
+
+
+def _run(kept_concepts, kept_claims, rejected, done=1, failed=0, finished=True,
+         ok=1):
+    return {"book_id": 1, "concepts_kept": kept_concepts, "claims_kept": kept_claims,
+            "quotes_rejected": rejected, "fragments_done": done,
+            "fragments_failed": failed, "finished": finished, "ok_fragments": ok}
 
 
 def test_pair_is_one_to_one_and_prefers_the_closer_quote():
@@ -80,10 +99,7 @@ def test_report_counts():
         (1, "1.f2"): [_pred("iota kappa lambda mu", "asserts", "author")],
     }
     annotated = {(1, "1.f1"), (1, "1.f2")}
-    runs = [{"book_id": 1, "concepts_kept": 6, "claims_kept": 4,
-             "quotes_rejected": 1},
-            {"book_id": 1, "concepts_kept": 3, "claims_kept": 2,
-             "quotes_rejected": 0}]
+    runs = [_run(6, 4, 1, done=1), _run(3, 2, 0, done=1)]
 
     r = report(gold, predicted, annotated, runs)
 
@@ -93,6 +109,7 @@ def test_report_counts():
     assert r["stance_precision"] == pytest.approx(2 / 3)
     assert r["speaker_precision"] == pytest.approx(2 / 3)
     assert r["unannotated_books"] == [2]
+    assert (r["ok_fragments_counted"], r["ok_fragments_annotated"]) == (2, 2)
     kinds = Counter(d["field"] for d in r["disagreements"])
     assert kinds == {"stance": 1, "speaker": 1}
     stance = next(d for d in r["disagreements"] if d["field"] == "stance")
@@ -117,13 +134,26 @@ def test_report_counts_a_missed_claim_against_coverage_only():
 
 def test_anchor_rate_leaves_unfinished_runs_out():
     # counters are written by finish_run: a running (or killed) run is all zeros
-    runs = [{"book_id": 1, "concepts_kept": 3, "claims_kept": 1,
-             "quotes_rejected": 1, "finished": True},
-            {"book_id": 1, "concepts_kept": 0, "claims_kept": 0,
-             "quotes_rejected": 0, "finished": False}]
-    r = report([], {}, set(), runs)
+    runs = [_run(3, 1, 1, done=4, ok=4),
+            _run(0, 0, 0, done=0, finished=False, ok=7)]
+    r = report([], {}, {(1, f"1.f{i}") for i in range(11)}, runs)
     assert r["anchor_rate"] == pytest.approx(4 / 5)
     assert (r["runs_counted"], r["runs_unfinished"]) == (1, 1)
+    assert (r["ok_fragments_counted"], r["ok_fragments_annotated"]) == (4, 11)
+
+
+def test_anchor_rate_leaves_out_finished_runs_without_fragment_counters():
+    # before 55190a1 a finished run stored 0 kept and 0 fragments next to its
+    # real rejections: counting it would pull the rate toward 0
+    runs = [_run(8, 2, 0, done=5, ok=5),
+            _run(0, 0, 30, done=0, failed=0, ok=12)]
+    r = report([], {}, set(), runs)
+    assert r["anchor_rate"] == pytest.approx(1.0)
+    assert (r["runs_counted"], r["runs_without_counters"]) == (1, 1)
+    assert r["quotes_rejected"] == 0
+    # a run whose every fragment failed did record counters and still counts
+    r = report([], {}, set(), [_run(0, 0, 0, done=0, failed=3, ok=0)])
+    assert r["runs_counted"] == 1 and r["anchor_rate"] is None
 
 
 def test_report_without_annotations_says_so():

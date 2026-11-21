@@ -13,7 +13,7 @@
         {
           "anchor": "is incapable of attaining to knowledge of the transcendent and ultimate ground of the world",
           "stance": "rejects",
-          "speaker": "author"
+          "speaker": "quoted"
         },
         {
           "anchor": "the fatal mistake of all these thinkers was that they sought knowledge of ultimate truths",
@@ -26,7 +26,7 @@
         "theory of knowledge",
         "Kantianism"
       ],
-      "note": "Steiner's own preface to Truth and Science, stored as voice=translator: the speaker is the author. Kant's conclusion is reported and refused ('nothing but a fiction')."
+      "note": "Steiner's own preface to Truth and Science, stored as voice=translator: Steiner is the author. Kant's conclusion is another's position, refused (rejects/quoted, 'nothing but a fiction')."
     },
     {
       "path": "2.f1",
@@ -64,7 +64,7 @@
         {
           "anchor": "The upholders of the theory of organic evolution believe that there was once a time on our earth",
           "stance": "reports",
-          "speaker": "author"
+          "speaker": "quoted"
         }
       ],
       "concepts": [
@@ -72,7 +72,7 @@
         "evolution",
         "ethical individualism"
       ],
-      "note": "Steiner reports the evolutionists' belief without refusing it, illustrates with reptiles, and asserts that new moral ideas cannot be deduced from old ones."
+      "note": "The evolutionists' belief is reported without a verdict (reports/quoted). The reptiles are Steiner's example, and the impossibility of deducing new moral ideas is his thesis."
     }
   ]
 }

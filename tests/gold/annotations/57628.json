@@ -8,7 +8,7 @@
         {
           "anchor": "such intelligence must consist of unconscious perceptions, inferences, and volitions",
           "stance": "rejects",
-          "speaker": "author"
+          "speaker": "quoted"
         },
         {
           "anchor": "either lack of memory or split-off cortical consciousness will certainly account for all of the facts",
@@ -18,7 +18,7 @@
         {
           "anchor": "It must have been in our mind 'unconsciously,' and in that state affected the sequence of our ideas",
           "stance": "rejects",
-          "speaker": "author"
+          "speaker": "quoted"
         }
       ],
       "concepts": [
@@ -26,7 +26,7 @@
         "habit",
         "memory"
       ],
-      "note": "James lays out each 'Proof' of unconscious mental states only to answer it in the 'Reply': the proofs are refused positions, the replies are his."
+      "note": "Each 'Proof' of unconscious mental states is the position of its proponents (quoted), refused in the 'Reply'. The replies are James's."
     },
     {
       "path": "2.2.66.f2",
@@ -34,7 +34,7 @@
         {
           "anchor": "so Hume says it is nothing but Diversity, diversity abstract and absolute",
           "stance": "rejects",
-          "speaker": "author"
+          "speaker": "quoted"
         },
         {
           "anchor": "All our distinct perceptions are distinct existences",
@@ -52,7 +52,7 @@
         "personal identity",
         "associationism"
       ],
-      "note": "James reports Hume to refuse him in the same fragment ('whereas in truth'). The sentence in quotation marks is Hume's own (speaker quoted, Hume) and the passage rejects it."
+      "note": "Hume's view, both paraphrased and in his own quoted words, is refused in the same fragment ('whereas in truth'): rejects/quoted. The verdict on Hume is James's."
     },
     {
       "path": "2.2.24.f15",

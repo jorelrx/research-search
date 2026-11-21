@@ -540,25 +540,30 @@ python tools/evaluate_annotations.py --json          # o relatório em JSON
 python tools/evaluate_annotations.py --prompt-version a1
 ```
 
-Gabarito: `tests/gold/annotations/<book_id>.json`, 30 fragmentos anotados à mão
-em 7 livros (8 do Bergson 56852, com passos de redução ao absurdo e posições
-relatadas; 8 do 60333, com introdução do organizador, falas de Kierkegaard e
-de personagens do *In Vino Veritas*). Cada afirmação tem `anchor` (substring
-**fatiada** de `fragment.text` por código, nunca digitada, 3–25 palavras, única
-no fragmento), `stance` e `speaker`. `"source": "claude-draft"` até um humano
-revisar e trocar para `"human"`. Antes de medir, a ferramenta confere toda
-âncora contra o Postgres e se recusa (saída 1) se alguma deixou de ser literal;
+Gabarito: `tests/gold/annotations/<book_id>.json`, 30 fragmentos em 7 livros
+(8 do Bergson 56852, com passos de redução ao absurdo e posições de outros; 8
+do 60333, com introdução do organizador, falas de Kierkegaard e de personagens
+do *In Vino Veritas*). **É um rascunho feito pelo Claude, pendente de revisão
+humana** (`"source": "claude-draft"`; quem revisar troca para `"human"`). Cada
+afirmação tem `anchor` (substring **fatiada** de `fragment.text` por código,
+nunca digitada, 3–25 palavras, única no fragmento), `stance` e `speaker`.
+Antes de medir, a ferramenta confere toda âncora contra o Postgres e se recusa (saída 1) se alguma deixou de ser literal;
 `tests/test_evaluate_annotations.py::test_gold_anchors_are_literal` (live) faz
 o mesmo.
 
 Uma afirmação do gabarito pareia com uma prevista (linha de `claim`) quando as
-citações `match`: uma contém a outra depois de `normalise`, ou ≥ 50% das
+citações `match`: uma contém a outra depois de `normalise` (em fronteira de
+palavra: "is immortal" não está em "this immortal"), ou ≥ 50% das
 palavras da menor estão na outra; o pareamento é um-para-um, a mais próxima
 primeiro. O relatório:
 
 - **`anchor_rate`** — aceitas / (aceitas + rejeitadas) nos `annotation_run`
-  **terminados** dos livros do gabarito (um run ainda correndo, ou morto, tem
-  os contadores zerados até `finish_run`);
+  dos livros do gabarito que **terminaram e registraram fragmentos**
+  (`fragments_done + fragments_failed > 0`). Ficam fora, e são contados à
+  parte: o run ainda correndo, ou morto (contadores zerados até `finish_run`),
+  e o terminado antes de 55190a1, que gravava 0 aceitas ao lado das rejeitadas
+  reais. O relatório diz também quantos fragmentos `ok` dos livros do gabarito
+  vêm dos runs contados — a fatia da anotação pela qual a taxa responde;
 - **`coverage`** — afirmações do gabarito com par;
 - **`stance_precision` / `speaker_precision`** — sobre os pares;
 - a lista de desacordos e de afirmações não encontradas.
@@ -568,18 +573,27 @@ recente, salvo `--prompt-version`); livro ainda não anotado aparece como `no
 annotations for these books`, não como zero. **Corte da Fase 2:** `anchor_rate
 ≥ 0.95` e as duas precisões ≥ 0.85.
 
-Convenções do gabarito, que a medição pressupõe: `speaker` é **de quem são as
-palavras** — `quoted` só dentro de uma citação literal de um autor real
-nomeado, `character` para falas de personagem (diálogo de Platão, os oradores
-do *In Vino Veritas*), e um interlocutor anônimo que o próprio autor encena
-("the determinist", o objetor entre aspas) continua `author`. `editor` é a
-introdução ou nota do organizador; `translator` só um prefácio assinado como do
-tradutor. `voice` do fragmento não decide nada: várias divisões estão com a voz
-errada no acervo (a conclusão de Bergson e os prefácios de Kant, Nietzsche e
+Convenções do gabarito — as mesmas do `SYSTEM_PROMPT` do anotador
+(`infrastructure/annotation/llm_annotator.py`), para que o corte meça o
+anotador e não uma convenção: `speaker` é **quem de fato sustenta a posição**.
+Posição de outro que não o autor é `quoted`, seja um autor nomeado citado ou
+parafraseado (Fechner, Hume, a conclusão de Kant segundo Steiner), seja um
+interlocutor anônimo que o autor encena ("the determinist", o objetor entre
+aspas, o metafísico de Nietzsche); `stance` continua sendo o que a passagem faz
+com ela (`reports`, `rejects`, …). As afirmações do próprio autor são
+`author`; os interlocutores do diálogo de Platão e os oradores do *In Vino
+Veritas* são `character`. `editor` é a introdução ou nota do organizador;
+`translator` só um prefácio assinado como do tradutor. Afirmações de leitura
+genuinamente dupla ficam **fora** do gabarito em vez de ganhar um rótulo
+arbitrário: o organizador ou tradutor relatando a posição do próprio autor do
+livro (editor, author ou quoted?), uma citação que o autor endossa (reports ou
+asserts?), a hipótese do determinista só anunciada (reports ou hypothesis?).
+`voice` do fragmento não decide nada: várias divisões estão com a voz errada no
+acervo (a conclusão de Bergson e os prefácios de Kant, Nietzsche e
 Steiner como `translator`; o prefácio do tradutor de Bergson e a nota do editor
 de Steiner como `author`), e o gabarito inclui esses casos de propósito.
 `rejects` quando a posição é recusada no próprio fragmento; `reports` quando é
-apenas relatada (ou endossada) sem veredito ali.
+apenas relatada, sem veredito ali.
 
 ## A coleção `books`
 

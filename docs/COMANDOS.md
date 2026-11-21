@@ -622,8 +622,8 @@ python tools/evaluate_annotations.py --json          # relatório em JSON
 python tools/evaluate_annotations.py --prompt-version a1   # outra versão do prompt
 ```
 
-Mede contra `tests/gold/annotations/<book_id>.json` (30 fragmentos anotados à
-mão): `anchor_rate` dos `annotation_run` terminados, `coverage` (afirmações do
+Mede contra `tests/gold/annotations/<book_id>.json` (30 fragmentos, rascunho
+do Claude pendente de revisão humana): `anchor_rate` dos `annotation_run` terminados que registraram fragmentos, `coverage` (afirmações do
 gabarito com par previsto), precisão de `stance` e de `speaker` sobre os pares,
 e lista desacordos e afirmações não encontradas. Livro ainda não anotado sai
 como `no annotations for these books`. Sai com código 1, sem medir, se alguma

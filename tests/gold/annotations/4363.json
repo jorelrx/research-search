@@ -13,7 +13,7 @@
         {
           "anchor": "there are scoffers who maintain that it has fallen, that all dogma lies on the ground",
           "stance": "reports",
-          "speaker": "author"
+          "speaker": "quoted"
         },
         {
           "anchor": "FOR CHRISTIANITY IS PLATONISM FOR THE \"PEOPLE\"",
@@ -26,7 +26,7 @@
         "truth",
         "Platonism"
       ],
-      "note": "Nietzsche's own PREFACE, stored as voice=translator: the speaker is the author. The scoffers' view is reported ('to speak seriously' sets it aside without refusing it)."
+      "note": "Nietzsche's own PREFACE, stored as voice=translator: Nietzsche is the author. The scoffers' view is reported without a verdict (reports/quoted)."
     },
     {
       "path": "3.f1",
@@ -34,7 +34,7 @@
         {
           "anchor": "Such genesis is impossible; whoever dreams of it is a fool",
           "stance": "rejects",
-          "speaker": "author"
+          "speaker": "quoted"
         },
         {
           "anchor": "This mode of reasoning discloses the typical prejudice by which metaphysicians of all times can be recognized",
@@ -52,7 +52,7 @@
         "antitheses of values",
         "metaphysics"
       ],
-      "note": "The metaphysician's reasoning is voiced in quotation marks to be exposed as prejudice; the 'dangerous Perhaps' is offered as a hypothesis, not asserted."
+      "note": "The metaphysician's reasoning is voiced in quotation marks to be exposed as prejudice (rejects/quoted). The diagnosis and the 'dangerous Perhaps' hypothesis are Nietzsche's."
     }
   ]
 }

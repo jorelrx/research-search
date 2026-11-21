@@ -13,7 +13,7 @@
         {
           "anchor": "defenders and opponents of free will agree in holding that the action is preceded by a kind of mechanical oscillation",
           "stance": "reports",
-          "speaker": "author"
+          "speaker": "quoted"
         },
         {
           "anchor": "both take up their position after the action X has been performed",
@@ -26,14 +26,14 @@
         "determinism",
         "spatial symbolism"
       ],
-      "note": "The spec's f19 case. 'Ends ... in proving its absolute necessity' is the reductio of the geometric symbolism, not Bergson's thesis: Bergson denies necessity as much as indifference. The shared picture of an oscillation between X and Y is the two parties' view, reported; the common postulate (taking position after the act) is Bergson's own diagnosis."
+      "note": "The spec's f19 case. 'Ends ... in proving its absolute necessity' is a step of Bergson's reductio of the geometric symbolism, not his thesis: he denies necessity as much as indifference. The oscillation between X and Y is what the defenders and opponents of free will hold (quoted: a position of others, reported); the common postulate is Bergson's own diagnosis."
     },
     {
       "path": "2.3.10.1.f19",
       "claims": [
         {
-          "anchor": "if motion consisted of parts like those of the interval itself, the interval would never be crossed",
-          "stance": "reductio",
+          "anchor": "we cannot make movement out of immobilities, nor time out of space",
+          "stance": "asserts",
           "speaker": "author"
         },
         {
@@ -44,7 +44,7 @@
         {
           "anchor": "the meeting of the two moving bodies implies a discrepancy between real and imaginary motion",
           "stance": "rejects",
-          "speaker": "author"
+          "speaker": "quoted"
         }
       ],
       "concepts": [
@@ -52,14 +52,14 @@
         "duration",
         "Zeno's paradoxes"
       ],
-      "note": "The interval never being crossed is the absurd consequence of identifying motion with the space traversed: a reductio of that confusion, which Bergson accepts as a consequence and refuses as a premise. The indivisible step is his thesis. The contemporary thinker's discrepancy between real and imaginary motion is a position he declines to admit."
+      "note": "The indivisible step and 'we cannot make movement out of immobilities' are Bergson's theses. The contemporary thinker's discrepancy between real and imaginary motion is another's position that Bergson declines to admit (rejects/quoted)."
     },
     {
       "path": "2.3.11.1.f22",
       "claims": [
         {
-          "anchor": "complete and perfect knowledge of all the antecedents without any exception would make our forecast infallibly true",
-          "stance": "reports",
+          "anchor": "a sudden change is seldom observed",
+          "stance": "asserts",
           "speaker": "author"
         },
         {
@@ -73,7 +73,7 @@
         "foresight",
         "character"
       ],
-      "note": "The determinist's hypothesis (perfect knowledge of antecedents makes the forecast infallible) is reported and only announced for examination ('Such, then, is the hypothesis which we have to examine'); its refutation comes in later fragments. That a probable forecast is a judgment on present character is Bergson's own point."
+      "note": "Only Bergson's own claims are labelled: a probable forecast is a judgment on present character, and sudden change is seldom observed. The determinist's hypothesis in the same fragment is left out on purpose (reports vs hypothesis is a genuine two-way reading)."
     },
     {
       "path": "2.3.11.1.f25",
@@ -110,8 +110,8 @@
           "speaker": "author"
         },
         {
-          "anchor": "if impenetrability were really a quality of matter which was known by the senses",
-          "stance": "reductio",
+          "anchor": "Impenetrability thus makes its appearance at the same time as number",
+          "stance": "asserts",
           "speaker": "author"
         },
         {
@@ -125,7 +125,7 @@
         "number",
         "space"
       ],
-      "note": "The supposition that impenetrability is a sensed quality is entertained only to show it cannot explain why we fail to conceive two bodies merging: a reductio. The logical (not physical) necessity and its link to number and space are Bergson's theses."
+      "note": "Bergson's theses: the proposition carries a logical, not physical, necessity; asserting impenetrability states a property of number; impenetrability appears with number."
     },
     {
       "path": "2.3.5.f2",
@@ -136,13 +136,13 @@
           "speaker": "translator"
         },
         {
-          "anchor": "He shows that quantitative differences are applicable only to magnitudes",
-          "stance": "reports",
+          "anchor": "It is no doubt misleading to attempt to sum up a system of philosophy in a sentence",
+          "stance": "asserts",
           "speaker": "translator"
         },
         {
-          "anchor": "freedom, though not definable in abstract or conceptual terms, is declared to be one of the clearest facts established by observation",
-          "stance": "reports",
+          "anchor": "perhaps some part of the spirit of Professor Bergson's philosophy may be gathered from the motto",
+          "stance": "asserts",
           "speaker": "translator"
         }
       ],
@@ -151,7 +151,7 @@
         "free will",
         "intensity"
       ],
-      "note": "TRANSLATOR'S PREFACE, signed F. L. Pogson, but stored as voice=author. Pogson summarises Bergson ('He shows', 'is declared'), which is reported, and judges on his own account that the whole philosophy centres on duration. The speaker is the translator, never Bergson."
+      "note": "TRANSLATOR'S PREFACE, signed F. L. Pogson, but stored as voice=author. Only Pogson's own judgments are labelled (speaker translator); his summaries of what Bergson 'shows' are left out, since whether the speaker of a reported book-author view is the translator, the author or quoted is a two-way reading."
     },
     {
       "path": "2.3.12.f5",
@@ -164,7 +164,7 @@
         {
           "anchor": "They will either say that the act is determined by its conditions",
           "stance": "rejects",
-          "speaker": "author"
+          "speaker": "quoted"
         },
         {
           "anchor": "The main object of science is to forecast and measure",
@@ -177,18 +177,13 @@
         "free will",
         "science"
       ],
-      "note": "Bergson's own CONCLUSION, stored as role=afterword, voice=translator: the voice is wrong, the speaker is the author. The determinist's 'the act is determined by its conditions' is refused in the same sentence ('without perceiving that they are playing on the double sense')."
+      "note": "Bergson's own CONCLUSION, stored as role=afterword, voice=translator: the voice is wrong, the speaker is the author. The determinists' 'the act is determined by its conditions' is their position (quoted) and is refused in the same sentence."
     },
     {
       "path": "2.3.9.f14",
       "claims": [
         {
           "anchor": "Fechner had already reduced the effort of attention in a sense-organ to the muscular feeling",
-          "stance": "reports",
-          "speaker": "author"
-        },
-        {
-          "anchor": "Attention contracts the frontal muscle",
           "stance": "reports",
           "speaker": "quoted"
         },
@@ -208,7 +203,7 @@
         "effort",
         "muscular sensation"
       ],
-      "note": "Fechner's reduction is reported in Bergson's words (speaker author); the anchor inside quotation marks is Ribot's own sentence (speaker quoted, Ribot), cited in support. The analysis of the feeling of effort is Bergson's."
+      "note": "Fechner's reduction of attention to muscular feeling is Fechner's position, reported (quoted, Fechner). The analysis of the feeling of effort is Bergson's. Ribot's sentence is left out: its stance (reports vs asserts, since Bergson endorses it) is two-way."
     }
   ]
 }
