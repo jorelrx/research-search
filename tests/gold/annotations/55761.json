@@ -1,0 +1,78 @@
+{
+  "book_id": 55761,
+  "source": "claude-draft",
+  "fragments": [
+    {
+      "path": "64.f1",
+      "claims": [
+        {
+          "anchor": "Contemporary philosophy suffers from a morbid belief in Kant",
+          "stance": "asserts",
+          "speaker": "author"
+        },
+        {
+          "anchor": "is incapable of attaining to knowledge of the transcendent and ultimate ground of the world",
+          "stance": "rejects",
+          "speaker": "author"
+        },
+        {
+          "anchor": "the fatal mistake of all these thinkers was that they sought knowledge of ultimate truths",
+          "stance": "asserts",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "thing-in-itself",
+        "theory of knowledge",
+        "Kantianism"
+      ],
+      "note": "Steiner's own preface to Truth and Science, stored as voice=translator: the speaker is the author. Kant's conclusion is reported and refused ('nothing but a fiction')."
+    },
+    {
+      "path": "2.f1",
+      "claims": [
+        {
+          "anchor": "The popularity of Dr. Steiner’s later works upon ethics, mysticism, and kindred subjects has caused people to forget his earlier work upon philosophy",
+          "stance": "asserts",
+          "speaker": "editor"
+        },
+        {
+          "anchor": "it contains the germs of which many of his present views are the logical outcome",
+          "stance": "asserts",
+          "speaker": "editor"
+        }
+      ],
+      "concepts": [
+        "philosophy of freedom",
+        "translation"
+      ],
+      "note": "EDITOR'S NOTE signed Harry Collison but stored as voice=author: every claim is the editor's."
+    },
+    {
+      "path": "32.f4",
+      "claims": [
+        {
+          "anchor": "it is not possible to deduce a single new moral idea from earlier ones",
+          "stance": "asserts",
+          "speaker": "author"
+        },
+        {
+          "anchor": "Reptiles have evolved out of the Proto-Amniotes, but the scientist cannot manufacture the concept of reptiles out of the concept of the Proto-Amniotes",
+          "stance": "example",
+          "speaker": "author"
+        },
+        {
+          "anchor": "The upholders of the theory of organic evolution believe that there was once a time on our earth",
+          "stance": "reports",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "moral imagination",
+        "evolution",
+        "ethical individualism"
+      ],
+      "note": "Steiner reports the evolutionists' belief without refusing it, illustrates with reptiles, and asserts that new moral ideas cannot be deduced from old ones."
+    }
+  ]
+}

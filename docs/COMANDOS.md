@@ -611,6 +611,26 @@ existe; livro sem anotação responde `200` com listas vazias e `runs: []`.
 curl -s "localhost:8000/books/1656/annotations?limit=2"
 ```
 
+### Medir a anotação contra o gabarito — `tools/evaluate_annotations.py`
+
+Não é rota da API: lê o Postgres direto (somente leitura) e nunca chama modelo.
+
+```bash
+python tools/evaluate_annotations.py                 # todos os livros do gabarito
+python tools/evaluate_annotations.py --book 56852    # só um livro (repetível)
+python tools/evaluate_annotations.py --json          # relatório em JSON
+python tools/evaluate_annotations.py --prompt-version a1   # outra versão do prompt
+```
+
+Mede contra `tests/gold/annotations/<book_id>.json` (30 fragmentos anotados à
+mão): `anchor_rate` dos `annotation_run` terminados, `coverage` (afirmações do
+gabarito com par previsto), precisão de `stance` e de `speaker` sobre os pares,
+e lista desacordos e afirmações não encontradas. Livro ainda não anotado sai
+como `no annotations for these books`. Sai com código 1, sem medir, se alguma
+âncora do gabarito deixou de ser substring do fragmento. Corte da Fase 2:
+`anchor_rate ≥ 0.95` e precisões ≥ 0.85. Convenções e detalhes em `CLAUDE.md`,
+"Medir a anotação".
+
 ### `GET /books/{book_id}/echoes?limit=<N>` — ecos do livro
 
 Leitura direta (sem job). `limit` de 1 a 500, padrão 50, do maior score para o

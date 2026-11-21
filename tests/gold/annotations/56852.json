@@ -1,0 +1,214 @@
+{
+  "book_id": 56852,
+  "source": "claude-draft",
+  "fragments": [
+    {
+      "path": "2.3.11.1.f19",
+      "claims": [
+        {
+          "anchor": "the same rough symbolism which was meant to show the contingency of the action performed, ends, by a natural extension, in proving its absolute necessity",
+          "stance": "reductio",
+          "speaker": "author"
+        },
+        {
+          "anchor": "defenders and opponents of free will agree in holding that the action is preceded by a kind of mechanical oscillation",
+          "stance": "reports",
+          "speaker": "author"
+        },
+        {
+          "anchor": "both take up their position after the action X has been performed",
+          "stance": "asserts",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "free will",
+        "determinism",
+        "spatial symbolism"
+      ],
+      "note": "The spec's f19 case. 'Ends ... in proving its absolute necessity' is the reductio of the geometric symbolism, not Bergson's thesis: Bergson denies necessity as much as indifference. The shared picture of an oscillation between X and Y is the two parties' view, reported; the common postulate (taking position after the act) is Bergson's own diagnosis."
+    },
+    {
+      "path": "2.3.10.1.f19",
+      "claims": [
+        {
+          "anchor": "if motion consisted of parts like those of the interval itself, the interval would never be crossed",
+          "stance": "reductio",
+          "speaker": "author"
+        },
+        {
+          "anchor": "But the truth is that each of Achilles' steps is a simple indivisible act",
+          "stance": "asserts",
+          "speaker": "author"
+        },
+        {
+          "anchor": "the meeting of the two moving bodies implies a discrepancy between real and imaginary motion",
+          "stance": "rejects",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "motion",
+        "duration",
+        "Zeno's paradoxes"
+      ],
+      "note": "The interval never being crossed is the absurd consequence of identifying motion with the space traversed: a reductio of that confusion, which Bergson accepts as a consequence and refuses as a premise. The indivisible step is his thesis. The contemporary thinker's discrepancy between real and imaginary motion is a position he declines to admit."
+    },
+    {
+      "path": "2.3.11.1.f22",
+      "claims": [
+        {
+          "anchor": "complete and perfect knowledge of all the antecedents without any exception would make our forecast infallibly true",
+          "stance": "reports",
+          "speaker": "author"
+        },
+        {
+          "anchor": "is not so much to predict the future conduct of our friend as to pass a judgment on his present character",
+          "stance": "asserts",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "determinism",
+        "foresight",
+        "character"
+      ],
+      "note": "The determinist's hypothesis (perfect knowledge of antecedents makes the forecast infallible) is reported and only announced for examination ('Such, then, is the hypothesis which we have to examine'); its refutation comes in later fragments. That a probable forecast is a judgment on present character is Bergson's own point."
+    },
+    {
+      "path": "2.3.11.1.f25",
+      "claims": [
+        {
+          "anchor": "you only show that Peter acted in the way he did, since Paul became Peter",
+          "stance": "reductio",
+          "speaker": "author"
+        },
+        {
+          "anchor": "which would amount to being given in advance the very elements which have to be determined",
+          "stance": "reductio",
+          "speaker": "author"
+        },
+        {
+          "anchor": "the question whether the act could or could not be foreseen always comes back to this: Is time space?",
+          "stance": "asserts",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "foresight",
+        "free will",
+        "time and space"
+      ],
+      "note": "Peter and Paul: each move of the imagined determinist ('you') is followed to its absurd end: knowing MO presupposes the whole line, and Paul who coincides with Peter foresees nothing, he is Peter. Steps of a reductio, not claims Bergson holds. That the question reduces to 'Is time space?' is his."
+    },
+    {
+      "path": "2.3.10.1.f7",
+      "claims": [
+        {
+          "anchor": "it is not a physical but a logical necessity which attaches to the proposition",
+          "stance": "asserts",
+          "speaker": "author"
+        },
+        {
+          "anchor": "if impenetrability were really a quality of matter which was known by the senses",
+          "stance": "reductio",
+          "speaker": "author"
+        },
+        {
+          "anchor": "to assert the impenetrability of matter is simply to recognize the interconnexion between the notions of number and space",
+          "stance": "asserts",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "impenetrability",
+        "number",
+        "space"
+      ],
+      "note": "The supposition that impenetrability is a sensed quality is entertained only to show it cannot explain why we fail to conceive two bodies merging: a reductio. The logical (not physical) necessity and its link to number and space are Bergson's theses."
+    },
+    {
+      "path": "2.3.5.f2",
+      "claims": [
+        {
+          "anchor": "the whole of Professor Bergson's philosophy centres round his conception of real concrete duration",
+          "stance": "asserts",
+          "speaker": "translator"
+        },
+        {
+          "anchor": "He shows that quantitative differences are applicable only to magnitudes",
+          "stance": "reports",
+          "speaker": "translator"
+        },
+        {
+          "anchor": "freedom, though not definable in abstract or conceptual terms, is declared to be one of the clearest facts established by observation",
+          "stance": "reports",
+          "speaker": "translator"
+        }
+      ],
+      "concepts": [
+        "duration",
+        "free will",
+        "intensity"
+      ],
+      "note": "TRANSLATOR'S PREFACE, signed F. L. Pogson, but stored as voice=author. Pogson summarises Bergson ('He shows', 'is declared'), which is reported, and judges on his own account that the whole philosophy centres on duration. The speaker is the translator, never Bergson."
+    },
+    {
+      "path": "2.3.12.f5",
+      "claims": [
+        {
+          "anchor": "All determinism will thus be refuted by experience, but every attempt to define freedom will open the way to determinism",
+          "stance": "asserts",
+          "speaker": "author"
+        },
+        {
+          "anchor": "They will either say that the act is determined by its conditions",
+          "stance": "rejects",
+          "speaker": "author"
+        },
+        {
+          "anchor": "The main object of science is to forecast and measure",
+          "stance": "asserts",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "determinism",
+        "free will",
+        "science"
+      ],
+      "note": "Bergson's own CONCLUSION, stored as role=afterword, voice=translator: the voice is wrong, the speaker is the author. The determinist's 'the act is determined by its conditions' is refused in the same sentence ('without perceiving that they are playing on the double sense')."
+    },
+    {
+      "path": "2.3.9.f14",
+      "claims": [
+        {
+          "anchor": "Fechner had already reduced the effort of attention in a sense-organ to the muscular feeling",
+          "stance": "reports",
+          "speaker": "author"
+        },
+        {
+          "anchor": "Attention contracts the frontal muscle",
+          "stance": "reports",
+          "speaker": "quoted"
+        },
+        {
+          "anchor": "Analyse this impression and you will find nothing but the feeling of a muscular contraction",
+          "stance": "asserts",
+          "speaker": "author"
+        },
+        {
+          "anchor": "Attention is not a purely physiological phenomenon, but we cannot deny that it is accompanied by movements",
+          "stance": "asserts",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "attention",
+        "effort",
+        "muscular sensation"
+      ],
+      "note": "Fechner's reduction is reported in Bergson's words (speaker author); the anchor inside quotation marks is Ribot's own sentence (speaker quoted, Ribot), cited in support. The analysis of the feeling of effort is Bergson's."
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "book_id": 4280,
+  "source": "claude-draft",
+  "fragments": [
+    {
+      "path": "3.f5",
+      "claims": [
+        {
+          "anchor": "It has hitherto been assumed that our cognition must conform to the objects",
+          "stance": "rejects",
+          "speaker": "author"
+        },
+        {
+          "anchor": "if we assume that the objects must conform to our cognition",
+          "stance": "hypothesis",
+          "speaker": "author"
+        },
+        {
+          "anchor": "We here propose to do just what COPERNICUS did in attempting to explain the celestial movements",
+          "stance": "example",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "Copernican revolution",
+        "a priori cognition",
+        "metaphysics"
+      ],
+      "note": "Kant's PREFACE TO THE SECOND EDITION, stored as voice=translator: the speaker is the author. The old assumption is refused ('rendered abortive'), the reversal is proposed as an experiment (hypothesis), and Copernicus is the analogy."
+    },
+    {
+      "path": "5.64.f4",
+      "claims": [
+        {
+          "anchor": "For let it be granted that it has a beginning",
+          "stance": "reductio",
+          "speaker": "author"
+        },
+        {
+          "anchor": "there must have been a time in which the world did not exist, that is, a void time",
+          "stance": "reductio",
+          "speaker": "author"
+        },
+        {
+          "anchor": "Both proofs originate fairly from the nature of the case",
+          "stance": "asserts",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "antinomy",
+        "beginning of the world",
+        "void time"
+      ],
+      "note": "Proof of the antithesis of the first antinomy: assume the opposite, derive a void time, conclude. These are steps of a reductio inside a dialectical proof Kant does not endorse; his own remark is that both proofs are fair."
+    },
+    {
+      "path": "5.80.f4",
+      "claims": [
+        {
+          "anchor": "Being is evidently not a real predicate",
+          "stance": "asserts",
+          "speaker": "author"
+        },
+        {
+          "anchor": "A hundred real dollars contain no more than a hundred possible dollars",
+          "stance": "example",
+          "speaker": "author"
+        },
+        {
+          "anchor": "I do not in the least augment the object of my conception by the addition of the statement: This thing exists",
+          "stance": "asserts",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "existence",
+        "predicate",
+        "ontological argument"
+      ],
+      "note": "Kant's thesis against the ontological proof; the hundred dollars is the illustration."
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "book_id": 55201,
+  "source": "claude-draft",
+  "fragments": [
+    {
+      "path": "4.1.f16",
+      "claims": [
+        {
+          "anchor": "I proclaim that justice is nothing else than the interest of the stronger",
+          "stance": "asserts",
+          "speaker": "character"
+        },
+        {
+          "anchor": "that to eat beef is therefore equally for our good who are weaker than he is",
+          "stance": "reductio",
+          "speaker": "character"
+        },
+        {
+          "anchor": "these laws, which are made by them for their own interests, are the justice which they deliver to their subjects",
+          "stance": "asserts",
+          "speaker": "character"
+        }
+      ],
+      "concepts": [
+        "justice",
+        "interest of the stronger",
+        "law"
+      ],
+      "note": "Dialogue: Thrasymachus (character) asserts his definition; Socrates (character) draws the Polydamas consequence to make the literal reading absurd."
+    },
+    {
+      "path": "4.1.f21",
+      "claims": [
+        {
+          "anchor": "no physician, in so far as he is a physician, considers his own good in what he prescribes",
+          "stance": "example",
+          "speaker": "character"
+        },
+        {
+          "anchor": "there is no one in any rule who, in so far as he is a ruler, considers or enjoins what is for his own interest",
+          "stance": "asserts",
+          "speaker": "character"
+        },
+        {
+          "anchor": "every one saw that the definition of justice had been completely upset",
+          "stance": "asserts",
+          "speaker": "character"
+        }
+      ],
+      "concepts": [
+        "justice",
+        "art",
+        "ruler"
+      ],
+      "note": "Socrates (character, also the narrator) argues from the physician and the pilot to his conclusion about rulers."
+    },
+    {
+      "path": "3.f17",
+      "claims": [
+        {
+          "anchor": "Thrasymachus, who is better at a speech than at a close argument",
+          "stance": "asserts",
+          "speaker": "editor"
+        },
+        {
+          "anchor": "Socrates is quite ready to accept the new position, which he equally turns against Thrasymachus by the help of the analogy of the arts",
+          "stance": "reports",
+          "speaker": "editor"
+        },
+        {
+          "anchor": "justice has an interest which is the interest not of the ruler or judge, but of those who come under his sway",
+          "stance": "reports",
+          "speaker": "editor"
+        }
+      ],
+      "concepts": [
+        "justice",
+        "interest of the stronger",
+        "art"
+      ],
+      "note": "Jowett's INTRODUCTION AND ANALYSIS (voice=translator in the store): an editor summarising the dialogue (reports) and judging Thrasymachus in his own voice."
+    }
+  ]
+}

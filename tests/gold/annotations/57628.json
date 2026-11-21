@@ -1,0 +1,84 @@
+{
+  "book_id": 57628,
+  "source": "claude-draft",
+  "fragments": [
+    {
+      "path": "2.2.34.f2",
+      "claims": [
+        {
+          "anchor": "such intelligence must consist of unconscious perceptions, inferences, and volitions",
+          "stance": "rejects",
+          "speaker": "author"
+        },
+        {
+          "anchor": "either lack of memory or split-off cortical consciousness will certainly account for all of the facts",
+          "stance": "asserts",
+          "speaker": "author"
+        },
+        {
+          "anchor": "It must have been in our mind 'unconsciously,' and in that state affected the sequence of our ideas",
+          "stance": "rejects",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "unconscious mental states",
+        "habit",
+        "memory"
+      ],
+      "note": "James lays out each 'Proof' of unconscious mental states only to answer it in the 'Reply': the proofs are refused positions, the replies are his."
+    },
+    {
+      "path": "2.2.66.f2",
+      "claims": [
+        {
+          "anchor": "so Hume says it is nothing but Diversity, diversity abstract and absolute",
+          "stance": "rejects",
+          "speaker": "author"
+        },
+        {
+          "anchor": "All our distinct perceptions are distinct existences",
+          "stance": "rejects",
+          "speaker": "quoted"
+        },
+        {
+          "anchor": "Hume is at bottom as much of a metaphysician as Thomas Aquinas",
+          "stance": "asserts",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "self",
+        "personal identity",
+        "associationism"
+      ],
+      "note": "James reports Hume to refuse him in the same fragment ('whereas in truth'). The sentence in quotation marks is Hume's own (speaker quoted, Hume) and the passage rejects it."
+    },
+    {
+      "path": "2.2.24.f15",
+      "claims": [
+        {
+          "anchor": "Habit is thus the enormous fly-wheel of society, its most precious conservative agent",
+          "stance": "asserts",
+          "speaker": "author"
+        },
+        {
+          "anchor": "It keeps the fisherman and the deck-hand at sea through the winter",
+          "stance": "example",
+          "speaker": "author"
+        },
+        {
+          "anchor": "the character has set like plaster, and will never soften again",
+          "stance": "asserts",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "habit",
+        "character",
+        "society"
+      ],
+      "note": "The fly-wheel thesis is asserted; the fisherman and the miner illustrate it."
+    }
+  ]
+}

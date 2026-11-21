@@ -1,0 +1,370 @@
+"""How well does the LLM annotation read the passages? Measured against a gold set.
+
+The gold set lives in `tests/gold/annotations/<book_id>.json`, one file per
+book: fragments annotated by hand with the claims they make, each claim an
+`anchor` copied from `fragment.text`, a `stance` and a `speaker`. A gold claim
+is paired with a predicted one (a row of `claim`) when their quotes `match`;
+the report then says
+
+- `anchor_rate`: of every quote the annotator proposed for the gold books,
+  the share that passed the literal-anchor gate (`annotation_run`);
+- `coverage`: of the gold claims, the share that found a predicted pair;
+- `stance_precision` / `speaker_precision`: over the pairs, the share whose
+  stance / speaker agrees with the gold;
+- every disagreement and every missed claim, for reading.
+
+Only fragments that were actually annotated (an `ok` row in
+`fragment_annotation`) count: a book nobody has annotated yet is named, not
+scored as zero. When the prompt version changes the claims of the latest
+version are the ones measured (`--prompt-version` picks another one).
+
+    python tools/evaluate_annotations.py
+    python tools/evaluate_annotations.py --book 56852
+    python tools/evaluate_annotations.py --json
+
+Read-only: it never writes to the database and never calls a model. Before it
+scores anything it checks that every gold anchor is still a literal, unique
+substring of an annotated fragment — a gold set that drifted from the text
+would otherwise measure nothing.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from domain.annotation.anchor import normalise                       # noqa: E402
+from domain.annotation.drafts import ANNOTATED_ROLES, SPEAKERS, STANCES  # noqa: E402
+
+GOLD = ROOT / "tests" / "gold" / "annotations"
+SOURCES = ("claude-draft", "human")
+MIN_ANCHOR_WORDS, MAX_ANCHOR_WORDS = 3, 25
+
+
+class GoldError(ValueError):
+    """The annotation gold set on disk is malformed."""
+
+
+# --------------------------------------------------------------------------
+# the gold set
+# --------------------------------------------------------------------------
+
+def load_gold(directory: Path = GOLD) -> list[dict]:
+    """Every book file, validated, ordered by book id."""
+    if not directory.is_dir():
+        raise GoldError(f"gold directory does not exist: {directory}")
+    books = []
+    for path in sorted(directory.glob("*.json"), key=lambda p: p.stem):
+        if not path.stem.isdigit():
+            raise GoldError(f"{path.name}: a gold file is named after its book id")
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        if entry.get("book_id") != int(path.stem):
+            raise GoldError(f"{path.name}: declares book {entry.get('book_id')!r}")
+        if entry.get("source") not in SOURCES:
+            raise GoldError(f"{path.name}: source must be one of {SOURCES}")
+        seen = set()
+        for fragment in entry.get("fragments", []):
+            if fragment["path"] in seen:
+                raise GoldError(f"{path.name}: {fragment['path']} appears twice")
+            seen.add(fragment["path"])
+            for claim in fragment["claims"]:
+                if claim["stance"] not in STANCES:
+                    raise GoldError(f"{path.name}: unknown stance {claim['stance']!r}")
+                if claim["speaker"] not in SPEAKERS:
+                    raise GoldError(f"{path.name}: unknown speaker {claim['speaker']!r}")
+        books.append(entry)
+    return sorted(books, key=lambda e: e["book_id"])
+
+
+def check_anchors(gold: list[dict], texts: dict[tuple[int, str], str]) -> list[str]:
+    """Problems with the gold anchors against the fragment texts; [] is clean.
+
+    Each anchor must be a normalised substring of its fragment, occur there
+    once (a repeated anchor cannot say which claim it means) and be
+    MIN..MAX words long. `texts` holds only fragments the annotator selects.
+    """
+    problems = []
+    for entry in gold:
+        book = entry["book_id"]
+        for fragment in entry["fragments"]:
+            where = f"{book} {fragment['path']}"
+            text = texts.get((book, fragment["path"]))
+            if text is None:
+                problems.append(f"{where}: no such fragment among the annotated ones")
+                continue
+            haystack = normalise(text)
+            for claim in fragment["claims"]:
+                anchor = claim["anchor"]
+                needle = normalise(anchor)
+                words = len(needle.split())
+                if not MIN_ANCHOR_WORDS <= words <= MAX_ANCHOR_WORDS:
+                    problems.append(f"{where}: {anchor!r} has {words} words")
+                count = haystack.count(needle) if needle else 0
+                if count == 0:
+                    problems.append(f"{where}: {anchor!r} is not in the fragment")
+                elif count > 1:
+                    problems.append(f"{where}: {anchor!r} occurs more than once")
+    return problems
+
+
+# --------------------------------------------------------------------------
+# pairing
+# --------------------------------------------------------------------------
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", normalise(text)))
+
+
+def _closeness(predicted_quote: str, gold_anchor: str) -> float:
+    """1.0 when one quote contains the other; otherwise the share of the
+    smaller one's words that the other has too."""
+    a, b = normalise(predicted_quote), normalise(gold_anchor)
+    if not a or not b:
+        return 0.0
+    if a in b or b in a:
+        return 1.0
+    wa, wb = _words(a), _words(b)
+    smaller = min(wa, wb, key=len)
+    return len(wa & wb) / len(smaller) if smaller else 0.0
+
+
+def match(predicted_quote: str, gold_anchor: str) -> bool:
+    """One contains the other after `normalise`, or >= 50% of the smaller
+    one's words are in common."""
+    return _closeness(predicted_quote, gold_anchor) >= 0.5
+
+
+def pair(gold_claims: list[dict], predicted: list[dict]) -> list[tuple[dict, dict]]:
+    """One-to-one pairs of (gold, predicted) claims of a single fragment,
+    closest quotes first; ties keep the order of the lists."""
+    candidates = []
+    for gi, gold in enumerate(gold_claims):
+        for pi, pred in enumerate(predicted):
+            score = _closeness(pred["quote"], gold["anchor"])
+            if score >= 0.5:
+                candidates.append((-score, gi, pi))
+    used_gold, used_pred, pairs = set(), set(), []
+    for _, gi, pi in sorted(candidates):
+        if gi in used_gold or pi in used_pred:
+            continue
+        used_gold.add(gi)
+        used_pred.add(pi)
+        pairs.append((gi, pi))
+    return [(gold_claims[gi], predicted[pi]) for gi, pi in sorted(pairs)]
+
+
+# --------------------------------------------------------------------------
+# the report
+# --------------------------------------------------------------------------
+
+def _ratio(part: int, whole: int) -> float | None:
+    return part / whole if whole else None
+
+
+def report(gold: list[dict], predicted: dict[tuple[int, str], list[dict]],
+           annotated: set[tuple[int, str]], runs: list[dict]) -> dict:
+    """The numbers, from data already read. `predicted` maps (book, path) to
+    its claims (`quote`, `stance`, `speaker`, `speaker_name`); `annotated` is
+    the set of (book, path) annotated `ok`; `runs` the `annotation_run` rows
+    of the gold books. A run counts toward `anchor_rate` only once finished
+    (`"finished": True`, the default): its counters are written at the end,
+    so a run still going — or killed — reports zeros."""
+    finished = [r for r in runs if r.get("finished", True)]
+    kept = sum(r["concepts_kept"] + r["claims_kept"] for r in finished)
+    rejected = sum(r["quotes_rejected"] for r in finished)
+
+    gold_claims = paired = 0
+    agree = {"stance": 0, "speaker": 0}
+    disagreements, missed, skipped = [], [], set()
+    for entry in gold:
+        book = entry["book_id"]
+        for fragment in entry["fragments"]:
+            key = (book, fragment["path"])
+            if key not in annotated:
+                skipped.add(book)
+                continue
+            claims = fragment["claims"]
+            gold_claims += len(claims)
+            pairs = pair(claims, predicted.get(key, []))
+            paired += len(pairs)
+            matched = {id(g) for g, _ in pairs}
+            missed += [{"book_id": book, "path": fragment["path"], **g}
+                       for g in claims if id(g) not in matched]
+            for g, p in pairs:
+                for field in agree:
+                    if g[field] == p[field]:
+                        agree[field] += 1
+                        continue
+                    disagreements.append({
+                        "book_id": book, "path": fragment["path"],
+                        "field": field, "gold": g[field], "predicted": p[field],
+                        "anchor": g["anchor"], "quote": p["quote"],
+                        "speaker_name": p.get("speaker_name", ""),
+                    })
+    annotated_books = {book for book, _ in annotated}
+    return {
+        "anchor_rate": _ratio(kept, kept + rejected),
+        "quotes_kept": kept, "quotes_rejected": rejected,
+        "runs_counted": len(finished), "runs_unfinished": len(runs) - len(finished),
+        "gold_claims": gold_claims, "paired": paired,
+        "coverage": _ratio(paired, gold_claims),
+        "stance_precision": _ratio(agree["stance"], paired),
+        "speaker_precision": _ratio(agree["speaker"], paired),
+        # nothing of the book annotated yet / some of its gold fragments not
+        "unannotated_books": sorted(skipped - annotated_books),
+        "partially_annotated_books": sorted(skipped & annotated_books),
+        "disagreements": disagreements,
+        "missed": missed,
+    }
+
+
+def _pct(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:.1%}"
+
+
+def render(r: dict) -> str:
+    lines = []
+    if not r["gold_claims"]:
+        lines.append("no annotations for these books: "
+                     + ", ".join(str(b) for b in r["unannotated_books"]))
+        return "\n".join(lines)
+    lines += [
+        f"anchor_rate        {_pct(r['anchor_rate'])}  "
+        f"({r['quotes_kept']} kept, {r['quotes_rejected']} rejected, "
+        f"{r['runs_counted']} finished runs; {r['runs_unfinished']} unfinished "
+        f"not counted)",
+        f"coverage           {_pct(r['coverage'])}  "
+        f"({r['paired']}/{r['gold_claims']} gold claims paired)",
+        f"stance_precision   {_pct(r['stance_precision'])}",
+        f"speaker_precision  {_pct(r['speaker_precision'])}",
+    ]
+    if r["unannotated_books"]:
+        lines.append("no annotations for these books: "
+                     + ", ".join(str(b) for b in r["unannotated_books"]))
+    if r["partially_annotated_books"]:
+        lines.append("gold fragments not annotated yet in: "
+                     + ", ".join(str(b) for b in r["partially_annotated_books"]))
+    if r["disagreements"]:
+        lines += ["", "DISAGREEMENTS"]
+        for d in r["disagreements"]:
+            name = f" ({d['speaker_name']})" if d["speaker_name"] else ""
+            lines.append(f"  {d['book_id']} {d['path']}  {d['field']}: gold "
+                         f"{d['gold']}, predicted {d['predicted']}{name}")
+            lines.append(f"      gold:      {d['anchor']}")
+            lines.append(f"      predicted: {d['quote']}")
+    if r["missed"]:
+        lines += ["", "MISSED (no predicted claim matches)"]
+        for m in r["missed"]:
+            lines.append(f"  {m['book_id']} {m['path']}  {m['stance']}/"
+                         f"{m['speaker']}: {m['anchor']}")
+    return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------
+# reading the acervo (read-only)
+# --------------------------------------------------------------------------
+
+def fetch_fragments(book_ids: list[int]) -> dict[tuple[int, str], str]:
+    """Text of the fragments the annotator selects, for these books."""
+    from infrastructure.config.settings import settings
+    from infrastructure.persistence.postgres.connection import connect
+
+    with connect() as conn, conn.cursor() as cursor:
+        cursor.execute(
+            "SELECT book_id, path, text FROM fragment"
+            " WHERE book_id = ANY(%s) AND indexable AND word_count >= %s"
+            " AND role = ANY(%s)",
+            (book_ids, settings().annotate_min_words, sorted(ANNOTATED_ROLES)))
+        return {(b, p): t for b, p, t in cursor.fetchall()}
+
+
+def fetch_annotations(book_ids: list[int], prompt_version: str | None = None
+                      ) -> tuple[str | None, dict, set, list[dict]]:
+    """(prompt version, predicted claims, annotated fragments, runs).
+
+    Without `prompt_version`, the version of the latest run of these books.
+    """
+    from infrastructure.persistence.postgres.connection import connect
+
+    with connect() as conn, conn.cursor() as cursor:
+        if prompt_version is None:
+            cursor.execute(
+                "SELECT prompt_version FROM annotation_run WHERE book_id = ANY(%s)"
+                " ORDER BY id DESC LIMIT 1", (book_ids,))
+            row = cursor.fetchone()
+            if row is None:
+                return None, {}, set(), []
+            prompt_version = row[0]
+        cursor.execute(
+            "SELECT book_id, concepts_kept, claims_kept, quotes_rejected,"
+            " finished_at IS NOT NULL"
+            " FROM annotation_run WHERE book_id = ANY(%s) AND prompt_version = %s",
+            (book_ids, prompt_version))
+        runs = [{"book_id": b, "concepts_kept": c, "claims_kept": k,
+                 "quotes_rejected": r, "finished": f}
+                for b, c, k, r, f in cursor.fetchall()]
+        cursor.execute(
+            "SELECT book_id, path FROM fragment_annotation"
+            " WHERE book_id = ANY(%s) AND prompt_version = %s AND status = 'ok'",
+            (book_ids, prompt_version))
+        annotated = {(b, p) for b, p in cursor.fetchall()}
+        cursor.execute(
+            "SELECT c.book_id, c.path, c.quote, c.stance, c.speaker, c.speaker_name"
+            " FROM claim c JOIN fragment_annotation a"
+            "   ON a.book_id = c.book_id AND a.path = c.path"
+            " WHERE c.book_id = ANY(%s) AND a.prompt_version = %s"
+            " ORDER BY c.book_id, c.path, c.id",
+            (book_ids, prompt_version))
+        predicted: dict[tuple[int, str], list[dict]] = {}
+        for b, p, quote, stance, speaker, name in cursor.fetchall():
+            predicted.setdefault((b, p), []).append({
+                "quote": quote, "stance": stance, "speaker": speaker,
+                "speaker_name": name})
+    return prompt_version, predicted, annotated, runs
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Measure the LLM annotation against the annotation gold set.")
+    parser.add_argument("--book", type=int, action="append",
+                        help="only this book (repeatable)")
+    parser.add_argument("--prompt-version",
+                        help="measure this prompt version (default: the latest run's)")
+    parser.add_argument("--json", action="store_true", help="print the report as JSON")
+    args = parser.parse_args(argv)
+
+    gold = load_gold()
+    if args.book:
+        gold = [e for e in gold if e["book_id"] in set(args.book)]
+        if not gold:
+            print(f"no gold file for {args.book}", file=sys.stderr)
+            return 2
+    book_ids = [e["book_id"] for e in gold]
+
+    problems = check_anchors(gold, fetch_fragments(book_ids))
+    if problems:
+        print("the gold set no longer matches the text:", file=sys.stderr)
+        for problem in problems:
+            print(f"  {problem}", file=sys.stderr)
+        return 1
+
+    version, predicted, annotated, runs = fetch_annotations(
+        book_ids, args.prompt_version)
+    r = report(gold, predicted, annotated, runs)
+    r["prompt_version"] = version
+    if args.json:
+        print(json.dumps(r, ensure_ascii=False, indent=2))
+    else:
+        if version:
+            print(f"prompt_version     {version}")
+        print(render(r))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

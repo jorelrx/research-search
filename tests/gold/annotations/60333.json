@@ -1,0 +1,204 @@
+{
+  "book_id": 60333,
+  "source": "claude-draft",
+  "fragments": [
+    {
+      "path": "3.1.2.f14",
+      "claims": [
+        {
+          "anchor": "In previous works Kierkegaard had already intimated that what furnished man the impetus to rise into the highest sphere",
+          "stance": "reports",
+          "speaker": "editor"
+        },
+        {
+          "anchor": "To the modern reader, this is the least palatable of Kierkegaard's works",
+          "stance": "asserts",
+          "speaker": "editor"
+        },
+        {
+          "anchor": "it excels Plato's work in subtlety, richness, and refined humor",
+          "stance": "asserts",
+          "speaker": "editor"
+        }
+      ],
+      "concepts": [
+        "sin",
+        "dread",
+        "aesthetic sphere"
+      ],
+      "note": "The spec's F4 sentence. Hollander's INTRODUCTION: he reports what Kierkegaard intimated and judges the books himself (least palatable; excels the Symposium). Every claim is the editor's, including the ones about Kierkegaard."
+    },
+    {
+      "path": "3.1.2.f5",
+      "claims": [
+        {
+          "anchor": "Central, both in the theory and in the practice of Socrates (according to Kierkegaard), is his irony",
+          "stance": "reports",
+          "speaker": "editor"
+        },
+        {
+          "anchor": "Kierkegaard makes less (and rather too little) of the positive side of Socrates' method",
+          "stance": "asserts",
+          "speaker": "editor"
+        },
+        {
+          "anchor": "this Socratic irony becomes, in Kierkegaard's definition, merely \"the negative liberation of subjectivity\"",
+          "stance": "reports",
+          "speaker": "editor"
+        }
+      ],
+      "concepts": [
+        "irony",
+        "Socratic method",
+        "subjectivity"
+      ],
+      "note": "The editor reports Kierkegaard's reading of Socrates ('according to Kierkegaard', 'in Kierkegaard's definition') and then criticises it in his own voice ('rather too little')."
+    },
+    {
+      "path": "3.1.2.f6",
+      "claims": [
+        {
+          "anchor": "It is one thing to compose one's own life, another, to let one's life be composed",
+          "stance": "reports",
+          "speaker": "quoted"
+        },
+        {
+          "anchor": "It would hardly be possible to characterize the contents of Kierkegaard's first great book, Enten-Eller \"Either-Or,\" more inclusively and tersely",
+          "stance": "asserts",
+          "speaker": "editor"
+        },
+        {
+          "anchor": "humanity is in apparent possession of the divine truth, but utterly perverts it",
+          "stance": "reports",
+          "speaker": "editor"
+        }
+      ],
+      "concepts": [
+        "Christian life",
+        "aesthetic existence",
+        "Christendom"
+      ],
+      "note": "Introduction by the editor with Kierkegaard quoted inside it: the quoted sentence is Kierkegaard's (speaker quoted, Kierkegaard), the verdict on Either-Or is the editor's, and Kierkegaard's 'great idea' is reported by the editor."
+    },
+    {
+      "path": "3.1.11.f1",
+      "claims": [
+        {
+          "anchor": "our age has arranged a regular clearance-sale",
+          "stance": "asserts",
+          "speaker": "author"
+        },
+        {
+          "anchor": "Descartes did what he said, and said what he did",
+          "stance": "asserts",
+          "speaker": "author"
+        },
+        {
+          "anchor": "faith was a task for a whole life-time",
+          "stance": "asserts",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "faith",
+        "doubt",
+        "modern philosophy"
+      ],
+      "note": "Stored as INTRODUCTION II, role=introduction, voice=translator, but the text is the preface of Fear and Trembling (Kierkegaard as Johannes de silentio), not Hollander. Speaker author."
+    },
+    {
+      "path": "3.1.27.f1",
+      "claims": [
+        {
+          "anchor": "One can prove only that it is at variance with all reason",
+          "stance": "asserts",
+          "speaker": "author"
+        },
+        {
+          "anchor": "has then history not sufficiently, or more than sufficiently, made good its claim as to who he was",
+          "stance": "rejects",
+          "speaker": "author"
+        },
+        {
+          "anchor": "The proofs for the divinity of Christ given in Scripture, such as the miracles and his resurrection from the grave exist, too, only for faith",
+          "stance": "asserts",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "faith",
+        "paradox",
+        "proof"
+      ],
+      "note": "The imagined objector's case from 1800 years of history is put in quotation marks and refused at once ('No, indeed, history has by no means'); the claims about proof and faith are the author's."
+    },
+    {
+      "path": "3.1.18.f12",
+      "claims": [
+        {
+          "anchor": "This last movement, the paradoxical movement of faith, I cannot make",
+          "stance": "asserts",
+          "speaker": "author"
+        },
+        {
+          "anchor": "faith is something of no great significance, or that it is an easy matter",
+          "stance": "rejects",
+          "speaker": "author"
+        },
+        {
+          "anchor": "mercy is praised which restored Isaac to him—it was but a trial!",
+          "stance": "rejects",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "faith",
+        "resignation",
+        "Abraham"
+      ],
+      "note": "The author's confession and thesis about faith; the view that faith is easy and the sermon reading of the story ('it was but a trial!') are positions the passage refuses and mocks."
+    },
+    {
+      "path": "3.1.6.f4",
+      "claims": [
+        {
+          "anchor": "therefore is it advisable betimes to consider woman as a joke",
+          "stance": "asserts",
+          "speaker": "character"
+        },
+        {
+          "anchor": "The more gifted the woman, the more amusing the situation",
+          "stance": "asserts",
+          "speaker": "character"
+        }
+      ],
+      "concepts": [
+        "woman",
+        "comedy",
+        "love"
+      ],
+      "note": "In Vino Veritas, Constantin's speech: a character asserts it. Neither Kierkegaard nor the editor holds this view."
+    },
+    {
+      "path": "3.1.7.f6",
+      "claims": [
+        {
+          "anchor": "main significance lies in her negative contribution",
+          "stance": "asserts",
+          "speaker": "character"
+        },
+        {
+          "anchor": "when he is grateful for having been born a man and not a woman I join him with all my heart",
+          "stance": "asserts",
+          "speaker": "character"
+        }
+      ],
+      "concepts": [
+        "woman",
+        "illusion",
+        "ideality"
+      ],
+      "note": "In Vino Veritas, Victor Eremita's speech: speaker character (Victor Eremita), not the author."
+    }
+  ]
+}

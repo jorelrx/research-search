@@ -1,0 +1,58 @@
+{
+  "book_id": 4363,
+  "source": "claude-draft",
+  "fragments": [
+    {
+      "path": "2.f1",
+      "claims": [
+        {
+          "anchor": "SUPPOSING that Truth is a woman—what then?",
+          "stance": "hypothesis",
+          "speaker": "author"
+        },
+        {
+          "anchor": "there are scoffers who maintain that it has fallen, that all dogma lies on the ground",
+          "stance": "reports",
+          "speaker": "author"
+        },
+        {
+          "anchor": "FOR CHRISTIANITY IS PLATONISM FOR THE \"PEOPLE\"",
+          "stance": "asserts",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "dogmatism",
+        "truth",
+        "Platonism"
+      ],
+      "note": "Nietzsche's own PREFACE, stored as voice=translator: the speaker is the author. The scoffers' view is reported ('to speak seriously' sets it aside without refusing it)."
+    },
+    {
+      "path": "3.f1",
+      "claims": [
+        {
+          "anchor": "Such genesis is impossible; whoever dreams of it is a fool",
+          "stance": "rejects",
+          "speaker": "author"
+        },
+        {
+          "anchor": "This mode of reasoning discloses the typical prejudice by which metaphysicians of all times can be recognized",
+          "stance": "asserts",
+          "speaker": "author"
+        },
+        {
+          "anchor": "it might be possible that a higher and more fundamental value for life generally should be assigned to pretence",
+          "stance": "hypothesis",
+          "speaker": "author"
+        }
+      ],
+      "concepts": [
+        "will to truth",
+        "antitheses of values",
+        "metaphysics"
+      ],
+      "note": "The metaphysician's reasoning is voiced in quotation marks to be exposed as prejudice; the 'dangerous Perhaps' is offered as a hypothesis, not asserted."
+    }
+  ]
+}
