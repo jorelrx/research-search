@@ -587,9 +587,11 @@ python tools/evaluate_annotations.py --annotate-gold  # enfileira os 30 fragment
 `http://127.0.0.1:8000`), um `POST /books/{id}/annotate` por livro do gabarito
 com os `paths` do gabarito daquele livro, imprime os ids dos jobs e sai
 (respeita `--book`). Quem chama a LLM é o worker da API. Antes de enfileirar,
-lê o `/openapi.json` e se recusa (saída 2, nada enviado) se o corpo da rota não
-tiver `paths` — um processo de código anterior ignoraria o campo e anotaria os
-livros inteiros. É o jeito de medir uma versão nova do prompt sem anotar sete
+lê o `/openapi.json` e o `/health` e se recusa (saída 2, nada enviado) se o
+corpo da rota não tiver `paths` — um processo de código anterior ignoraria o
+campo e anotaria os livros inteiros — ou se `worker` não for `"running"`: o job
+roda em quem segura o worker lock, e de um standby ele iria para outro
+processo, talvez de código anterior. `--api` é o processo que roda o worker. É o jeito de medir uma versão nova do prompt sem anotar sete
 livros: rode-o, espere os jobs, e meça.
 
 Gabarito: `tests/gold/annotations/<book_id>.json`, 30 fragmentos em 7 livros
@@ -650,16 +652,24 @@ de Steiner como `author`), e o gabarito inclui esses casos de propósito.
 apenas relatada, sem veredito ali.
 
 **Versões do prompt.** `a1` foi a primeira medição real (2026-11-21, livros
-56852 e 60333, 20 pares): `anchor_rate` 99,9% (2188/2) passou, mas `stance`
+56852 e 60333, 20 pares): `anchor_rate` 99,9% (2188 aceitas, 2 rejeitadas) passou, mas `stance`
 80% e `speaker` 75% ficaram abaixo do corte. Os desacordos eram de convenção:
 o introdutor-tradutor Hollander lido como `translator`, posições de outros
 (parafraseadas, encenadas, entre aspas) lidas como `author`, e um passo de
 redução ao absurdo lido como `asserts`. `a2` (`PROMPT_VERSION`) escreve no
-prompt as convenções acima — posição de outro é `quoted` com a `stance` do que
-a passagem faz com ela, veredito do autor na mesma frase é outra afirmação, a
-seção editorial é `editor` mesmo quando o organizador traduziu, `translator` só
-no prefácio ou nota do tradutor, a seção lida no `breadcrumb`/`role` e não na
-`voice`, e o que é `reductio` — sem mexer nas regras de citação. Subir a versão
+prompt as convenções acima — posição de terceiro (nem quem escreve a seção, nem
+o autor do livro, nem os seus personagens) é `quoted` com a `stance` do que a
+passagem faz com ela, e `rejects` só quando a recusa está no próprio
+fragmento; veredito do autor na mesma frase é outra afirmação; a seção
+editorial é `editor` mesmo quando o organizador traduziu, `translator` só no
+prefácio ou nota do tradutor, e os dois, relatando o autor ou os personagens do
+livro, são `reports`, nunca `quoted`; a seção lida no `breadcrumb`/`role` e não
+na `voice`; e o que é `reductio` — sem mexer nas regras de citação. **Os
+exemplos do prompt são inventados:** como o `a2` é medido só nos fragmentos do
+gabarito, um exemplo copiado de lá seria corrigido contra si mesmo.
+`tests/test_evaluate_annotations.py::test_prompt_shares_no_text_with_the_gold`
+falha se o `SYSTEM_PROMPT` dividir uma sequência de 4 palavras com uma âncora
+do gabarito (a versão `live` confere contra o texto dos 30 fragmentos). Subir a versão
 deixa tudo pendente de novo: meça o `a2` com `--annotate-gold` antes de gastar
 cota com o resto do acervo.
 

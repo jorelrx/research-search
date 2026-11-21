@@ -225,6 +225,15 @@ def _openapi(with_paths=True):
     return {"components": {"schemas": {"AnnotateIn": {"properties": props}}}}
 
 
+def _api(with_paths=True, worker="running"):
+    """A fake GET over /openapi.json and /health."""
+    def get(url):
+        if url.endswith("/health"):
+            return {"status": "ok", "worker": worker}
+        return _openapi(with_paths)
+    return get
+
+
 def test_gold_requests_one_post_per_book_with_its_gold_paths():
     from evaluate_annotations import gold_requests
     gold = [_gold(3, ("1.f1", []), ("2.f4", [])), _gold(9, ("7.f2", [])),
@@ -245,11 +254,11 @@ def test_annotate_gold_posts_and_prints_the_job_ids(capsys):
 
     def get(url):
         got.append(url)
-        return _openapi()
+        return _api()(url)
 
     gold = [_gold(3, ("1.f1", [])), _gold(9, ("7.f2", []), ("8.f1", []))]
     assert annotate_gold(gold, "http://api", post=post, get=get) == 0
-    assert got == ["http://api/openapi.json"]
+    assert got == ["http://api/openapi.json", "http://api/health"]
     assert posted == [("http://api/books/3/annotate", {"paths": ["1.f1"]}),
                       ("http://api/books/9/annotate", {"paths": ["7.f2", "8.f1"]})]
     out = capsys.readouterr().out
@@ -262,9 +271,35 @@ def test_annotate_gold_sends_nothing_to_an_api_without_paths(capsys):
     posted = []
     status = annotate_gold([_gold(3, ("1.f1", []))], "http://api",
                            post=lambda u, b: posted.append(u),
-                           get=lambda url: _openapi(with_paths=False))
+                           get=_api(with_paths=False))
     assert status == 2 and posted == []
     assert "whole books" in capsys.readouterr().err
+
+
+def test_annotate_gold_sends_nothing_to_a_standby_process(capsys):
+    # the job would run on the lock holder, which may be older code that
+    # drops `paths` and annotates whole books
+    from evaluate_annotations import annotate_gold
+    posted = []
+    status = annotate_gold(
+        [_gold(3, ("1.f1", []))], "http://api",
+        post=lambda u, b: posted.append(u),
+        get=_api(worker="standby (another process holds the worker lock)"))
+    assert status == 2 and posted == []
+    assert "worker lock" in capsys.readouterr().err
+
+
+def test_annotate_gold_sends_nothing_when_the_api_is_unreachable(capsys):
+    from evaluate_annotations import annotate_gold
+    posted = []
+
+    def get(url):
+        raise ConnectionError("refused")
+
+    status = annotate_gold([_gold(3, ("1.f1", []))], "http://api",
+                           post=lambda u, b: posted.append(u), get=get)
+    assert status == 2 and posted == []
+    assert "refused" in capsys.readouterr().err
 
 
 def test_annotate_gold_reports_a_failed_post_and_sends_the_rest(capsys):
@@ -278,7 +313,7 @@ def test_annotate_gold_reports_a_failed_post_and_sends_the_rest(capsys):
         return {"job_id": "j9"}
 
     status = annotate_gold([_gold(3, ("1.f1", [])), _gold(9, ("7.f2", []))],
-                           "http://api", post=post, get=lambda url: _openapi())
+                           "http://api", post=post, get=_api())
     assert status == 1 and len(posted) == 2
     assert "404 Not Found" in capsys.readouterr().err
 
@@ -301,3 +336,51 @@ def test_main_annotate_gold_honours_book_and_api(monkeypatch):
     (gold, api), = calls
     assert api == "http://x:1"
     assert [e["book_id"] for e in gold] == [56852]
+
+
+# --------------------------------------------------------------------------
+# the prompt must not teach the gold: no shared 4-word run
+# --------------------------------------------------------------------------
+
+# 4, not 5: "Fechner had already reduced", an a2 draft example copied from a
+# gold anchor, is four words long.
+SHINGLE = 4
+
+
+def _shingles(text: str, n: int = SHINGLE) -> set[tuple[str, ...]]:
+    import re
+    from domain.annotation.anchor import normalise
+    words = re.findall(r"\w+", normalise(text))
+    return {tuple(words[i:i + n]) for i in range(len(words) - n + 1)}
+
+
+def test_prompt_shares_no_text_with_the_gold():
+    # a2 is measured on the gold fragments only: an example copied from them
+    # would be graded against itself
+    from infrastructure.annotation.llm_annotator import SYSTEM_PROMPT
+    prompt = _shingles(SYSTEM_PROMPT)
+    shared = {}
+    for entry in load_gold(GOLD):
+        for fragment in entry["fragments"]:
+            for claim in fragment["claims"]:
+                common = prompt & _shingles(claim["anchor"])
+                if common:
+                    shared[(entry["book_id"], fragment["path"])] = common
+    assert shared == {}
+
+
+@pytest.mark.live
+def test_prompt_shares_no_text_with_the_gold_fragments():
+    from evaluate_annotations import fetch_fragments
+    from infrastructure.annotation.llm_annotator import SYSTEM_PROMPT
+    gold = load_gold(GOLD)
+    texts = fetch_fragments(sorted({entry["book_id"] for entry in gold}))
+    prompt = _shingles(SYSTEM_PROMPT)
+    shared = {}
+    for entry in gold:
+        for fragment in entry["fragments"]:
+            key = (entry["book_id"], fragment["path"])
+            common = prompt & _shingles(texts.get(key, ""))
+            if common:
+                shared[key] = common
+    assert shared == {}

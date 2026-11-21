@@ -19,8 +19,10 @@ from shared.exceptions import AnnotatorUnavailable
 
 # a1 -> a2 (2026-11-21): a1 measured anchor 99.9%, stance 80% and speaker 75%
 # on 20 gold pairs, below the 85% gate. a2 spells out who holds a position
-# (another's view is `quoted`, an introduction is `editor`) and what a
-# `reductio` is, matching the gold conventions. Bumping it re-annotates all.
+# (a third party's view is `quoted`, an introduction is `editor`, an editor
+# or translator relaying the book is `reports`) and what a `reductio` is,
+# matching the gold conventions. Its examples are invented, never taken from
+# the gold set it is measured on. Bumping it re-annotates all.
 PROMPT_VERSION = "a2"
 
 SYSTEM_PROMPT = """\
@@ -44,20 +46,23 @@ Rules:
 
 `speaker` is who HOLDS the position, not who writes the sentence:
 - `author`: the book's author, in their own voice.
-- `quoted`: a position held by someone other than the writer of the section:
-  a named author cited or paraphrased ("Fechner had already reduced...",
-  "so Hume says..."), an anonymous opponent the writer stages ("they will
-  say...", "one might object...", a reasoning put in quotation marks for
-  someone), or a common opinion the writer sets out to refuse. Put the
-  holder's name in `speaker_name` when the text names one; otherwise leave it
-  empty.
 - `character`: a speaker in a dialogue or a staged scene (Socrates,
   Thrasymachus, a banqueter).
 - `editor`: the writer of an editorial section (an introduction, a
   commentary, an editor's note), even when that person also translated the
   book.
-- `translator`: only the translator's own preface or notes about the
-  translation.
+- `translator`: the writer of a preface or notes the book presents as the
+  translator's.
+- `quoted`: a third party, neither the writer of the section nor the book's
+  author nor its characters: another thinker cited or paraphrased ("as Locke
+  would have it...", "the Stoics taught that..."), an anonymous opponent the
+  writer stages ("it will be replied that...", "one might object...", a
+  reasoning put in quotation marks for someone), or a common opinion the
+  writer sets out to refuse. Put the holder's name in `speaker_name` when the
+  text names one; otherwise leave it empty.
+In an editorial section or the translator's preface, the writer relaying the
+book's author or its characters is `editor` / `translator` with stance
+`reports`, never `quoted`; that writer's own judgements are `asserts`.
 Tell the section from `breadcrumb` and `role`, checked against the text:
 `voice` is often wrong, and a section stored as an introduction may be the
 author's own preface. In the author's own sections, never use `editor` or
@@ -65,16 +70,18 @@ author's own preface. In the author's own sections, never use `editor` or
 
 `stance` is what the passage does with the claim:
 - `asserts`: the speaker puts it forward as true.
-- `rejects`: the passage refuses it. Another's view that the author argues
-  against is `quoted` + `rejects`.
-- `reports`: relayed without a verdict here: a cited author's view, or, in an
-  editorial section, the book author's own view as the editor presents it
-  (`editor` + `reports`). The editor's own judgements are `asserts`.
+- `rejects`: the passage itself refuses it. A third party's view that the
+  author argues against in this passage is `quoted` + `rejects`; a view
+  refused only elsewhere in the book is `reports` here.
+- `reports`: relayed without a verdict in this passage: a third party's view
+  (`quoted`), or the book's author or characters as an editor or translator
+  presents them (`editor` / `translator` + `reports`).
 - `hypothesis`: put forward to be examined, not affirmed.
 - `example`: an illustration of a point.
-- `reductio`: a step the author takes only to draw an absurd consequence
-  from a view they refuse. An argument that "ends in proving its absolute
-  necessity" against that view is `reductio`, not `asserts`.
+- `reductio`: a step taken only to draw an absurd consequence from a view the
+  speaker refuses ("then the drunkard would be the wisest of men", drawn
+  against a view of pleasure), or an argument that, carried further, ends up
+  establishing the opposite of its own aim. Never `asserts`.
 When one sentence carries both the author's verdict and another's view, make
 two claims: the other's view (`quoted`) and the author's verdict (`author`).
 """

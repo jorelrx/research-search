@@ -642,14 +642,18 @@ python tools/evaluate_annotations.py --book 56852    # só um livro (repetível)
 python tools/evaluate_annotations.py --json          # relatório em JSON
 python tools/evaluate_annotations.py --prompt-version a1   # outra versão do prompt
 python tools/evaluate_annotations.py --annotate-gold        # enfileira só os fragmentos do gabarito
-python tools/evaluate_annotations.py --annotate-gold --api http://127.0.0.1:8001
+python tools/evaluate_annotations.py --annotate-gold --api http://127.0.0.1:8001   # se é o 8001 que roda o worker
 ```
 
 `--annotate-gold` não mede: faz um `POST /books/{id}/annotate` com
 `{"paths": [...]}` por livro do gabarito (respeita `--book`), imprime os ids
-dos jobs e sai. Quem chama a LLM é o worker da API. Antes, confere no
-`/openapi.json` que a rota aceita `paths` e, se não aceitar (processo de código
-anterior, que anotaria os livros inteiros), sai com código 2 sem enviar nada.
+dos jobs e sai. Quem chama a LLM é o worker da API, e o job roda no processo
+que segura o worker lock, não necessariamente no que recebeu o `POST`: por isso
+`--api` tem de apontar para **o processo que roda o worker**. Antes de enviar,
+confere no `/openapi.json` que a rota aceita `paths` e no `/health` que
+`worker` é `"running"`; se uma das duas falhar (processo de código anterior,
+que anotaria os livros inteiros, ou um standby, cujo job iria para outro
+processo, talvez de código anterior), sai com código 2 sem enviar nada.
 Espere os jobs (`GET /jobs/{id}`) e só então meça. A versão atual do prompt é
 `a2`; a `a1` mediu `anchor_rate` 99,9%, `stance` 80% e `speaker` 75% em 20
 pares, abaixo do corte (ver `CLAUDE.md`, "Versões do prompt").

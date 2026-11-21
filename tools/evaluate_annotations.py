@@ -25,8 +25,9 @@ version are the ones measured (`--prompt-version` picks another one).
 
     python tools/evaluate_annotations.py --annotate-gold   # enqueue, then wait
 
-`--annotate-gold` measures nothing: it asks the running `acervo-api` (`--api`)
-to annotate exactly the gold fragments, one `POST /books/{id}/annotate` per
+`--annotate-gold` measures nothing: it asks the running `acervo-api` (`--api`,
+which must be the process running the job worker; it refuses otherwise) to
+annotate exactly the gold fragments, one `POST /books/{id}/annotate` per
 gold book with that book's gold paths, and prints the job ids. The API's job
 worker is the one that calls the model; this script never does. Measure once
 the jobs are done. It is how a new prompt version is checked without
@@ -407,17 +408,28 @@ def annotate_gold(gold: list[dict], api: str = DEFAULT_API, post=_post,
                   get=_get) -> int:
     """Enqueues the gold fragments' annotation and prints each job id.
     1 when a request failed (the others are still sent); 2, sending nothing,
-    when the API does not accept `paths`."""
+    when the API does not accept `paths` or does not run the worker.
+
+    Both checks, because the job runs on whichever process holds the
+    version's worker lock, not on the one that took the request: a new-code
+    standby would accept `paths` while an older worker drops them and
+    annotates the whole books."""
     base = api.rstrip("/")
     try:
         supported = accepts_paths(get(f"{base}/openapi.json"))
+        worker = get(f"{base}/health").get("worker")
     except Exception as exc:                                      # noqa: BLE001
-        print(f"GET {base}/openapi.json: {exc}", file=sys.stderr)
+        print(f"{base}: {exc}", file=sys.stderr)
         return 2
     if not supported:
         print(f"{base} does not accept `paths` on POST /books/{{id}}/annotate: it "
               f"would annotate the whole books. Restart it on the current code.",
               file=sys.stderr)
+        return 2
+    if worker != "running":
+        print(f"{base} does not run the job worker (worker: {worker!r}): the "
+              f"jobs would run on another process, maybe on older code. Point "
+              f"--api at the process that holds the worker lock.", file=sys.stderr)
         return 2
     status = 0
     for url, body in gold_requests(gold, api):
@@ -443,8 +455,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="enqueue, through the API, the annotation of the gold "
                              "fragments only, print the job ids and exit")
     parser.add_argument("--api", default=DEFAULT_API,
-                        help=f"acervo-api base URL for --annotate-gold "
-                             f"(default {DEFAULT_API})")
+                        help=f"base URL of the acervo-api that runs the job "
+                             f"worker, for --annotate-gold (default {DEFAULT_API})")
     args = parser.parse_args(argv)
 
     gold = load_gold()
