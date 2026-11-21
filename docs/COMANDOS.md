@@ -169,6 +169,11 @@ curl -s localhost:8000/health
 pontos por coleção (`fragments` e `books` separadas) e usa os mesmos
 veredictos de `acervo infra status`: `ok`, `DEAD`, `N/256` ou `empty`.
 
+`worker` é `"running"` no processo que segura o advisory lock de worker da
+versão e `"standby (another process holds the worker lock)"` num segundo
+`acervo-api` da mesma `ACERVO_VERSION`: esse serve leitura e enfileira jobs,
+mas quem os executa é o dono do lock.
+
 ## Descoberta (`discover`, `parse`) — nada é escrito
 
 ### `GET /discover?q=<termo>` — procura no Gutendex

@@ -23,6 +23,8 @@ from shared.exceptions import AnnotatorUnavailable, JobCancelled
 
 from .progress import JobProgress
 
+_MAX_FAILED_BOOKS_IN_A_ROW = 3
+
 
 class _DetailOnly:
     """Reporter for the per-book linker inside a rebuild: the handler's own
@@ -132,13 +134,21 @@ def build_handlers(container) -> dict:
         (so the use case runs with `own_stages=False`). A provider that is out
         of quota or logged out stops the loop and fails the job: books already
         done stay, and a rerun skips them (the use case resumes by text hash).
-        Any other failure is recorded per book and the loop goes on."""
+        Any other failure is recorded per book and the loop goes on.
+
+        Three books in a row in which every fragment sent failed (nothing
+        annotated, something failed) also stop it as `AnnotatorUnavailable`:
+        small books never reach the use case's three-batches rule, and would
+        otherwise pay for a broken provider one book at a time. A book with
+        nothing pending says nothing about the provider and leaves the streak
+        as it is."""
         annotator = _with_progress(container.annotate_book_inline, _DetailOnly(progress))
         book_ids = container.book_ids()
         progress.plan(["1/1 annotate books"])
         progress.begin_stage("1/1 annotate books", total=len(book_ids))
         totals = {"annotated": 0, "claims": 0, "concepts": 0}
         failed = {}
+        failed_books_in_a_row = 0
         try:
             for book_id in book_ids:
                 progress.detail(f"annotating book {book_id}")
@@ -150,6 +160,15 @@ def build_handlers(container) -> dict:
                     raise
                 except Exception as error:                             # noqa: BLE001
                     failed[book_id] = str(error)
+                else:
+                    if outcome.get("annotated", 0) > 0:
+                        failed_books_in_a_row = 0
+                    elif outcome.get("failed", 0) > 0:
+                        failed_books_in_a_row += 1
+                        if failed_books_in_a_row >= _MAX_FAILED_BOOKS_IN_A_ROW:
+                            raise AnnotatorUnavailable(
+                                f"{failed_books_in_a_row} books in a row with every "
+                                f"fragment failed (last: book {book_id})")
                 progress.advance()
         finally:
             progress.end_stage()

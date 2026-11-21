@@ -25,8 +25,11 @@ copy .env.example .env          # Linux/macOS: cp .env.example .env
 `requirements.txt` traz `requests`/`beautifulsoup4`/`lxml` (parsing),
 `psycopg[binary]` (Postgres), `qdrant-client` (Qdrant), `FlagEmbedding` + `torch`
 (o modelo de embedding BGE-M3), `fastapi`/`uvicorn`/`sse-starlette` (a API) e
-`rich` (o painel de progresso da CLI). Não há dependência de LLM: nenhum
-endpoint chama um modelo de linguagem.
+`rich` (o painel de progresso da CLI). Nenhuma LLM no caminho de leitura:
+nenhuma rota de busca ou consulta chama modelo, e nada que uma LLM produziu é
+gravado sem uma citação literal conferida por código. O único lugar onde um
+modelo escreve é a anotação (etapa 7 da ingestão e os jobs `annotate`), pelo
+provider de `RESEARCH_LLM_PROVIDER`.
 
 O `.env` copiado já traz valores padrão que funcionam com o `docker-compose.yml` do
 repositório — não é preciso editar nada para rodar localmente.

@@ -128,3 +128,39 @@ def test_bad_provider_does_not_break_wiring_and_fails_on_first_annotate(
     assert annotator.provider == "bogus"
     with pytest.raises(AnnotatorUnavailable, match="RESEARCH_LLM_PROVIDER"):
         annotator.annotate([])
+
+
+class OutcomeAnnotator(FakeAnnotator):
+    """Returns a scripted outcome per book instead of a fixed success."""
+
+    def __init__(self, outcomes: dict) -> None:
+        super().__init__()
+        self.outcomes = outcomes
+
+    def __call__(self, book_id, force=False):
+        self.calls.append(book_id)
+        return {"book_id": book_id, "annotated": 0, "failed": 0, "claims": 0,
+                "concepts": 0, **self.outcomes.get(book_id, {"annotated": 1})}
+
+
+_ALL_FAILED = {"annotated": 0, "failed": 4}
+
+
+def test_backfill_stops_after_three_books_in_a_row_with_every_fragment_failed() -> None:
+    annotator = OutcomeAnnotator({2: _ALL_FAILED, 3: _ALL_FAILED, 4: _ALL_FAILED})
+    handlers = build_handlers(_container(annotator, ids=(1, 2, 3, 4, 5)))
+    with pytest.raises(AnnotatorUnavailable, match="3 books in a row"):
+        handlers[JobKind.ANNOTATE_BACKFILL](
+            _job(JobKind.ANNOTATE_BACKFILL), SpyProgress())
+    assert annotator.calls == [1, 2, 3, 4]           # book 5 never paid for
+
+
+def test_backfill_streak_resets_on_an_annotated_book_and_ignores_skipped_ones() -> None:
+    annotator = OutcomeAnnotator({
+        1: _ALL_FAILED, 2: _ALL_FAILED, 3: {"annotated": 1, "failed": 3},
+        4: _ALL_FAILED, 5: {"annotated": 0, "failed": 0}, 6: _ALL_FAILED})
+    handlers = build_handlers(_container(annotator, ids=(1, 2, 3, 4, 5, 6)))
+    result = handlers[JobKind.ANNOTATE_BACKFILL](
+        _job(JobKind.ANNOTATE_BACKFILL), SpyProgress())
+    assert annotator.calls == [1, 2, 3, 4, 5, 6]
+    assert result["books"] == 6

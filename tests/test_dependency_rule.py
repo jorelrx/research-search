@@ -68,3 +68,29 @@ def test_rendering_stays_in_presentation(layer: str) -> None:
             offenders.append(f"{path.relative_to(SRC)} imports {root}")
     assert not offenders, (
         "terminal rendering belongs to presentation:\n" + "\n".join(offenders))
+
+
+def _imported_modules(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            modules.add(node.module)
+    return modules
+
+
+# The generative model is reached through `infrastructure.llm` and nowhere
+# else: adapters in `infrastructure` use it, and the composition root in
+# `presentation` wires `chat_model`; the read path's layers never see it.
+@pytest.mark.parametrize("layer", ["domain", "application", "shared"])
+def test_only_infrastructure_and_presentation_import_the_llm(layer: str) -> None:
+    offenders = []
+    for path in _modules(layer):
+        for module in _imported_modules(path):
+            if module == "infrastructure.llm" or module.startswith("infrastructure.llm."):
+                offenders.append(f"{path.relative_to(SRC)} imports {module}")
+    assert not offenders, (
+        "infrastructure.llm is for infrastructure/presentation only:\n"
+        + "\n".join(offenders))

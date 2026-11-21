@@ -51,8 +51,11 @@ Detalhes: [docs/COMO_USAR.md](docs/COMO_USAR.md) · [docs/COMANDOS.md](docs/COMA
 entende a estrutura de cada um (capítulos, poemas, notas de rodapé, tabelas — cada
 livro do acervo foi digitado por um voluntário diferente, num HTML diferente),
 fragmenta, indexa em dois bancos (texto + vetores) e responde perguntas em
-linguagem natural com passagens reais do acervo. O núcleo de ingestão e busca
-não usa LLM; o agente opcional em `tools/agent/` usa um modelo local via LM Studio.
+linguagem natural com passagens reais do acervo. Nenhuma LLM no caminho de
+leitura (a busca nunca chama modelo), e nada que uma LLM produziu é gravado sem
+uma citação literal conferida por código — a anotação (etapa 7 da ingestão e
+os jobs `annotate`) é o único lugar onde um modelo escreve. O agente opcional em `tools/agent/` usa um modelo
+local via LM Studio.
 
 ```
 Project Gutenberg (HTML de mil formatos diferentes)

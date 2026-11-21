@@ -1,9 +1,10 @@
 """The acervo over HTTP.
 
-One process holds one BGE-M3 and one worker thread. Handlers are `def`, not
-`async def`: Starlette offloads sync handlers to a threadpool on its own, and
-torch blocks regardless — an `async def` here would stall the event loop and
-take the SSE stream down with it.
+One process holds one BGE-M3 and, if it holds the version's worker lock, one
+worker thread. Handlers are `def`, not `async def`: Starlette offloads sync
+handlers to a threadpool on its own, and torch blocks regardless — an
+`async def` here would stall the event loop and take the SSE stream down with
+it.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from infrastructure.persistence.postgres.connection import close_pool
 from infrastructure.persistence.postgres.repositories.job_repository import (
     JobRepository,
 )
+from infrastructure.persistence.postgres.worker_lock import WorkerLock
 from presentation import container as composition
 from presentation.api.registry import JobRegistry
 from presentation.api.routers import (
@@ -29,6 +31,37 @@ from presentation.api.routers import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+STANDBY = "standby (another process holds the worker lock)"
+
+
+def _start_worker(state) -> None:
+    """Runs the worker only in the process holding the version's worker lock.
+
+    `recover()` requeues every `running` job of the version, which is right
+    for a process that died and wrong for one still alive: a second process
+    on the same ACERVO_VERSION would steal its job. Without the lock this
+    process still serves reads and enqueues; whoever holds it claims."""
+    from presentation.api.handlers import build_handlers
+    from presentation.api.worker import JobWorker
+
+    state.worker = None
+    state.worker_lock = WorkerLock()
+    if not state.worker_lock.acquire():
+        state.worker_status = STANDBY
+        logger.warning(
+            "another acervo-api holds the worker lock of version %s: this "
+            "process serves reads and enqueues jobs, but runs none and "
+            "requeues nothing", settings().acervo_version)
+        return
+    worker = JobWorker(state.jobs, state.registry, build_handlers(state.container))
+    # Whatever was running when the process died goes back in the queue before
+    # the loop starts, so a restart resumes rather than stranding work.
+    worker.recover()
+    worker.start()
+    state.worker = worker
+    state.worker_status = "running"
 
 
 @asynccontextmanager
@@ -42,27 +75,22 @@ async def lifespan(app: FastAPI):
         from infrastructure.embeddings.bge_reranker import BgeReranker
         app.state.reranker = BgeReranker()
 
-    from presentation.api.worker import JobWorker
-    from presentation.api.handlers import build_handlers
-
-    worker = JobWorker(app.state.jobs, app.state.registry,
-                       build_handlers(app.state.container))
-    # Whatever was running when the process died goes back in the queue before
-    # the loop starts, so a restart resumes rather than stranding work.
-    worker.recover()
-    worker.start()
-    app.state.worker = worker
+    _start_worker(app.state)
 
     try:
         yield
     finally:
-        worker.stop()
+        if app.state.worker is not None:
+            app.state.worker.stop()
+        app.state.worker_lock.release()
         close_pool()
 
 
 app = FastAPI(
     title="acervo",
-    summary="A semantic library of public-domain books. No LLM anywhere.",
+    summary=("A semantic library of public-domain books. No LLM on the read path; "
+             "nothing an LLM produced is stored without a literal quote "
+             "verified by code."),
     version="3.0.0",
     lifespan=lifespan,
 )

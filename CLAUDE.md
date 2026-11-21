@@ -347,7 +347,8 @@ propriedade de etapa.
 
 ## Jobs (`domain/jobs` + `presentation/api/{worker,progress,registry}.py`)
 
-`ingest`, `reindex` e `backfill` rodam num único `JobWorker`, uma thread, um job
+`ingest`, `reindex`, `backfill`, `link`, `graph_rebuild`, `annotate` e
+`annotate_backfill` rodam num único `JobWorker`, uma thread, um job
 por vez — ele compartilha o mesmo BGE-M3 com os handlers de busca, e o
 FlagEmbedding não se declara thread-safe. A serialização mora dentro da
 própria `BgeM3` (`infrastructure/embeddings/bge_m3.py`), um `threading.RLock`
@@ -366,6 +367,19 @@ perguntas diferentes:
   restart devolve à fila o que estava `running` (`requeue_running`) — seguro
   porque o trabalho é retomável: `IngestBook._decide` pula um livro já
   `completed`, e a etapa 4 recodifica só as janelas que faltam no Qdrant.
+  **Seguro só com um worker por versão:** `requeue_running` devolve à fila
+  *todo* job `running` da versão, inclusive o de um processo vivo. Isso
+  aconteceu: dois processos na mesma versão, dois workers anotando um livro, e
+  um processo com código velho falhou um job com `unknown job kind`. Por isso o
+  lifespan só roda `recover()` + `start()` se pegar o **advisory lock de
+  sessão** da versão (`pg_try_advisory_lock(WORKER_LOCK_KEY)`, numa conexão
+  própria fora do pool, aberta pela vida do processo —
+  `infrastructure/persistence/postgres/worker_lock.py`). Quem não pega fica
+  **standby**: serve leitura e enfileira, mas não recupera nem roda job, loga
+  um aviso e `GET /health` diz `worker: "standby (another process holds the
+  worker lock)"`. O mesmo vale para `annotation_run`: `start_run` fecha como
+  `failed` ("interrupted (superseded by run N)") um run anterior do livro
+  ainda `running`, o que só é verdade com um worker.
 - **`JobRegistry`, em memória**, é a metade viva — toda mudança de estado em
   resolução total, enquanto o processo existir, e nada além disso. Existe
   porque `GET /jobs/{id}/events` (SSE) precisa reagir a *este* fragmento
@@ -496,13 +510,16 @@ verificada contra o `fragment.text`.
   `claim_concept`, mais os vocabulários `claim_stance`, `claim_speaker` e
   `annotation_status`. Referenciam `book(id) ON DELETE CASCADE`, **não**
   `fragment`: o reingest apaga e reinsere os fragmentos, e um FK jogaria fora o
-  trabalho da LLM. O `concept` é global e resolvido pelo rótulo normalizado
-  ("Free Will" e "free-will" são um conceito só).
-- **Âncora literal.** Toda `claim` carrega uma `quote` que precisa ser
-  substring do texto do fragmento depois da normalização (NFKC, casefold,
-  aspas e travessões unificados, espaços colapsados), com no mínimo 3 palavras.
-  Falhou, ou `stance`/`speaker` fora do vocabulário: descartada e contada em
-  `quotes_rejected`; `anchor_rate` é aceitas / (aceitas + rejeitadas).
+  trabalho da LLM. O `concept` é global e resolvido **só** pelo rótulo
+  normalizado mais os aliases ("Free Will" e "free-will" são um conceito só).
+  A vizinhança densa com desempate por LLM fica para a Fase 3.
+- **Âncora literal.** Todo conceito e toda `claim` carrega uma `quote` que
+  precisa ser substring do texto do fragmento depois da normalização (NFKC,
+  casefold, aspas e travessões unificados, espaços colapsados), com no mínimo 3
+  palavras. Falhou, `stance`/`speaker` fora do vocabulário, `label_en`/
+  `label_pt`/`text_pt` vazio ou não-string, ou rótulo sem `concept_key` (só
+  letras não latinas): descartado e contado em `quotes_rejected`;
+  `anchor_rate` é aceitas / (aceitas + rejeitadas).
 - **Retomada.** A identidade é `(book_id, path, text_sha, prompt_version)`: um
   fragmento já anotado com o mesmo texto e a mesma versão do prompt é pulado
   (nenhuma chamada nova); texto que mudou é reanotado; `path` que sumiu é
@@ -514,7 +531,11 @@ verificada contra o `fragment.text`.
 - **Cota.** Sem retry que gaste cota: `LLMAuthError`/`LLMUsageLimitError` viram
   `AnnotatorUnavailable` e param o livro com o progresso já gravado; outra falha
   de um lote marca os fragmentos dele como `error` e segue; 3 lotes seguidos com
-  falha também param. Isso vale igual para o backfill: três lotes seguidos com
+  falha também param — e um lote cuja resposta não nomeia nenhum fragmento dele
+  conta como falha. Os contadores do run são gravados a cada lote
+  (`update_run`), não só no fim. `mark_failed` só apaga conceitos e afirmações
+  antigos quando o `text_sha` mudou: uma reanotação do mesmo texto que falhou
+  (`force=true`, prompt novo) mantém a leitura anterior. Isso vale igual para o backfill: três lotes seguidos com
   falha o param com a mesma semântica da cota (job `failed`, progresso mantido) e
   relançar retoma.
 - **Configuração ruim do provider** não derruba a API: o modelo é resolvido só na
@@ -524,7 +545,9 @@ verificada contra o `fragment.text`.
   etapa só (`1/1 annotate books`). `AnnotatorUnavailable` **para o laço** e o job
   termina `failed` com a mensagem — os livros feitos ficam e relançar não repete
   chamadas para eles; outra exceção por livro vai para `failed` no resultado e o
-  laço segue. Resultado: `{"books", "annotated", "claims", "concepts", "failed"?}`.
+  laço segue. Três livros seguidos com tudo falhado (`annotated == 0 and failed
+  > 0`) também param como `AnnotatorUnavailable` — livro pequeno nunca chega a
+  três lotes; livro sem nada pendente não mexe na sequência. Resultado: `{"books", "annotated", "claims", "concepts", "failed"?}`.
 - **Rotas:** `POST /books/{id}/annotate` (corpo opcional `{"force": bool}`, job
   `annotate`, etapa única `1/1 annotate`, 404 sem texto no Postgres),
   `POST /admin/annotations/backfill` (job `annotate_backfill`),
@@ -739,7 +762,11 @@ status` dizem qual versão o processo serve.
 
 Duas versões ao mesmo tempo são dois processos: a API de produção numa versão,
 e outra `acervo-api` com `ACERVO_VERSION`/`API_PORT` diferentes ingerindo na
-nova — cada uma tem a sua tabela `job` e o seu worker. Ao trocar, basta
+nova — cada uma tem a sua tabela `job` e o seu worker. Dois processos na
+**mesma** versão (outro `API_PORT`, por exemplo) podem conviver, mas só um roda
+o worker: o primeiro a pegar o advisory lock do database da versão; o outro
+fica standby — lê e enfileira, e o job dele é executado pelo dono do lock (ver
+"Jobs"). Ao trocar, basta
 reiniciar a de produção na versão nova. **`acervo infra reset` apaga todas as
 versões**, porque apaga os diretórios de dados.
 

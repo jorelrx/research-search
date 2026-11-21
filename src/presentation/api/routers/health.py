@@ -83,6 +83,9 @@ def health(request: Request, response: Response) -> dict:
             # first `rerank=true` pays for it.
             "reranker": "loaded" if getattr(state, "reranker", None) else "deferred",
         },
-        "worker": "running" if worker is not None else "not started",
+        # "standby" when another process on this version holds the worker
+        # lock: this one enqueues, that one runs.
+        "worker": getattr(state, "worker_status", None)
+                  or ("running" if worker is not None else "not started"),
         "dense": _dense_sample() if (postgres_ok and qdrant_ok) else {},
     }
