@@ -105,6 +105,20 @@ def test_keeps_only_anchored_quotes():
     assert store.finished[0][0] == "completed"
 
 
+def test_run_counters_use_the_annotation_run_column_names():
+    # `finish_run` writes fragments_done/fragments_failed/concepts_kept/
+    # claims_kept; without them the run stores zeros and the anchor rate of
+    # tools/evaluate_annotations.py reads 0 kept.
+    ann = Annotator(lambda n, ins: [FragmentDraft(
+        "1.p1", (concept(),), (claim(), claim(quote="the soul lives on forever")))])
+    uc, store = make([frag("1.p1"), frag("2.p1")], ann)
+    uc(BOOK)
+    _, counters, _ = store.finished[0]
+    assert counters["fragments_done"] == 1 and counters["fragments_failed"] == 1
+    assert counters["concepts_kept"] == 1 and counters["claims_kept"] == 1
+    assert counters["quotes_rejected"] == 1
+
+
 def test_gate_rejects_bad_vocabulary_and_non_string_quote():
     ann = Annotator(lambda n, ins: [FragmentDraft("1.p1", (concept(None),), (
         claim(stance="bogus"), claim(speaker="god"), claim()))])

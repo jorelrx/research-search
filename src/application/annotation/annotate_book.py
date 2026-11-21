@@ -109,7 +109,14 @@ class AnnotateBook:
         finally:
             total = accepted + counters["quotes_rejected"]
             counters["anchor_rate"] = accepted / total if total else None
-            self.store.finish_run(run_id, status, dict(counters), error)
+            # The run row names its counters after its columns.
+            self.store.finish_run(run_id, status, {
+                **counters,
+                "fragments_done": counters["annotated"],
+                "fragments_failed": counters["failed"],
+                "concepts_kept": counters["concepts"],
+                "claims_kept": counters["claims"],
+            }, error)
             if self.own_stages:
                 self.progress.end_stage()
         return counters
