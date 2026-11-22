@@ -28,6 +28,20 @@ def anchored(quote: str, text: str, min_words: int = 3) -> bool:
     return needle in normalise(text)
 
 
+def supported(paraphrase: str, quote: str) -> bool:
+    """False when a claim's paraphrase has far more words than its quote.
+
+    A short quote stretched into a summary of the passage is literal but does
+    not carry the claim: the rest came from elsewhere in the fragment. The
+    limit is 2.5x the quote's words, or the quote's words + 12 for a short
+    quote, whichever is larger (a Portuguese sentence restating a 3-word
+    quote needs room). Measured on the a2 claims (2026-11-21): 1.3% of them
+    pass the limit, and those read as summaries of the passage.
+    """
+    q = len(quote.split())
+    return len(paraphrase.split()) <= max(2.5 * q, q + 12)
+
+
 def concept_key(label: str) -> str:
     """Identity of a concept across books: accent-, case- and punctuation-blind."""
     decomposed = unicodedata.normalize("NFKD", label)

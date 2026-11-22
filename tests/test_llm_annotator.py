@@ -69,6 +69,15 @@ def test_sends_schema_and_every_fragment():
         "fake", "fake-1", PROMPT_VERSION)
 
 
+def test_each_fragment_states_its_claim_limit():
+    chat = FakeChat('{"fragments": []}')
+    item = AnnotationInput("1/2", "Alpha text here.", "Book > Ch1", "content",
+                           "prose", "en", ("Seneca",), max_claims=6)
+    LLMAnnotator(chat).annotate([item])
+    (messages, _), = chat.calls
+    assert "max claims: 6" in messages[1].content
+
+
 def test_parses_drafts():
     payload = {"fragments": [
         {"key": "1/2",

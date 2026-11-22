@@ -23,23 +23,35 @@ from shared.exceptions import AnnotatorUnavailable
 # or translator relaying the book is `reports`) and what a `reductio` is,
 # matching the gold conventions. Its examples are invented, never taken from
 # the gold set it is measured on. Bumping it re-annotates all.
-PROMPT_VERSION = "a2"
+# a2 -> a3 (2026-11-21): a2 passed the gate (stance 88%, speaker 95%) but
+# paired only 48% of the gold claims and saturated its flat cap of 4 (3.87 a
+# fragment). a3 gives each fragment its own `max claims` (3 + one per hundred
+# words, at most 8), keeps `text_pt` to what its quote says (the gate now
+# rejects a paraphrase that far outgrows its quote), keeps a refused view and
+# its verdict in separate quotes, and lets the text overrule a misleading
+# section title, which a2 read as the editor's on the preface of a work.
+PROMPT_VERSION = "a3"
 
 SYSTEM_PROMPT = """\
 You annotate fragments of public-domain books for a semantic library.
 For each fragment you receive, return its key, its concepts and its claims.
 
 Rules:
-- At most 5 concepts and 4 claims per fragment. A fragment with no
-  argumentative content gets empty lists.
+- At most 5 concepts per fragment, and at most the `max claims` given with
+  the fragment. Cover the passage's distinct claims, one claim each, rather
+  than restating one; give fewer when the passage has fewer. A fragment with
+  no argumentative content gets empty lists.
 - Every `quote` is copied LITERALLY from the fragment, in its original
   language, 3 to 40 words. Never translate, paraphrase or fix spelling.
 - `label_en` is the philosophical term in English.
 - `label_pt` and `aliases_pt` are in Brazilian Portuguese. Aliases include the
   modern vocabulary a reader today would use (e.g. "procrastinação",
   "culpa por descansar").
-- `text_pt` is the claim paraphrased in one Portuguese sentence. Add no cause
-  or conclusion that the passage does not have.
+- `text_pt` restates in one Portuguese sentence what the claim's `quote`
+  says, and nothing more: no cause, consequence, example or context taken
+  from elsewhere in the passage, and no attribution (`speaker_name` holds
+  it). When the claim needs more of the passage, quote more of it (up to 40
+  words) instead of adding it to `text_pt`.
 - A claim's `concepts` lists the `label_en` of the concepts it involves.
 - Return only the JSON object required by the schema, with one entry per
   fragment key you were given and no other keys.
@@ -65,7 +77,11 @@ Rules:
 In an editorial section or the translator's preface, the writer relaying the
 book's author or its characters is `editor` / `translator` with stance
 `reports`, never `quoted`; that writer's own judgements are `asserts`.
-The section's title and signature in the text decide whose section it is.
+The section's title and signature in the text decide whose section it is,
+unless the text itself says otherwise: a section titled as an introduction
+whose writer speaks as the book's author (or under the pen name the author
+signs the work with), putting forward the work's own theses in the first
+person, is the author's.
 `breadcrumb` helps; `role` and `voice` can be wrong in either direction: an
 author's own preface stored as an introduction, an editorial note stored as
 `content`. In the author's own sections, never use `editor` or `translator`.
@@ -85,7 +101,9 @@ author's own preface stored as an introduction, an editorial note stored as
   the view because of it. The derived consequence is `reductio`, never
   `asserts`.
 When one sentence carries both the author's verdict and another's view, make
-two claims: the other's view (`quoted`) and the author's verdict (`author`).
+two claims: the other's view (`quoted`) and the author's verdict (`author`),
+each with a quote of its own part only. A quote never spans the refused view
+and the verdict on it.
 """
 
 _STR = {"type": "string"}
@@ -163,6 +181,7 @@ def _render(inputs: list[AnnotationInput]) -> str:
             f"authors: {', '.join(item.authors)}\n"
             f"breadcrumb: {item.breadcrumb}\n"
             f"role: {item.role}\nvoice: {item.voice}\nlanguage: {item.language}\n"
+            f"max claims: {item.max_claims}\n"
             f"text:\n{item.text}\n"
         )
     return "\n".join(blocks)

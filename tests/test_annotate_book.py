@@ -132,6 +132,26 @@ def test_gate_rejects_bad_vocabulary_and_non_string_quote():
     assert r["quotes_rejected"] == 3
 
 
+def test_gate_rejects_a_paraphrase_that_outgrows_its_quote():
+    # A short quote stretched into a summary of the passage is not anchored
+    # by that quote, even though the quote itself is literal.
+    long_pt = " ".join(["palavra"] * 30)
+    ann = Annotator(lambda n, ins: [FragmentDraft("1.p1", (), (
+        claim(), ClaimDraft(long_pt, "asserts", "author", "", QUOTE, ())))])
+    uc, store = make([frag("1.p1")], ann)
+    r = uc(BOOK)
+    assert r["claims"] == 1 and r["quotes_rejected"] == 1
+
+
+def test_inputs_carry_a_claim_limit_from_the_word_count():
+    ann = Annotator()
+    seen = []
+    ann.fn = lambda n, ins: seen.extend(ins) or [FragmentDraft(i.key, (), ()) for i in ins]
+    uc, _ = make([frag("1.p1", word_count=450)], ann)
+    uc(BOOK)
+    assert seen[0].max_claims == 7
+
+
 def test_anchor_rate_none_without_quotes():
     uc, _ = make([frag("1.p1")], Annotator())
     assert uc(BOOK)["anchor_rate"] is None

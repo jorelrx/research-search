@@ -25,3 +25,23 @@ def test_vocabularies():
     assert SPEAKERS == ("author", "editor", "translator", "quoted", "character")
     assert "title_page" not in ANNOTATED_ROLES
     assert "content" in ANNOTATED_ROLES
+
+
+def test_claim_limit_grows_with_the_fragment():
+    from domain.annotation.drafts import claim_limit
+    assert claim_limit(40) == 3
+    assert claim_limit(250) == 5
+    assert claim_limit(450) == 7
+    assert claim_limit(700) == claim_limit(5000) == 8
+
+
+def test_paraphrase_must_not_outgrow_its_quote():
+    from domain.annotation.anchor import supported
+    quote = "It keeps the ranks of society apart."  # 7 words
+    assert supported("Ele mantém separadas as camadas da sociedade.", quote)
+    # 19 words: the quote words + 12 is the floor for a short quote
+    assert supported(" ".join(["palavra"] * 19), quote)
+    assert not supported(" ".join(["palavra"] * 20), quote)
+    long_quote = " ".join(["word"] * 20)
+    assert supported(" ".join(["palavra"] * 50), long_quote)  # 2.5x
+    assert not supported(" ".join(["palavra"] * 51), long_quote)

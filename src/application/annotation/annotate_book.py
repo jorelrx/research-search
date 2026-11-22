@@ -4,7 +4,8 @@ Fragments are selected by a global rule, sent to the `Annotator` in batches,
 and every quote the model returns is checked literally against the fragment
 text before anything is written: a draft whose quote is not anchored (or whose
 stance/speaker is outside the vocabularies, or whose label or claim text is
-blank) is dropped and counted in `quotes_rejected`. Three failed batches in a
+blank, or whose paraphrase far outgrows its quote) is dropped and counted
+in `quotes_rejected`. Three failed batches in a
 row stop the book as `AnnotatorUnavailable`; a batch whose answer names none
 of its fragments counts as failed. Resumable: a fragment whose `(path, text_sha)` is already
 annotated under the same prompt version is skipped, and rows for paths or
@@ -13,9 +14,9 @@ to a list of paths).
 """
 from __future__ import annotations
 
-from domain.annotation.anchor import anchored, concept_key, text_sha
+from domain.annotation.anchor import anchored, concept_key, supported, text_sha
 from domain.annotation.drafts import (
-    ANNOTATED_ROLES, SPEAKERS, STANCES, AnnotationInput,
+    ANNOTATED_ROLES, SPEAKERS, STANCES, AnnotationInput, claim_limit,
 )
 from domain.annotation.ports import Annotator, AnnotationStore
 from domain.documents.ports import FragmentReader
@@ -49,7 +50,8 @@ class AnnotateBook:
 
         `quotes_rejected` counts drafts rejected at the gate (quote not a
         string or not anchored, stance/speaker outside the vocabularies, a
-        blank label or claim text, or a concept label with no usable key), and
+        blank label or claim text, a claim text that outgrows its quote, or
+        a concept label with no usable key), and
         `anchor_rate` is accepted / (accepted + rejected), None without drafts.
 
         `paths` restricts the run to those eligible fragments (the counters
@@ -210,7 +212,8 @@ def _concept_ok(draft, text: str) -> bool:
 
 def _claim_ok(draft, text: str) -> bool:
     return (_filled(draft.text_pt) and draft.stance in STANCES
-            and draft.speaker in SPEAKERS and _quote_ok(draft.quote, text))
+            and draft.speaker in SPEAKERS and _quote_ok(draft.quote, text)
+            and supported(draft.text_pt, draft.quote))
 
 
 def _run_counters(counters: dict) -> dict:
@@ -225,4 +228,5 @@ def _run_counters(counters: dict) -> dict:
 def _input(f) -> AnnotationInput:
     return AnnotationInput(key=f.path, text=f.text, breadcrumb=f.breadcrumb,
                            role=f.role, voice=f.voice, language=f.language,
-                           authors=tuple(f.authors))
+                           authors=tuple(f.authors),
+                           max_claims=claim_limit(f.word_count))

@@ -22,6 +22,14 @@ class AnnotationInput:
     voice: str
     language: str
     authors: tuple[str, ...]
+    max_claims: int = 4
+
+
+def claim_limit(word_count: int) -> int:
+    """How many claims a fragment of `word_count` words may get: 3 + one per
+    hundred words, at most 8. A flat 4 was saturated by a2 (3.87 a fragment
+    on average), so the model was cutting claims, not running out of them."""
+    return min(8, 3 + word_count // 100)
 
 
 @dataclass(frozen=True)

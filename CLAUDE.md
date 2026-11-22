@@ -529,8 +529,11 @@ verificada contra o `fragment.text`.
   precisa ser substring do texto do fragmento depois da normalização (NFKC,
   casefold, aspas e travessões unificados, espaços colapsados), com no mínimo 3
   palavras. Falhou, `stance`/`speaker` fora do vocabulário, `label_en`/
-  `label_pt`/`text_pt` vazio ou não-string, ou rótulo sem `concept_key` (só
-  letras não latinas): descartado e contado em `quotes_rejected`;
+  `label_pt`/`text_pt` vazio ou não-string, rótulo sem `concept_key` (só
+  letras não latinas), ou `text_pt` com mais palavras que
+  `max(2,5 × citação, citação + 12)` (`domain.annotation.anchor.supported`:
+  citação curta esticada num resumo da passagem é literal, mas não sustenta a
+  afirmação): descartado e contado em `quotes_rejected`;
   `anchor_rate` é aceitas / (aceitas + rejeitadas).
 - **Retomada.** A identidade é `(book_id, path, text_sha, prompt_version)`: um
   fragmento já anotado com o mesmo texto e a mesma versão do prompt é pulado
@@ -676,8 +679,25 @@ do gabarito (a versão `live` confere contra o texto dos 30 fragmentos), e
 `test_prompt_names_nobody_from_the_gold` se um nome próprio do prompt aparecer
 nas âncoras ou notas (a versão `live`, em qualquer fragmento dos sete livros).
 Paráfrase de uma âncora nenhum dos dois pega: isso é revisão. Subir a versão
-deixa tudo pendente de novo: meça o `a2` com `--annotate-gold` antes de gastar
-cota com o resto do acervo.
+deixa tudo pendente de novo: meça a versão nova com `--annotate-gold` antes de
+gastar cota com o resto do acervo.
+
+`a3` (`PROMPT_VERSION` desde 2026-11-21). O `a2` passou no corte (`stance`
+88,1%, `speaker` 95,2%), mas pareou só 47,7% das afirmações do gabarito e
+saturava o teto fixo de 4 (3,87 por fragmento). O `a3` dá a cada fragmento o
+seu `max claims` (`domain.annotation.drafts.claim_limit`: 3 + uma a cada 100
+palavras, no máximo 8, enviado no bloco do fragmento), limita o `text_pt` ao
+que a própria citação diz (com o portão `supported` acima de rede), pede que
+a posição recusada e o veredito tenham citações separadas, e deixa o texto
+vencer um título de seção enganoso. Medido nos 30 fragmentos
+(`docs/medicoes/2026-11-21-anotacao-a3.txt`): `anchor_rate` 99,4%, cobertura
+72,7% (64/88), `stance` 87,5%, `speaker` 95,3%. O custo sobe: 6,9 afirmações
+por fragmento contra 3,9, e ~40% mais tempo por fragmento. Duas coisas o `a3`
+não resolveu: 27 dos 30 fragmentos vão até o teto (o gabarito não é exaustivo,
+então não mede se as afirmações a mais são enchimento), e o prefácio de *Fear
+and Trembling* no 60333, guardado como `INTRODUCTION II` com `voice`
+`translator`, continua lido como do organizador — o conserto é na divisão,
+não no prompt.
 
 ## A coleção `books`
 

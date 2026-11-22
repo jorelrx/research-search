@@ -1,0 +1,160 @@
+Anotação: prompt a3 contra a2 nos 30 fragmentos do gabarito (tests/gold/annotations).
+2026-11-21, acervo 1.0.1, provider codex (gpt-6.2-sol), via evaluate_annotations.py --annotate-gold.
+
+             a2       a3
+anchor_rate  100,0%   99,4%  (252/0 -> 345/2 aceitas/rejeitadas)
+coverage     47,7%    72,7%  (42/88 -> 64/88)
+stance       88,1%    87,5%
+speaker      95,2%    95,3%
+afirmações   116      206    (3,9 -> 6,9 por fragmento; 27/30 no teto do a3)
+tempo        525 s    733 s  (soma dos 7 runs)
+
+=== relatório a3 ===
+prompt_version     a3
+anchor_rate        99.4%  (345 kept, 2 rejected)
+  runs             7 counted; not counted: 0 unfinished, 0 finished without fragment counters (before 55190a1)
+  ok fragments     30 of 30 annotated in the gold books come from counted runs
+coverage           72.7%  (64/88 gold claims paired)
+stance_precision   87.5%
+speaker_precision  95.3%
+
+DISAGREEMENTS
+  55201 4.1.f16  stance: gold reductio, predicted example (Sócrates)
+      gold:      that to eat beef is therefore equally for our good who are weaker than he is
+      predicted: finds the eating of beef conducive to his bodily strength, that to eat beef is therefore equally for our good who are weaker than he is, and right and just for us?
+  55761 64.f1  stance: gold rejects, predicted reports (Immanuel Kant)
+      gold:      is incapable of attaining to knowledge of the transcendent and ultimate ground of the world
+      predicted: all our scientific thinking must keep within the limits of possible experience, and is incapable of attaining to knowledge of the transcendent and ultimate ground of the world, i.e., of the “thing-in-itself.”
+  56852 2.3.11.1.f19  stance: gold reports, predicted rejects
+      gold:      defenders and opponents of free will agree in holding that the action is preceded by a kind of mechanical oscillation
+      predicted: the action is preceded by a kind of mechanical oscillation between two points X and Y
+  56852 2.3.10.1.f19  stance: gold rejects, predicted asserts (Henri Bergson)
+      gold:      the meeting of the two moving bodies implies a discrepancy between real and imaginary motion
+      predicted: the divisibility of concrete space; we can admit that it is infinitely divisible, provided that we make a distinction between the simultaneous positions of the two moving bodies, which are in fact in space, and their movements
+  56852 2.3.10.1.f19  speaker: gold quoted, predicted author (Henri Bergson)
+      gold:      the meeting of the two moving bodies implies a discrepancy between real and imaginary motion
+      predicted: the divisibility of concrete space; we can admit that it is infinitely divisible, provided that we make a distinction between the simultaneous positions of the two moving bodies, which are in fact in space, and their movements
+  56852 2.3.11.1.f22  stance: gold asserts, predicted example (Henri Bergson)
+      gold:      is not so much to predict the future conduct of our friend as to pass a judgment on his present character
+      predicted: under certain circumstances, will very probably act in a certain way, is not so much to predict the future conduct of our friend as to pass a judgment on his present character, that is to say, on his past
+  56852 2.3.11.1.f25  stance: gold reductio, predicted asserts (Henri Bergson)
+      gold:      you only show that Peter acted in the way he did, since Paul became Peter
+      predicted: But in no wise do you prove thus that Paul foresaw Peter's action; you only show that Peter acted in the way he did, since Paul became Peter.
+  60333 3.1.11.f1  stance: gold asserts, predicted reports (L. M. Hollander)
+      gold:      our age has arranged a regular clearance-sale
+      predicted: Not only in the world of commerce but also in the world of ideas our age has arranged a regular clearance-sale.
+  60333 3.1.11.f1  speaker: gold author, predicted editor (L. M. Hollander)
+      gold:      our age has arranged a regular clearance-sale
+      predicted: Not only in the world of commerce but also in the world of ideas our age has arranged a regular clearance-sale.
+  60333 3.1.11.f1  stance: gold asserts, predicted reports (L. M. Hollander)
+      gold:      Descartes did what he said, and said what he did
+      predicted: Descartes did what he said, and said what he did.
+  60333 3.1.11.f1  speaker: gold author, predicted editor (L. M. Hollander)
+      gold:      Descartes did what he said, and said what he did
+      predicted: Descartes did what he said, and said what he did.
+
+MISSED (no predicted claim matches)
+  4280 3.f5  example/author: We here propose to do just what COPERNICUS did in attempting to explain the celestial movements
+  4280 5.80.f4  asserts/author: I do not in the least augment the object of my conception by the addition of the statement: This thing exists
+  4363 2.f1  reports/quoted: there are scoffers who maintain that it has fallen, that all dogma lies on the ground
+  4363 3.f1  asserts/author: This mode of reasoning discloses the typical prejudice by which metaphysicians of all times can be recognized
+  55201 3.f17  asserts/editor: Thrasymachus, who is better at a speech than at a close argument
+  55201 3.f17  asserts/editor: Of course this was not the original assertion
+  55201 3.f17  reports/editor: Socrates is quite ready to accept the new position, which he equally turns against Thrasymachus by the help of the analogy of the arts
+  55761 64.f1  asserts/author: Contemporary philosophy suffers from a morbid belief in Kant
+  55761 32.f4  reports/quoted: The upholders of the theory of organic evolution believe that there was once a time on our earth
+  56852 2.3.10.1.f7  asserts/author: Impenetrability thus makes its appearance at the same time as number
+  56852 2.3.5.f2  asserts/translator: the whole of Professor Bergson's philosophy centres round his conception of real concrete duration
+  56852 2.3.5.f2  asserts/translator: It is no doubt misleading to attempt to sum up a system of philosophy in a sentence
+  56852 2.3.9.f14  asserts/author: Attention is not a purely physiological phenomenon, but we cannot deny that it is accompanied by movements
+  57628 2.2.34.f2  asserts/author: either lack of memory or split-off cortical consciousness will certainly account for all of the facts
+  57628 2.2.66.f2  asserts/author: Hume is at bottom as much of a metaphysician as Thomas Aquinas
+  57628 2.2.24.f15  example/author: It keeps the fisherman and the deck-hand at sea through the winter
+  60333 3.1.2.f14  asserts/editor: To the modern reader, this is the least palatable of Kierkegaard's works
+  60333 3.1.2.f14  asserts/editor: it excels Plato's work in subtlety, richness, and refined humor
+  60333 3.1.2.f24  asserts/editor: Kierkegaard is not easy reading
+  60333 3.1.2.f6  asserts/editor: It would hardly be possible to characterize the contents of Kierkegaard's first great book, Enten-Eller "Either-Or," more inclusively and tersely
+  60333 3.1.11.f1  asserts/author: In our times, as was remarked, no one is content with faith
+  60333 3.1.18.f12  rejects/quoted: faith is something of no great significance, or that it is an easy matter
+  60333 3.1.6.f4  asserts/character: therefore is it advisable betimes to consider woman as a joke
+  60333 3.1.7.f6  asserts/character: when he is grateful for having been born a man and not a woman I join him with all my heart
+
+=== relatório a2 ===
+prompt_version     a2
+anchor_rate        100.0%  (252 kept, 0 rejected)
+  runs             7 counted; not counted: 0 unfinished, 0 finished without fragment counters (before 55190a1)
+  ok fragments     30 of 30 annotated in the gold books come from counted runs
+coverage           47.7%  (42/88 gold claims paired)
+stance_precision   88.1%
+speaker_precision  95.2%
+
+DISAGREEMENTS
+  55201 4.1.f16  stance: gold reductio, predicted example (Sócrates)
+      gold:      that to eat beef is therefore equally for our good who are weaker than he is
+      predicted: finds the eating of beef conducive to his bodily strength, that to eat beef is therefore equally for our good who are weaker than he is, and right and just for us?
+  55761 64.f1  stance: gold rejects, predicted reports (Immanuel Kant)
+      gold:      is incapable of attaining to knowledge of the transcendent and ultimate ground of the world
+      predicted: all our scientific thinking must keep within the limits of possible experience, and is incapable of attaining to knowledge of the transcendent and ultimate ground of the world
+  56852 2.3.11.1.f25  stance: gold reductio, predicted asserts (Henri Bergson)
+      gold:      you only show that Peter acted in the way he did, since Paul became Peter
+      predicted: you only show that Peter acted in the way he did, since Paul became Peter
+  60333 3.1.11.f1  stance: gold asserts, predicted reports (L. M. Hollander)
+      gold:      Descartes did what he said, and said what he did
+      predicted: Descartes did what he said, and said what he did. Alas, alas! that is a mighty rare thing in our times! But Descartes, as he says frequently enough, never uttered doubts concerning his faith....
+  60333 3.1.11.f1  speaker: gold author, predicted editor (L. M. Hollander)
+      gold:      Descartes did what he said, and said what he did
+      predicted: Descartes did what he said, and said what he did. Alas, alas! that is a mighty rare thing in our times! But Descartes, as he says frequently enough, never uttered doubts concerning his faith....
+  60333 3.1.18.f12  stance: gold rejects, predicted asserts (Søren Kierkegaard)
+      gold:      faith is something of no great significance, or that it is an easy matter
+      predicted: faith is something of no great significance, or that it is an easy matter, whereas it is the greatest and most difficult of all things.
+  60333 3.1.18.f12  speaker: gold quoted, predicted author (Søren Kierkegaard)
+      gold:      faith is something of no great significance, or that it is an easy matter
+      predicted: faith is something of no great significance, or that it is an easy matter, whereas it is the greatest and most difficult of all things.
+
+MISSED (no predicted claim matches)
+  4280 3.f5  hypothesis/author: if we assume that the objects must conform to our cognition
+  4280 3.f5  example/author: We here propose to do just what COPERNICUS did in attempting to explain the celestial movements
+  4280 5.80.f4  asserts/author: Being is evidently not a real predicate
+  4280 5.80.f4  asserts/author: I do not in the least augment the object of my conception by the addition of the statement: This thing exists
+  4363 2.f1  hypothesis/author: SUPPOSING that Truth is a woman—what then?
+  4363 2.f1  reports/quoted: there are scoffers who maintain that it has fallen, that all dogma lies on the ground
+  4363 3.f1  rejects/quoted: Such genesis is impossible; whoever dreams of it is a fool
+  4363 3.f1  asserts/author: This mode of reasoning discloses the typical prejudice by which metaphysicians of all times can be recognized
+  4363 3.f1  hypothesis/author: it might be possible that a higher and more fundamental value for life generally should be assigned to pretence
+  55201 4.1.f21  asserts/character: every one saw that the definition of justice had been completely upset
+  55201 3.f17  asserts/editor: Thrasymachus, who is better at a speech than at a close argument
+  55201 3.f17  asserts/editor: Of course this was not the original assertion
+  55201 3.f17  reports/editor: Socrates is quite ready to accept the new position, which he equally turns against Thrasymachus by the help of the analogy of the arts
+  55761 64.f1  asserts/author: Contemporary philosophy suffers from a morbid belief in Kant
+  55761 2.f1  asserts/editor: The popularity of Dr. Steiner’s later works upon ethics, mysticism, and kindred subjects has caused people to forget his earlier work upon philosophy
+  55761 32.f4  example/author: Reptiles have evolved out of the Proto-Amniotes, but the scientist cannot manufacture the concept of reptiles out of the concept of the Proto-Amniotes
+  55761 32.f4  reports/quoted: The upholders of the theory of organic evolution believe that there was once a time on our earth
+  56852 2.3.11.1.f19  reports/quoted: defenders and opponents of free will agree in holding that the action is preceded by a kind of mechanical oscillation
+  56852 2.3.10.1.f19  asserts/author: we cannot make movement out of immobilities, nor time out of space
+  56852 2.3.10.1.f19  asserts/author: But the truth is that each of Achilles' steps is a simple indivisible act
+  56852 2.3.10.1.f19  rejects/quoted: the meeting of the two moving bodies implies a discrepancy between real and imaginary motion
+  56852 2.3.11.1.f22  asserts/author: a sudden change is seldom observed
+  56852 2.3.11.1.f25  asserts/author: the question whether the act could or could not be foreseen always comes back to this: Is time space?
+  56852 2.3.10.1.f7  asserts/author: it is not a physical but a logical necessity which attaches to the proposition
+  56852 2.3.10.1.f7  asserts/author: Impenetrability thus makes its appearance at the same time as number
+  56852 2.3.5.f2  asserts/translator: the whole of Professor Bergson's philosophy centres round his conception of real concrete duration
+  56852 2.3.5.f2  asserts/translator: It is no doubt misleading to attempt to sum up a system of philosophy in a sentence
+  56852 2.3.12.f5  rejects/quoted: They will either say that the act is determined by its conditions
+  56852 2.3.9.f14  reports/quoted: Fechner had already reduced the effort of attention in a sense-organ to the muscular feeling
+  56852 2.3.9.f14  asserts/author: Attention is not a purely physiological phenomenon, but we cannot deny that it is accompanied by movements
+  57628 2.2.66.f2  rejects/quoted: so Hume says it is nothing but Diversity, diversity abstract and absolute
+  57628 2.2.66.f2  asserts/author: Hume is at bottom as much of a metaphysician as Thomas Aquinas
+  57628 2.2.24.f15  asserts/author: Habit is thus the enormous fly-wheel of society, its most precious conservative agent
+  57628 2.2.24.f15  example/author: It keeps the fisherman and the deck-hand at sea through the winter
+  60333 3.1.2.f14  asserts/editor: which seems a patent contradiction
+  60333 3.1.2.f14  asserts/editor: To the modern reader, this is the least palatable of Kierkegaard's works
+  60333 3.1.2.f14  asserts/editor: it excels Plato's work in subtlety, richness, and refined humor
+  60333 3.1.2.f24  asserts/editor: Kierkegaard is not easy reading
+  60333 3.1.2.f24  asserts/editor: They alone would be sufficient to place Kierkegaard in the front rank of prose writers of the nineteenth century
+  60333 3.1.2.f24  asserts/editor: When Kierkegaard died, his influence, like that of Socrates, was just beginning to make itself felt
+  60333 3.1.2.f6  asserts/editor: It would hardly be possible to characterize the contents of Kierkegaard's first great book, Enten-Eller "Either-Or," more inclusively and tersely
+  60333 3.1.11.f1  asserts/author: our age has arranged a regular clearance-sale
+  60333 3.1.11.f1  asserts/author: In our times, as was remarked, no one is content with faith
+  60333 3.1.18.f12  rejects/quoted: mercy is praised which restored Isaac to him—it was but a trial!
+  60333 3.1.6.f4  asserts/character: therefore is it advisable betimes to consider woman as a joke
+  60333 3.1.7.f6  asserts/character: when he is grateful for having been born a man and not a woman I join him with all my heart
