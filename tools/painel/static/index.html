@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Painel do acervo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="app.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='5' y='4' width='6' height='24' rx='1' fill='%2323614F'/%3E%3Crect x='13' y='7' width='5' height='21' rx='1' fill='%234E586B'/%3E%3Crect x='20' y='5' width='7' height='23' rx='1' transform='rotate(8 23 16)' fill='%23A3245A'/%3E%3C/svg%3E">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#conteudo">Pular para o conteúdo</a>
+  <div class="shell">
+    <aside class="side">
+      <section class="ficha" id="ficha" aria-live="polite">
+        <label class="ficha-escolha">
+          <span class="visually-hidden">API</span>
+          <select id="upstream-select" aria-label="Escolher a API"></select>
+        </label>
+        <form id="upstream-custom" class="ficha-custom" hidden>
+          <input id="upstream-custom-input" type="url" placeholder="http://127.0.0.1:8002" aria-label="Endereço da API" required>
+          <button type="submit">Usar</button>
+        </form>
+        <div class="ficha-corpo" id="ficha-corpo">
+          <p class="ficha-versao">…</p>
+        </div>
+      </section>
+      <nav class="nav" aria-label="Seções">
+        <a href="#/" data-nav="saude">Saúde</a>
+        <a href="#/jobs" data-nav="jobs">Jobs <span class="nav-count" id="nav-running"></span></a>
+        <a href="#/livros" data-nav="livros">Catálogo</a>
+        <a href="#/busca" data-nav="busca">Busca</a>
+        <a href="#/acoes" data-nav="acoes">Ações</a>
+      </nav>
+      <p class="side-pe">
+        <button type="button" id="theme-toggle" class="link-button">Tema: automático</button>
+      </p>
+    </aside>
+    <main id="conteudo" class="main" tabindex="-1"></main>
+  </div>
+
+  <dialog id="confirm" class="confirm">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <div id="confirm-body"></div>
+      <dl class="confirm-req">
+        <dt>Pedido</dt><dd><code id="confirm-request"></code></dd>
+        <dt>Em</dt><dd id="confirm-target"></dd>
+      </dl>
+      <label id="confirm-typed-wrap" class="confirm-typed" hidden>
+        <span id="confirm-typed-label"></span>
+        <input id="confirm-typed" autocomplete="off">
+      </label>
+      <p class="confirm-error" id="confirm-error" role="alert"></p>
+      <div class="confirm-botoes">
+        <button value="cancel" type="submit" class="secundario">Cancelar</button>
+        <button value="ok" type="submit" id="confirm-ok" class="primario"></button>
+      </div>
+    </form>
+  </dialog>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+</body>
+</html>

@@ -370,3 +370,31 @@ junto, e aí o acervo inteiro precisa ser rebaixado e reparseado.
 perder o acervo, remova apenas o cache do modelo (é baixado de novo sob demanda);
 **não** rode `acervo infra reset` — ele apaga os três bancos sem volta (pede
 confirmação explícita `"APAGAR"` justamente por isso).
+
+## 11. O painel no navegador
+
+`tools/painel/` é um painel local sobre a API: saúde, jobs ao vivo (ingestão e
+todos os outros tipos), catálogo, busca e os jobs que alteram o acervo. Só
+biblioteca padrão do Python, nada a instalar:
+
+```bash
+.venv/Scripts/python.exe tools/painel/serve.py            # http://127.0.0.1:8090/
+.venv/Scripts/python.exe tools/painel/serve.py --port 8091 --upstream http://127.0.0.1:8001
+```
+
+No Claude Code a mesma coisa está em `.claude/launch.json` com o nome
+`painel`.
+
+A API não manda cabeçalhos CORS, então o `serve.py` serve as páginas e
+encaminha `/api/<caminho>` para a API escolhida no seletor do canto (8000,
+8001 ou outro endereço). Só aceita `127.0.0.1`, `localhost` e `::1` como
+destino. O fluxo de eventos de um job (`GET /jobs/{id}/events`) passa linha a
+linha, sem buffer; sem ele, a página consulta `GET /jobs/{id}` a cada segundo.
+
+**O acervo 1.0.1 é somente leitura no painel**: é o que o forge-videos lê.
+Com ele selecionado, nenhum controle que altera o acervo aparece, e o próprio
+`serve.py` recusa com `403` qualquer `POST`/`DELETE` para uma API cujo
+`/health` diga `acervo.version` 1.0.1 (ou com `503` se não conseguir ler a
+versão). `--read-only-version X` (repetível) substitui a lista de versões protegidas. Nas
+outras versões toda ação pede confirmação, e remover um livro exige digitar o
+número dele.
