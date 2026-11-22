@@ -225,11 +225,12 @@ def _openapi(with_paths=True):
     return {"components": {"schemas": {"AnnotateIn": {"properties": props}}}}
 
 
-def _api(with_paths=True, worker="running"):
+def _api(with_paths=True, worker="running", version="1.1.0"):
     """A fake GET over /openapi.json and /health."""
     def get(url):
         if url.endswith("/health"):
-            return {"status": "ok", "worker": worker}
+            return {"status": "ok", "worker": worker,
+                    "acervo": {"version": version}}
         return _openapi(with_paths)
     return get
 
@@ -289,6 +290,19 @@ def test_annotate_gold_sends_nothing_to_a_standby_process(capsys):
     assert "worker lock" in capsys.readouterr().err
 
 
+def test_annotate_gold_sends_nothing_to_another_acervo_version(capsys):
+    # the forge reads 1.0.1 on another port: a wrong --api must not spend
+    # quota there, where the report does not even look
+    from evaluate_annotations import annotate_gold
+    posted = []
+    status = annotate_gold(
+        [_gold(3, ("1.f1", []))], "http://api",
+        post=lambda u, b: posted.append(u), get=_api(version="1.0.1"),
+        version="1.1.0")
+    assert status == 2 and posted == []
+    assert "1.0.1" in capsys.readouterr().err
+
+
 def test_annotate_gold_sends_nothing_when_the_api_is_unreachable(capsys):
     from evaluate_annotations import annotate_gold
     posted = []
@@ -328,14 +342,32 @@ def test_main_annotate_gold_honours_book_and_api(monkeypatch):
     import evaluate_annotations as tool
     calls = []
     monkeypatch.setattr(tool, "annotate_gold",
-                        lambda gold, api: calls.append((gold, api)) or 0)
+                        lambda gold, api, version: calls.append((gold, api, version)) or 0)
     monkeypatch.setattr(tool, "fetch_fragments", lambda ids: pytest.fail(
         "--annotate-gold must not read the database"))
     assert tool.main(["--annotate-gold", "--book", "56852",
                       "--api", "http://x:1"]) == 0
-    (gold, api), = calls
+    (gold, api, version), = calls
     assert api == "http://x:1"
     assert [e["book_id"] for e in gold] == [56852]
+    from infrastructure.config.settings import settings
+    assert version == settings().acervo_version
+
+
+def test_main_annotate_gold_defaults_to_this_process_port(monkeypatch):
+    import evaluate_annotations as tool
+    from infrastructure.config.settings import settings
+    calls = []
+    monkeypatch.setattr(tool, "annotate_gold",
+                        lambda gold, api, version: calls.append(api) or 0)
+    monkeypatch.setenv("API_PORT", "8123")
+    settings.cache_clear()
+    try:
+        assert tool.main(["--annotate-gold", "--book", "56852"]) == 0
+    finally:
+        monkeypatch.delenv("API_PORT")
+        settings.cache_clear()
+    assert calls == ["http://127.0.0.1:8123"]
 
 
 # --------------------------------------------------------------------------

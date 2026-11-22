@@ -21,8 +21,8 @@ from infrastructure.config.settings import settings
 
 @pytest.fixture(autouse=True)
 def _served_version(monkeypatch):
-    # This machine's populated acervo is 1.0.1; read-only queries only.
-    monkeypatch.setenv("ACERVO_VERSION", "1.0.1")
+    # The code's own version (the development acervo); read-only queries only.
+    monkeypatch.delenv("ACERVO_VERSION", raising=False)
     settings.cache_clear()
     yield
     monkeypatch.undo()

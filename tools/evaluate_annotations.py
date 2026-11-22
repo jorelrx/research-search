@@ -371,7 +371,7 @@ def fetch_annotations(book_ids: list[int], prompt_version: str | None = None
 # annotating the gold fragments, through the API
 # --------------------------------------------------------------------------
 
-DEFAULT_API = "http://127.0.0.1:8000"
+DEFAULT_API = "http://127.0.0.1:8000"  # gold_requests' default; main reads API_PORT
 
 
 def gold_requests(gold: list[dict], api: str = DEFAULT_API) -> list[tuple[str, dict]]:
@@ -405,7 +405,7 @@ def accepts_paths(openapi: dict) -> bool:
 
 
 def annotate_gold(gold: list[dict], api: str = DEFAULT_API, post=_post,
-                  get=_get) -> int:
+                  get=_get, version: str | None = None) -> int:
     """Enqueues the gold fragments' annotation and prints each job id.
     1 when a request failed (the others are still sent); 2, sending nothing,
     when the API does not accept `paths` or does not run the worker.
@@ -413,13 +413,24 @@ def annotate_gold(gold: list[dict], api: str = DEFAULT_API, post=_post,
     Both checks, because the job runs on whichever process holds the
     version's worker lock, not on the one that took the request: a new-code
     standby would accept `paths` while an older worker drops them and
-    annotates the whole books."""
+    annotates the whole books.
+
+    With `version`, also 2 when the API serves another acervo version: the
+    report reads this process's database, so annotating another one would
+    spend quota where nothing measures it — or on the acervo the forge reads."""
     base = api.rstrip("/")
     try:
         supported = accepts_paths(get(f"{base}/openapi.json"))
-        worker = get(f"{base}/health").get("worker")
+        health = get(f"{base}/health")
+        worker = health.get("worker")
     except Exception as exc:                                      # noqa: BLE001
         print(f"{base}: {exc}", file=sys.stderr)
+        return 2
+    served = (health.get("acervo") or {}).get("version")
+    if version is not None and served != version:
+        print(f"{base} serves acervo {served!r}, not {version!r}: point --api at "
+              f"the process of this version (API_PORT), or set ACERVO_VERSION.",
+              file=sys.stderr)
         return 2
     if not supported:
         print(f"{base} does not accept `paths` on POST /books/{{id}}/annotate: it "
@@ -454,9 +465,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--annotate-gold", action="store_true",
                         help="enqueue, through the API, the annotation of the gold "
                              "fragments only, print the job ids and exit")
-    parser.add_argument("--api", default=DEFAULT_API,
-                        help=f"base URL of the acervo-api that runs the job "
-                             f"worker, for --annotate-gold (default {DEFAULT_API})")
+    parser.add_argument("--api", default=None,
+                        help="base URL of the acervo-api that runs the job worker, "
+                             "for --annotate-gold (default 127.0.0.1:API_PORT); it "
+                             "must serve this process's ACERVO_VERSION")
     args = parser.parse_args(argv)
 
     gold = load_gold()
@@ -466,7 +478,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"no gold file for {args.book}", file=sys.stderr)
             return 2
     if args.annotate_gold:
-        return annotate_gold(gold, args.api)
+        from infrastructure.config.settings import settings
+        api = args.api or f"http://127.0.0.1:{settings().api_port}"
+        return annotate_gold(gold, api, version=settings().acervo_version)
     book_ids = [e["book_id"] for e in gold]
 
     problems = check_anchors(gold, fetch_fragments(book_ids))

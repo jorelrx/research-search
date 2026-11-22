@@ -4,8 +4,9 @@ This is the property the spec leans on to justify a third store: nothing in
 Neo4j is a source of truth, so losing it costs index queries and no data. If
 this test fails, that argument fails with it.
 
-Reads real data (Postgres + Qdrant of version 1.0.1, read-only) but writes
-only to a throwaway graph version, so the real graphs are never touched.
+Reads real data (Postgres + Qdrant of the code's own version, the development
+acervo, read-only) but writes only to a throwaway graph version, so the real
+graphs are never touched.
 """
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import pytest
 
 pytestmark = pytest.mark.live
 
-_DATA_VERSION = "1.0.1"
+from infrastructure.config.settings import ACERVO_VERSION as _DATA_VERSION  # noqa: E402
 _GRAPH_VERSION = "0.0.96"
 
 
@@ -79,7 +80,7 @@ def test_rebuild_from_scratch_reproduces_the_graph(stack) -> None:
     except Exception as error:                                     # noqa: BLE001
         pytest.skip(f"no Postgres for {_DATA_VERSION}: {error}")
     if len(ids) < 2:
-        pytest.skip("fewer than two books ingested in 1.0.1")
+        pytest.skip(f"fewer than two books ingested in {_DATA_VERSION}")
 
     graph = GraphRepository(_GRAPH_VERSION)
     graph.apply_constraints()

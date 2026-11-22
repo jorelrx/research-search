@@ -30,7 +30,14 @@ ROOT = Path(__file__).resolve().parents[3]
 # with ACERVO_VERSION; without it, this one is used.
 #   1.0   — everything ingested before versions existed (original names).
 #   1.0.1 — bare text between <br>, titles in plain <p>, coverage in characters.
-ACERVO_VERSION = "1.0.1"
+#             Still served (ACERVO_VERSION=1.0.1, port 8000) to forge-videos
+#             while the mente de conhecimento phases are built; never write it
+#             from development.
+#   1.1.0 — development acervo for the mente de conhecimento: a curated
+#             subset (the books the gold sets, the live tests and the forge's
+#             control themes need), so annotating it costs hours, not days.
+#             Same shape as 1.0.1.
+ACERVO_VERSION = "1.1.0"
 LEGACY_VERSION = "1.0"
 _VERSION = re.compile(r"\d+\.\d+(?:\.\d+)?")
 

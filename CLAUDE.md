@@ -827,6 +827,30 @@ sobrescreve uma antiga:
 |---|---|---|
 | `1.0` | `acervo` | `fragments`, `books` |
 | `1.0.1` | `acervo_v1_0_1` | `fragments_v1_0_1`, `books_v1_0_1` |
+| `1.1.0` | `acervo_v1_1_0` | `fragments_v1_1_0`, `books_v1_1_0` |
+
+**Hoje (2026-11-21) há dois acervos vivos, com papéis diferentes:**
+
+- **`1.0.1` — o do forge.** 41 livros, servido na porta **8000**, que é onde o
+  forge-videos procura (`acervo_url`). Fica intocado enquanto as fases da mente
+  de conhecimento não terminam: nada de ingestão, reindex nem backfill nele a
+  partir do desenvolvimento. Sobe com a versão e a porta explícitas, porque
+  nenhuma das duas é mais o padrão:
+
+  ```powershell
+  $env:ACERVO_VERSION='1.0.1'; $env:API_PORT='8000'; acervo-api
+  ```
+
+- **`1.1.0` — o de desenvolvimento**, a constante `ACERVO_VERSION` do código.
+  Um subconjunto curado de 30 livros (lista e motivo de cada um em
+  `docs/acervo-1.1.0.md`), para que anotar tudo custe horas de cota, não
+  dias. Mesma forma do 1.0.1: a versão nova existe para isolar, não por mudança
+  de parsing. `.env` põe `API_PORT=8001`, então um `acervo-api` sem variáveis
+  serve o 1.1.0 na **8001** e nunca ocupa a porta do forge — esquecer as
+  variáveis do 1.0.1 deixa o forge sem resposta, nunca lendo o acervo errado.
+  Os testes `live`, `tools/evaluate.py` e `tools/evaluate_annotations.py` leem
+  a versão do código, então medem o 1.1.0; `--annotate-gold` usa
+  `127.0.0.1:API_PORT` e se recusa a enfileirar numa API de outra versão.
 
 `1.0` é o legado — tudo o que foi ingerido antes das versões existirem — e
 mantém os nomes originais para que nada precise mudar de lugar. Sem a variável

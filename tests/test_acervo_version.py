@@ -49,7 +49,7 @@ def test_the_maintenance_dsn_points_at_the_postgres_database() -> None:
 def test_without_the_variable_the_code_s_own_version_is_used(monkeypatch) -> None:
     monkeypatch.delenv("ACERVO_VERSION", raising=False)
 
-    assert Settings().acervo_version == config.ACERVO_VERSION == "1.0.1"
+    assert Settings().acervo_version == config.ACERVO_VERSION == "1.1.0"
 
 
 def test_the_variable_selects_the_version(monkeypatch) -> None:
