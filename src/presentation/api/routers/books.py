@@ -100,6 +100,7 @@ def list_books(request: Request) -> BookListOut:
         summaries.append(BookSummary(
             id=b.id, title=b.title, languages=entry.get("languages", []),
             subjects=entry.get("subjects", []),
+            fragments=entry.get("fragments"),
             stage=_reported_stage(_stage_of(b.id), dense), dense=dense))
     return BookListOut(total=len(books), books=summaries)
 
@@ -119,6 +120,7 @@ def get_book(request: Request, book_id: int) -> BookDetail:
         shelves=catalogue["shelves"], summaries=catalogue["summaries"],
         formats=catalogue["formats"], editors=catalogue["editors"],
         publication_year=book.publication_year, url=book.gutenberg_url,
+        fragments=catalogue.get("fragments"),
         stage=_reported_stage(_stage_of(book_id), dense), dense=dense,
     )
 

@@ -31,11 +31,11 @@ def _catalogue() -> dict:
     return {"shelves": ["Harvard Classics"], "subjects": ["Ethics", "Stoics"],
             "languages": ["en"], "summaries": ["A short summary."],
             "formats": {"text/html": "https://example.org/2680.html"},
-            "editors": ["Some Editor"]}
+            "editors": ["Some Editor"], "fragments": 184}
 
 
 _EMPTY_CATALOGUE = {"shelves": [], "subjects": [], "languages": [],
-                    "summaries": [], "formats": {}, "editors": []}
+                    "summaries": [], "formats": {}, "editors": [], "fragments": 0}
 
 
 class FakeBooks:
@@ -94,6 +94,13 @@ def test_books_lists_what_is_ingested(client) -> None:
     assert body["books"][0]["id"] == 2680
     assert body["books"][0]["stage"] == "completed"
     assert body["books"][0]["dense"] == "ok"
+
+
+def test_books_report_how_many_fragments_each_holds(client) -> None:
+    """Prevents: `fragments` declared on `BookSummary` and never filled, so
+    every listing said `null` for a book with 184 fragments."""
+    assert client.get("/books").json()["books"][0]["fragments"] == 184
+    assert client.get("/books/2680").json()["fragments"] == 184
 
 
 def test_book_detail_carries_the_catalogue(client) -> None:
