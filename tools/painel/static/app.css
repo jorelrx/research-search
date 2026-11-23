@@ -278,6 +278,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .erro-curto { color: var(--bad); font-size: var(--step--1); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 40ch; }
 .id { font-family: var(--mono); font-size: 0.85em; }
 .nota-curta { color: var(--warn); font-size: 0.8rem; }
+.livro-celula { display: inline-flex; align-items: baseline; gap: 0.25em; max-width: 32ch; }
+.livro-titulo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.livro-id { font-family: var(--mono); font-size: 0.8em; color: var(--ink-2); flex: none; }
 
 .ao-vivo { font-size: var(--step--1); color: var(--ink-3); margin: -0.75rem 0 1.5rem; display: flex; align-items: center; }
 .ao-vivo-sse { color: var(--live); }

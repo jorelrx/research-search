@@ -15,6 +15,35 @@ function bookLink(id) {
   return id ? h("a", { href: `#/livros/${id}` }, String(id)) : "—";
 }
 
+// Title and fragment count per book, for the list. `GET /books` samples the
+// dense index of every book, so it is read at most once every 30 s, not on
+// every 2 s poll of `/jobs`.
+const BOOKS_TTL_MS = 30000;
+let bookCache = { at: 0, books: new Map() };
+
+async function booksById() {
+  if (Date.now() - bookCache.at < BOOKS_TTL_MS) return bookCache.books;
+  bookCache.at = Date.now();
+  try {
+    const r = await api("/books");
+    if (r.ok) bookCache.books = new Map(r.data.books.map((b) => [b.id, b]));
+  } catch { /* keep the last good map */ }
+  return bookCache.books;
+}
+
+function bookCell(id, books) {
+  if (!id) return "—";
+  const book = books.get(id);
+  if (!book) return h("span", { title: "não está no acervo" }, bookLink(id));
+  return h("a", { href: `#/livros/${id}`, title: `${book.title} (${id})`, class: "livro-celula" },
+    h("span", { class: "livro-titulo" }, book.title), h("span", { class: "livro-id" }, ` ${id}`));
+}
+
+function fragmentCell(id, books) {
+  const n = id ? books.get(id)?.fragments : null;
+  return n == null ? "—" : fmtInt(n);
+}
+
 // -- list ----------------------------------------------------------------------
 
 export function renderJobs(root, _args, params) {
@@ -56,6 +85,7 @@ export function renderJobs(root, _args, params) {
     try {
       result = await api("/jobs", { params: filters, signal: controller.signal });
     } catch { return; }
+    const books = await booksById();
     if (!alive) return;
     if (!result.ok) { clear(table, errorBox(result, "GET /jobs")); clear(live); return; }
     const jobs = result.data.jobs;
@@ -69,11 +99,12 @@ export function renderJobs(root, _args, params) {
       clear(table,
         h("p", { class: "contagem" }, Object.entries(counts).map(([s, n]) => h("span", {}, stateBadge(s), ` ${fmtInt(n)}`))),
         h("div", { class: "tabela-rolavel" }, h("table", { class: "tabela" },
-          h("thead", {}, h("tr", {}, ["Estado", "Tipo", "Livro", "Etapa", "Criado", "Duração", "Job"].map((c) => h("th", { scope: "col" }, c)))),
+          h("thead", {}, h("tr", {}, ["Estado", "Tipo", "Livro", "Fragmentos", "Etapa", "Criado", "Duração", "Job"].map((c) => h("th", { scope: "col" }, c)))),
           h("tbody", {}, jobs.map((job) => h("tr", { class: `linha-${job.state}` },
             h("td", {}, stateBadge(job.state), job.cancel_requested && !TERMINAL.has(job.state) ? h("span", { class: "nota-curta" }, " cancelando") : null),
             h("td", {}, kindLabel(job)),
-            h("td", { class: "num" }, bookLink(job.book_id)),
+            h("td", {}, bookCell(job.book_id, books)),
+            h("td", { class: "num" }, fragmentCell(job.book_id, books)),
             h("td", { class: "etapa-celula" }, job.state === "running"
               ? [h("span", {}, job.stage || "começando"), progressBar(job.done, job.total, { label: job.stage })]
               : job.state === "failed" ? h("span", { class: "erro-curto", title: job.error }, job.error || job.stage)
