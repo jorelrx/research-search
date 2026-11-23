@@ -9,6 +9,23 @@ precisam.
 Ingerido com `ANNOTATE_ON_INGEST=false`: a anotação de cada livro é decidida
 à parte, porque é ela que custa cota.
 
+**Anotados com o prompt `a3`** (enfileirados em 2026-11-22, um
+`POST /books/{id}/annotate` por livro, cerca de 3.600 fragmentos e 24 h de
+cota): os 16 livros de filosofia — 56852, 60333, 4363, 55761, 4280, 57628,
+55201 (gabarito de anotação), 37358, 35958 (pares de livre-arbítrio), 57634,
+216, 2680 (temas de controle), 1600, 1656, 1658 (Platão) e 34901 (Mill). Os
+13 de ficção ficam sem anotação: servem só ao gabarito da busca. É o ponto de
+partida do plano da Fase 3 (`docs/superpowers/plans/2026-11-22-mente-fase-3-relacoes.md`).
+
+Para anotar de novo depois de recriar:
+
+```bash
+for b in 56852 60333 4363 55761 4280 57628 55201 37358 35958 57634 216 2680 \
+         1600 1656 1658 34901; do
+  curl -s -X POST 127.0.0.1:8001/books/$b/annotate -H 'content-type: application/json' -d '{}'
+done
+```
+
 ## Os 30 livros
 
 | grupo | livros | para quê |
