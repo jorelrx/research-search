@@ -91,6 +91,16 @@ class Settings:
     echo_min_score: float = field(default_factory=lambda: _real("ECHO_MIN_SCORE", 0.55))
     echo_min_words: int = field(default_factory=lambda: _integer("ECHO_MIN_WORDS", 40))
 
+    # Concept resolution (Fase 3): how many label neighbours to look at, the
+    # score from which a pair goes to the judge, and the score from which it
+    # merges without one. Starting points, measured before a real run.
+    concept_neighbours_k: int = field(default_factory=lambda: _integer(
+        "CONCEPT_NEIGHBOURS_K", 8))
+    concept_judge_min: float = field(default_factory=lambda: _real(
+        "CONCEPT_JUDGE_MIN", 0.80))
+    concept_merge_score: float = field(default_factory=lambda: _real(
+        "CONCEPT_MERGE_SCORE", 0.92))
+
     # Annotation (concepts and claims by LLM). On by default: stage 7 of the
     # ingest; a provider outage never fails an ingest.
     annotate_on_ingest: bool = field(default_factory=lambda: _text(
@@ -254,6 +264,12 @@ class Settings:
     @property
     def books_collection(self) -> str:
         return "books" + self._store_suffix
+
+    @property
+    def concepts_collection(self) -> str:
+        """One point per concept label (Fase 3): where resolution finds the
+        labels close enough to be the same notion."""
+        return "concepts" + self._store_suffix
 
 
 def _with_database(dsn: str, database: str) -> str:

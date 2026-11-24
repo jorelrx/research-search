@@ -5,6 +5,9 @@ from qdrant_client import models
 
 from infrastructure.config.settings import settings
 from infrastructure.persistence.qdrant.client import client
+from infrastructure.persistence.qdrant.repositories.concept_vector_repository import (
+    create_concepts_collection,
+)
 
 _DENSE = models.VectorParams(size=settings().dense_dim, distance=models.Distance.COSINE)
 
@@ -55,5 +58,9 @@ def create_collections() -> list[str]:
         ]:
             qd.create_payload_index(books, field, field_schema=field_type)
         created.append(books)
+
+    # The concept collection's shape lives next to its only writer.
+    if create_concepts_collection(settings().concepts_collection):
+        created.append(settings().concepts_collection)
 
     return created

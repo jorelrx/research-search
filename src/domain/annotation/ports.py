@@ -45,6 +45,20 @@ class AnnotationStore(Protocol):
                    error: str | None = None) -> None: ...
 
 
+class ConceptNeighbours(Protocol):
+    """A vector index over concept labels."""
+
+    def sync(self, labels: list[ConceptLabel]) -> int:
+        """Encodes the labels with no point or a changed text, drops the points
+        of concepts that no longer exist. Returns how many it encoded."""
+        ...
+
+    def neighbours(self, concept_id: int, k: int,
+                   min_score: float) -> list[tuple[int, float]]:
+        """Up to `k` other concepts scoring at least `min_score`, best first."""
+        ...
+
+
 class ConceptStore(Protocol):
     """Where concept merges and links are recorded (Postgres)."""
 
