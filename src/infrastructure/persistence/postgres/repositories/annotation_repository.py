@@ -7,11 +7,13 @@ from __future__ import annotations
 
 from domain.annotation.anchor import concept_key
 from domain.annotation.drafts import ClaimDraft, ConceptDraft
+from domain.annotation.resolution import LINK_KINDS, MERGE_METHODS, ConceptLabel
 from infrastructure.persistence.postgres.connection import connect
 
 
 class AnnotationRepository:
-    """Implements `domain.annotation.ports.AnnotationStore`."""
+    """Implements `domain.annotation.ports.AnnotationStore` and
+    `domain.annotation.ports.ConceptStore`."""
 
     def done(self, book_id: int, prompt_version: str) -> dict[str, str]:
         with connect() as connection:
@@ -52,17 +54,7 @@ class AnnotationRepository:
                     key = concept_key(draft.label_en)
                     if not key:
                         continue
-                    cursor.execute(
-                        """
-                        INSERT INTO concept (key, label_en, label_pt)
-                        VALUES (%s,%s,%s)
-                        ON CONFLICT (key) DO UPDATE SET label_pt =
-                          COALESCE(NULLIF(concept.label_pt, ''), EXCLUDED.label_pt)
-                        RETURNING id
-                        """,
-                        (key, draft.label_en, draft.label_pt),
-                    )
-                    concept_id = cursor.fetchone()[0]
+                    concept_id = self._concept_id(cursor, key, draft)
                     concept_ids[key] = concept_id
                     for alias in draft.aliases_pt:
                         alias_key = concept_key(alias)
@@ -201,6 +193,133 @@ class AnnotationRepository:
                         "speaker_name": sn, "quote": q, "concepts": list(cs)}
                        for p, t, st, sp, sn, q, cs in claims],
         }
+
+    @staticmethod
+    def _concept_id(cursor, key: str, draft: ConceptDraft) -> int:
+        """The concept a label lands on: the survivor of a merge when the key
+        was merged away, otherwise the concept with that key (created if new)."""
+        cursor.execute("SELECT into_id FROM concept_merge WHERE key = %s", (key,))
+        merged = cursor.fetchone()
+        if merged is not None:
+            cursor.execute(
+                "UPDATE concept SET label_pt = %s WHERE id = %s AND label_pt = ''",
+                (draft.label_pt, merged[0]))
+            return merged[0]
+        cursor.execute(
+            """
+            INSERT INTO concept (key, label_en, label_pt)
+            VALUES (%s,%s,%s)
+            ON CONFLICT (key) DO UPDATE SET label_pt =
+              COALESCE(NULLIF(concept.label_pt, ''), EXCLUDED.label_pt)
+            RETURNING id
+            """,
+            (key, draft.label_en, draft.label_pt),
+        )
+        return cursor.fetchone()[0]
+
+    # -- concept resolution ------------------------------------------------
+
+    def labels(self) -> list[ConceptLabel]:
+        with connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT c.id, c.key, c.label_en, c.label_pt,
+                       count(DISTINCT fc.book_id), count(fc.concept_id),
+                       (array_agg(fc.quote ORDER BY fc.book_id, fc.path)
+                          FILTER (WHERE fc.quote IS NOT NULL))[1:2]
+                  FROM concept c
+                  LEFT JOIN fragment_concept fc ON fc.concept_id = c.id
+                 GROUP BY c.id ORDER BY c.id
+                """).fetchall()
+        return [ConceptLabel(id=r[0], key=r[1], label_en=r[2], label_pt=r[3],
+                             books=int(r[4]), fragments=int(r[5]),
+                             quotes=tuple(r[6] or ()))
+                for r in rows]
+
+    def merge(self, from_id: int, into_id: int, method: str, score: float,
+              prompt_version: str = "") -> None:
+        if from_id == into_id:
+            raise ValueError(f"cannot merge concept {from_id} into itself")
+        if method not in MERGE_METHODS:
+            raise ValueError(f"unknown merge method {method!r}")
+        with connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT key, label_en, label_pt FROM concept "
+                               "WHERE id = %s FOR UPDATE", (from_id,))
+                gone = cursor.fetchone()
+                cursor.execute("SELECT 1 FROM concept WHERE id = %s FOR UPDATE",
+                               (into_id,))
+                if gone is None or cursor.fetchone() is None:
+                    raise ValueError(f"merge {from_id} -> {into_id}: unknown concept")
+                key, label_en, label_pt = gone
+                # Earlier merges into the one going away follow it, or the
+                # DELETE below would cascade them away and break the chain.
+                cursor.execute("UPDATE concept_merge SET into_id = %s WHERE into_id = %s",
+                               (into_id, from_id))
+                cursor.execute(
+                    """
+                    INSERT INTO concept_merge (key, into_id, method, score, prompt_version)
+                    VALUES (%s,%s,%s,%s,%s)
+                    ON CONFLICT (key) DO UPDATE SET into_id = EXCLUDED.into_id,
+                      method = EXCLUDED.method, score = EXCLUDED.score,
+                      prompt_version = EXCLUDED.prompt_version, merged_at = now()
+                    """, (key, into_id, method, score, prompt_version))
+                cursor.execute(
+                    "INSERT INTO fragment_concept (book_id, path, concept_id, quote) "
+                    "SELECT book_id, path, %s, quote FROM fragment_concept "
+                    "WHERE concept_id = %s ON CONFLICT DO NOTHING", (into_id, from_id))
+                cursor.execute(
+                    "INSERT INTO claim_concept (claim_id, concept_id) "
+                    "SELECT claim_id, %s FROM claim_concept WHERE concept_id = %s "
+                    "ON CONFLICT DO NOTHING", (into_id, from_id))
+                cursor.execute(
+                    "INSERT INTO concept_alias (concept_id, alias, key) "
+                    "SELECT %s, alias, key FROM concept_alias WHERE concept_id = %s "
+                    "ON CONFLICT DO NOTHING", (into_id, from_id))
+                # Both labels of the concept going away become aliases, so a
+                # search in either language still finds the survivor.
+                for alias in (label_en, label_pt):
+                    alias_key = concept_key(alias)
+                    if alias_key:
+                        cursor.execute(
+                            "INSERT INTO concept_alias (concept_id, alias, key) "
+                            "VALUES (%s,%s,%s) ON CONFLICT DO NOTHING",
+                            (into_id, alias, alias_key))
+                cursor.execute(
+                    "INSERT INTO concept_link (a_id, b_id, kind) "
+                    "SELECT %(into)s, b_id, kind FROM concept_link "
+                    "WHERE a_id = %(gone)s AND b_id <> %(into)s "
+                    "UNION SELECT a_id, %(into)s, kind FROM concept_link "
+                    "WHERE b_id = %(gone)s AND a_id <> %(into)s "
+                    "ON CONFLICT DO NOTHING", {"into": into_id, "gone": from_id})
+                cursor.execute("DELETE FROM concept WHERE id = %s", (from_id,))
+
+    def link(self, a_id: int, b_id: int, kind: str) -> None:
+        if kind not in LINK_KINDS:
+            raise ValueError(f"unknown link kind {kind!r}")
+        with connect() as connection:
+            connection.execute(
+                "INSERT INTO concept_link (a_id, b_id, kind) VALUES (%s,%s,%s) "
+                "ON CONFLICT DO NOTHING", (a_id, b_id, kind))
+
+    def judged(self, prompt_version: str) -> set[tuple[str, str]]:
+        with connect() as connection:
+            rows = connection.execute(
+                "SELECT a_key, b_key FROM concept_judgement WHERE prompt_version = %s",
+                (prompt_version,)).fetchall()
+        return {(a, b) for a, b in rows}
+
+    def record_verdict(self, a_key: str, b_key: str, verdict: str,
+                       prompt_version: str) -> None:
+        first, second = sorted((a_key, b_key))
+        with connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO concept_judgement (a_key, b_key, verdict, prompt_version)
+                VALUES (%s,%s,%s,%s)
+                ON CONFLICT (a_key, b_key, prompt_version) DO UPDATE SET
+                  verdict = EXCLUDED.verdict, judged_at = now()
+                """, (first, second, verdict, prompt_version))
 
     @staticmethod
     def _clear_fragment(cursor, book_id: int, path: str) -> None:

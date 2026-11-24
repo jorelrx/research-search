@@ -5,6 +5,7 @@ from typing import Protocol
 from domain.annotation.drafts import (
     AnnotationInput, ClaimDraft, ConceptDraft, FragmentDraft,
 )
+from domain.annotation.resolution import ConceptLabel
 
 
 class Annotator(Protocol):
@@ -42,3 +43,28 @@ class AnnotationStore(Protocol):
 
     def finish_run(self, run_id: int, status: str, counters: dict,
                    error: str | None = None) -> None: ...
+
+
+class ConceptStore(Protocol):
+    """Where concept merges and links are recorded (Postgres)."""
+
+    def labels(self) -> list[ConceptLabel]: ...
+
+    def merge(self, from_id: int, into_id: int, method: str, score: float,
+              prompt_version: str = "") -> None:
+        """Moves everything of `from_id` onto `into_id` and deletes it.
+        Its key is kept in `concept_merge`, so a later annotation carrying
+        that label lands on `into_id`; earlier merges into `from_id` are
+        repointed, so chains never break."""
+        ...
+
+    def link(self, a_id: int, b_id: int, kind: str) -> None:
+        """`broader`: a is the more general concept. Idempotent."""
+        ...
+
+    def judged(self, prompt_version: str) -> set[tuple[str, str]]:
+        """Key pairs already judged under this prompt, each sorted."""
+        ...
+
+    def record_verdict(self, a_key: str, b_key: str, verdict: str,
+                       prompt_version: str) -> None: ...

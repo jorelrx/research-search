@@ -22,6 +22,8 @@ def _wipe() -> None:
         connection.execute("DELETE FROM book WHERE id = ANY(%s)", ([BOOK_A, BOOK_B],))
         # Only concepts carrying the test marker: `concept` is global.
         connection.execute("DELETE FROM concept WHERE key LIKE 'zz test % 990001'")
+        connection.execute("DELETE FROM concept_merge WHERE key LIKE 'zz test % 990001'")
+        connection.execute("DELETE FROM concept_judgement WHERE a_key LIKE 'zz test % 990001'")
 
 
 @pytest.fixture
@@ -182,3 +184,107 @@ def test_mark_failed_keeps_annotations_of_the_same_text(repo) -> None:
     assert claims == ["1.p1"] and concepts == ["1.p1"]
     assert repo.summary(BOOK_A)["fragments"] == {"ok": 0, "error": 2}
     assert repo.done(BOOK_A, "v1") == {}   # both are retried next run
+
+
+# -- concept merges (Fase 3, Task 1) ---------------------------------------
+
+DURATION = "zz test duration 990001"
+REAL_DURATION = "zz test real duration 990001"
+PURE_DURATION = "zz test pure duration 990001"
+
+
+def _concept_id(key: str) -> int | None:
+    with connect() as connection:
+        row = connection.execute("SELECT id FROM concept WHERE key = %s",
+                                 (key,)).fetchone()
+    return row[0] if row else None
+
+
+def _annotate(repo, book_id: int, path: str, label: str, label_pt: str = "") -> None:
+    run = repo.start_run(book_id, "p", "m", "v1", 1)
+    repo.save_fragment(run, book_id, path, "sha", [
+        ConceptDraft(label, label_pt, (), "q one two")],
+        [_claim("uma afirmação", concepts=(label,))])
+
+
+def test_merge_moves_rows_and_redirects_future_annotations(repo) -> None:
+    _annotate(repo, BOOK_A, "1.p1", DURATION)
+    _annotate(repo, BOOK_B, "1.p1", REAL_DURATION, "duração real")
+    keep, drop = _concept_id(DURATION), _concept_id(REAL_DURATION)
+
+    repo.merge(drop, keep, "vector", 0.95)
+
+    assert _concept_id(REAL_DURATION) is None
+    with connect() as connection:
+        fragment_concepts = connection.execute(
+            "SELECT DISTINCT concept_id FROM fragment_concept WHERE book_id = ANY(%s)",
+            ([BOOK_A, BOOK_B],)).fetchall()
+        claim_concepts = connection.execute(
+            "SELECT DISTINCT cc.concept_id FROM claim_concept cc JOIN claim c "
+            "ON c.id = cc.claim_id WHERE c.book_id = ANY(%s)",
+            ([BOOK_A, BOOK_B],)).fetchall()
+        aliases = {r[0] for r in connection.execute(
+            "SELECT alias FROM concept_alias WHERE concept_id = %s", (keep,))}
+        merged = connection.execute(
+            "SELECT into_id, method FROM concept_merge WHERE key = %s",
+            (REAL_DURATION,)).fetchone()
+    assert fragment_concepts == [(keep,)] and claim_concepts == [(keep,)]
+    assert {REAL_DURATION, "duração real"} <= aliases
+    assert merged == (keep, "vector")
+    assert next(c for c in repo.labels() if c.id == keep).books == 2
+
+    _annotate(repo, BOOK_B, "1.p2", "ZZ Test Real-Duration 990001")
+    assert _concept_id(REAL_DURATION) is None
+    with connect() as connection:
+        redirected = connection.execute(
+            "SELECT concept_id FROM fragment_concept WHERE book_id = %s AND path = '1.p2'",
+            (BOOK_B,)).fetchone()
+    assert redirected == (keep,)
+
+
+def test_merge_chain_repoints_earlier_merges(repo) -> None:
+    _annotate(repo, BOOK_A, "1.p1", PURE_DURATION)
+    _annotate(repo, BOOK_A, "1.p2", REAL_DURATION)
+    _annotate(repo, BOOK_B, "1.p1", DURATION)
+    a, b, c = (_concept_id(k) for k in (PURE_DURATION, REAL_DURATION, DURATION))
+
+    repo.merge(a, b, "judge", 0.85, "c1")
+    repo.merge(b, c, "vector", 0.93)
+
+    with connect() as connection:
+        rows = dict(connection.execute(
+            "SELECT key, into_id FROM concept_merge WHERE key = ANY(%s)",
+            ([PURE_DURATION, REAL_DURATION],)).fetchall())
+    assert rows == {PURE_DURATION: c, REAL_DURATION: c}
+    _annotate(repo, BOOK_B, "1.p2", PURE_DURATION)
+    assert _concept_id(PURE_DURATION) is None
+    with connect() as connection:
+        assert connection.execute(
+            "SELECT concept_id FROM fragment_concept WHERE book_id = %s AND path = '1.p2'",
+            (BOOK_B,)).fetchone() == (c,)
+
+
+def test_merge_into_itself_is_refused(repo) -> None:
+    _annotate(repo, BOOK_A, "1.p1", DURATION)
+    concept = _concept_id(DURATION)
+    with pytest.raises(ValueError):
+        repo.merge(concept, concept, "vector", 1.0)
+
+
+def test_link_and_verdicts_are_idempotent(repo) -> None:
+    _annotate(repo, BOOK_A, "1.p1", DURATION)
+    _annotate(repo, BOOK_B, "1.p1", PURE_DURATION)
+    general, specific = _concept_id(DURATION), _concept_id(PURE_DURATION)
+
+    repo.link(general, specific, "broader")
+    repo.link(general, specific, "broader")
+    repo.record_verdict(PURE_DURATION, DURATION, "broader", "c1")
+    repo.record_verdict(PURE_DURATION, DURATION, "broader", "c1")
+
+    with connect() as connection:
+        links = connection.execute(
+            "SELECT count(*) FROM concept_link WHERE a_id = %s AND b_id = %s",
+            (general, specific)).fetchone()[0]
+    assert links == 1
+    assert (DURATION, PURE_DURATION) in repo.judged("c1")
+    assert (DURATION, PURE_DURATION) not in repo.judged("c2")

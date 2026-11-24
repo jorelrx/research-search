@@ -418,6 +418,40 @@ CREATE TABLE IF NOT EXISTS claim_concept (
   PRIMARY KEY (claim_id, concept_id)
 );
 
+-- Concept resolution (Fase 3, Task 1). A merged concept is deleted, but its
+-- key stays here: `save_fragment` reads this table first, so a later
+-- annotation with the old label lands on the surviving concept.
+CREATE TABLE IF NOT EXISTS concept_merge (
+  key             TEXT PRIMARY KEY,
+  into_id         BIGINT NOT NULL REFERENCES concept(id) ON DELETE CASCADE,
+  method          TEXT NOT NULL CHECK (method IN ('vector', 'judge')),
+  score           REAL NOT NULL,
+  prompt_version  TEXT NOT NULL DEFAULT '',
+  merged_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS concept_merge_into ON concept_merge (into_id);
+
+-- Concepts that stay apart but are related; `broader`: a is the more general.
+CREATE TABLE IF NOT EXISTS concept_link (
+  a_id  BIGINT NOT NULL REFERENCES concept(id) ON DELETE CASCADE,
+  b_id  BIGINT NOT NULL REFERENCES concept(id) ON DELETE CASCADE,
+  kind  TEXT NOT NULL CHECK (kind IN ('broader', 'related')),
+  PRIMARY KEY (a_id, b_id, kind),
+  CHECK (a_id <> b_id)
+);
+
+-- Every judged pair, `distinct` included, so it is never asked twice under
+-- the same prompt. Keys, not ids: a merge deletes ids.
+CREATE TABLE IF NOT EXISTS concept_judgement (
+  a_key           TEXT NOT NULL,
+  b_key           TEXT NOT NULL,
+  verdict         TEXT NOT NULL,
+  prompt_version  TEXT NOT NULL,
+  judged_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (a_key, b_key, prompt_version),
+  CHECK (a_key < b_key)
+);
+
 CREATE TABLE IF NOT EXISTS schema_version (
   version     TEXT PRIMARY KEY,
   applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
