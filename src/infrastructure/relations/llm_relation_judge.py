@@ -29,7 +29,14 @@ from shared.exceptions import AnnotatorUnavailable
 # that quotes him. r2 narrows `answers` and `agrees`, says that a relation
 # needing a "but" is no relation, and leaves out the same thinker (the code
 # gate drops it too).
-PROMPT_VERSION = "r2"
+# r3 (2026-11-25): read on the 38-relation r2 audit sample, 7 were wrong.
+# Three mixed two readings of a claim the passage rejects (related to the
+# rejected thesis in one, to the rejection in another); two gave `answers`
+# where B was a verdict, or where A agreed with a rhetorical question; two
+# related claims about different questions. r3 fixes the reading of a claim
+# (the position of its speaker; the stance is only what the passage does with
+# it) and narrows `answers` and `refines` again.
+PROMPT_VERSION = "r3"
 
 SYSTEM_PROMPT = """\
 You relate positions taken in two passages from different authors of a
@@ -61,6 +68,20 @@ right one whenever you are in doubt.
   hold what is no longer present?". Not when claim_b is a plain statement,
   and not when claim_a merely agrees with the side that asked a rhetorical
   question (that is `agrees`).
+
+How to read a claim: its text is the position of its speaker (the author,
+or the person quoted, the editor, a character). Its stance only says what the
+passage does with that position: `asserts` it, `reports` it, or `rejects` it.
+Relate the positions as their speakers hold them. A claim whose speaker is
+quoted and whose stance is `rejects` is still the quoted person's position:
+if claim_a says what that person says, they agree, even though the passage
+around claim_b rejects it. Do not relate a claim to the rejection around it.
+
+A rhetorical question is its asker's assertion, not an open question: answer
+it with `agrees` or `opposes`, never `answers`. A verdict ("the difficulty is
+only avoided") is a position too, not a question. Use `refines` only when the
+two claims are about the same question; one claim applying, illustrating or
+specifying a principle on a different question is no relation.
 
 Never relate the same thinker to himself: when one book quotes or reports
 the author of the other book, or both quote the same person, the two claims
