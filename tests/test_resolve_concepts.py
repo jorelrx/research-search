@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from application.annotation.resolve_concepts import ResolveConcepts
-from domain.annotation.resolution import ConceptLabel, ConceptVerdict
+from domain.annotation.resolution import ConceptLabel, ConceptVerdict, reoriented
 from shared.exceptions import AnnotatorUnavailable
 
 
@@ -15,9 +15,9 @@ def _label(id: int, books: int = 1, fragments: int = 1) -> ConceptLabel:
 
 
 class Store:
-    def __init__(self, labels, judged=()):
+    def __init__(self, labels, judged=None):
         self._labels = labels
-        self._judged = set(judged)
+        self._judged = dict(judged or {})
         self.merges, self.links, self.verdicts = [], [], []
 
     def labels(self):
@@ -30,11 +30,12 @@ class Store:
         self.links.append((a_id, b_id, kind))
 
     def judged(self, prompt_version):
-        return set(self._judged)
+        return dict(self._judged)
 
     def record_verdict(self, a_key, b_key, verdict, prompt_version):
         self.verdicts.append((tuple(sorted((a_key, b_key))), verdict, prompt_version))
-        self._judged.add(tuple(sorted((a_key, b_key))))
+        # Like the repository: keys sorted, the verdict turned with them.
+        self._judged[tuple(sorted((a_key, b_key)))] = reoriented(verdict, a_key > b_key)
 
 
 class Neighbours:
@@ -125,14 +126,15 @@ def test_pair_of_an_already_merged_concept_is_skipped() -> None:
     assert judge.calls == []
 
 
-def test_dry_run_writes_nothing() -> None:
+def test_dry_run_merges_and_links_nothing_but_keeps_the_verdicts() -> None:
     store = Store([_label(1), _label(2), _label(3), _label(4)])
     judge = Judge({(3, 4): "same"})
     seen = []
     result = _resolve(store, Neighbours({(1, 2): 0.95, (3, 4): 0.85}), judge)(
         dry_run=True, on_merge=lambda kept, gone, score, method: seen.append(
             (kept.id, gone.id, method)))
-    assert store.merges == [] and store.links == [] and store.verdicts == []
+    assert store.merges == [] and store.links == []
+    assert store.verdicts == [(("k3", "k4"), "same", "c1")]
     assert result["merged_vector"] == 1 and result["merged_judge"] == 1
     assert result["concepts_after"] == 2 and result["multi_book_after"] is None
     assert seen == [(1, 2, "vector"), (3, 4, "judge")]
@@ -156,3 +158,38 @@ def test_a_verdict_for_a_pair_not_asked_is_ignored() -> None:
     store = Store([_label(1), _label(2)])
     result = _resolve(store, Neighbours({(1, 2): 0.85}), Stray())()
     assert store.merges == [] and result["judged_pairs"] == 0
+
+
+def test_dry_run_verdicts_are_reused_by_the_real_run() -> None:
+    # The preview pays for the judge once; the real run applies its verdicts.
+    labels = [_label(i) for i in (1, 2, 3, 4)]
+    store = Store(labels)
+    judge = Judge({(1, 2): "same", (3, 4): "narrower"})
+    neighbours = Neighbours({(1, 2): 0.85, (3, 4): 0.84})
+    preview = _resolve(store, neighbours, judge)(dry_run=True)
+    assert store.merges == [] and store.links == []
+    assert preview["merged_judge"] == 1 and preview["linked"] == 1
+
+    real_judge = Judge()
+    real = _resolve(store, neighbours, real_judge)()
+    assert real_judge.calls == []
+    assert store.merges == [(2, 1, "judge")]
+    assert store.links == [(4, 3, "broader")]
+    assert real["merged_judge"] == 1 and real["judged_pairs"] == 0
+
+
+def test_a_recorded_verdict_keeps_its_direction() -> None:
+    # Keys sort the other way round from ids: "k10" < "k9".
+    labels = [_label(9), _label(10)]
+    store = Store(labels)
+    _resolve(store, Neighbours({(9, 10): 0.85}), Judge({(9, 10): "broader"}))(dry_run=True)
+    assert store._judged == {("k10", "k9"): "narrower"}
+    _resolve(store, Neighbours({(9, 10): 0.85}), Judge())()
+    assert store.links == [(9, 10, "broader")]
+
+
+def test_reoriented_flips_only_the_directed_verdicts() -> None:
+    assert [reoriented(v, True) for v in ("same", "broader", "narrower", "related",
+                                          "distinct")] == [
+        "same", "narrower", "broader", "related", "distinct"]
+    assert reoriented("broader", False) == "broader"

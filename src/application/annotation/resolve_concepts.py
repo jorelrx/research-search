@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Callable
 
 from domain.annotation.ports import ConceptJudge, ConceptNeighbours, ConceptStore
-from domain.annotation.resolution import ConceptLabel, ConceptPair, canonical
+from domain.annotation.resolution import reoriented, ConceptLabel, ConceptPair, canonical
 from shared.contracts.progress import NullProgress, ProgressReporter
 from shared.exceptions import AnnotatorUnavailable, JobCancelled
 
@@ -39,9 +39,11 @@ class ResolveConcepts:
 
     def __call__(self, dry_run: bool = False,
                  on_merge: OnMerge | None = None) -> dict:
-        """Returns the run's counters. `dry_run` decides everything and writes
-        nothing to Postgres (the label vectors are still synced: they are a
-        derived index the decision needs). `on_merge(kept, gone, score,
+        """Returns the run's counters. `dry_run` decides everything and merges
+        or links nothing; it does record the judge's verdicts
+        (`concept_judgement` is a cache of answers, not of decisions), so the
+        real run that follows applies them without asking again. The label
+        vectors are synced either way: a derived index the decision needs. `on_merge(kept, gone, score,
         method)` hears every merge, written or not — the measuring tool reads
         the decisions through it."""
         labels = self.store.labels()
@@ -81,8 +83,16 @@ class ResolveConcepts:
                     pass
                 elif pair.score >= self.merge_score:
                     merge(pair.a, pair.b, pair.score, "vector")
-                elif tuple(sorted((pair.a.key, pair.b.key))) not in judged:
-                    to_judge.append(pair)
+                else:
+                    key = tuple(sorted((pair.a.key, pair.b.key)))
+                    if key in judged:
+                        # Answered before (by a preview, or a run that
+                        # stopped): apply it, no call, no new record.
+                        verdict = reoriented(judged[key], pair.a.key > pair.b.key)
+                        self._apply(pair, verdict, gone, merge, counters, dry_run,
+                                    record=False)
+                    else:
+                        to_judge.append(pair)
                 self.progress.advance()
             self._judge_all(to_judge, gone, merge, counters, dry_run)
         finally:
@@ -146,7 +156,7 @@ class ResolveConcepts:
                 raise AnnotatorUnavailable(message)
 
     def _apply(self, pair: ConceptPair, verdict: str, gone: set[int], merge,
-               counters: dict, dry_run: bool) -> None:
+               counters: dict, dry_run: bool, record: bool = True) -> None:
         a, b = pair.a, pair.b
         if verdict == "same":
             if a.id not in gone and b.id not in gone:
@@ -159,5 +169,5 @@ class ResolveConcepts:
             counters["linked"] += 1
         else:
             counters["distinct"] += 1
-        if not dry_run:
+        if record:
             self.store.record_verdict(a.key, b.key, verdict, self.judge.prompt_version)

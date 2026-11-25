@@ -18,8 +18,9 @@ class AnnotateIn(BaseModel):
 
 class ResolveConceptsIn(BaseModel):
     dry_run: bool = False
-    """Decide every merge and link, count them, and write nothing to Postgres
-    (the label vectors are still synced: they are a derived index)."""
+    """Decide every merge and link and count them without applying any. The
+    judge's verdicts are kept, so the real run does not pay for them again;
+    the label vectors are synced (a derived index)."""
 
 
 class RunOut(BaseModel):

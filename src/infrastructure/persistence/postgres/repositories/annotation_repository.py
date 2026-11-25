@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from domain.annotation.anchor import concept_key
 from domain.annotation.drafts import ClaimDraft, ConceptDraft
-from domain.annotation.resolution import LINK_KINDS, MERGE_METHODS, ConceptLabel
+from domain.annotation.resolution import (
+    LINK_KINDS, MERGE_METHODS, ConceptLabel, reoriented,
+)
 from infrastructure.persistence.postgres.connection import connect
 
 
@@ -304,16 +306,19 @@ class AnnotationRepository:
                 "INSERT INTO concept_link (a_id, b_id, kind) VALUES (%s,%s,%s) "
                 "ON CONFLICT DO NOTHING", (a_id, b_id, kind))
 
-    def judged(self, prompt_version: str) -> set[tuple[str, str]]:
+    def judged(self, prompt_version: str) -> dict[tuple[str, str], str]:
         with connect() as connection:
             rows = connection.execute(
-                "SELECT a_key, b_key FROM concept_judgement WHERE prompt_version = %s",
-                (prompt_version,)).fetchall()
-        return {(a, b) for a, b in rows}
+                "SELECT a_key, b_key, verdict FROM concept_judgement"
+                " WHERE prompt_version = %s", (prompt_version,)).fetchall()
+        return {(a, b): verdict for a, b, verdict in rows}
 
     def record_verdict(self, a_key: str, b_key: str, verdict: str,
                        prompt_version: str) -> None:
         first, second = sorted((a_key, b_key))
+        # Stored from the first key to the second: a pair asked the other way
+        # round turns `broader` into `narrower`, so a replay keeps direction.
+        verdict = reoriented(verdict, a_key > b_key)
         with connect() as connection:
             connection.execute(
                 """

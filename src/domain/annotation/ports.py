@@ -85,8 +85,9 @@ class ConceptStore(Protocol):
         """`broader`: a is the more general concept. Idempotent."""
         ...
 
-    def judged(self, prompt_version: str) -> set[tuple[str, str]]:
-        """Key pairs already judged under this prompt, each sorted."""
+    def judged(self, prompt_version: str) -> dict[tuple[str, str], str]:
+        """Verdicts already given under this prompt, by sorted key pair; the
+        verdict reads from the first key to the second."""
         ...
 
     def record_verdict(self, a_key: str, b_key: str, verdict: str,

@@ -2,8 +2,9 @@
 
 Runs `ResolveConcepts(dry_run=True)` against the version this process serves
 (`ACERVO_VERSION`): the label vectors are synced (a derived index), the judge
-is called for the pairs in doubt (that costs quota), and nothing is written to
-Postgres. Prints the counters and a fixed-seed sample of the merges, by
+is called for the pairs in doubt (that costs quota, once: its verdicts are
+kept in `concept_judgement`, and the real run applies them without asking
+again), and no concept is merged or linked. Prints the counters and a fixed-seed sample of the merges, by
 method, for a person to read before the real run:
 
     python tools/measure_concepts.py --dry-run
@@ -54,7 +55,7 @@ class _NoJudge:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true",
-                        help="the only mode: this tool never writes to Postgres")
+                        help="the only mode: this tool never merges or links concepts")
     parser.add_argument("--no-judge", action="store_true",
                         help="vector merges only: nothing goes to the LLM")
     parser.add_argument("--merge-score", type=float, default=None)

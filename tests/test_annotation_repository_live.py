@@ -286,5 +286,7 @@ def test_link_and_verdicts_are_idempotent(repo) -> None:
             "SELECT count(*) FROM concept_link WHERE a_id = %s AND b_id = %s",
             (general, specific)).fetchone()[0]
     assert links == 1
-    assert (DURATION, PURE_DURATION) in repo.judged("c1")
+    # Stored under sorted keys, the verdict turned to match their order.
+    assert repo.judged("c1").get((DURATION, PURE_DURATION)) == (
+        "narrower" if PURE_DURATION > DURATION else "broader")
     assert (DURATION, PURE_DURATION) not in repo.judged("c2")

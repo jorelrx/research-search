@@ -20,6 +20,14 @@ MERGE_METHODS = ("vector", "judge")
 LINK_KINDS = ("broader", "related")
 
 
+def reoriented(verdict: str, swapped: bool) -> str:
+    """The verdict read from the other side of the pair: `broader` and
+    `narrower` trade places, the symmetric verdicts stay."""
+    if not swapped:
+        return verdict
+    return {"broader": "narrower", "narrower": "broader"}.get(verdict, verdict)
+
+
 @dataclass(frozen=True)
 class ConceptLabel:
     id: int

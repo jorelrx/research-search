@@ -716,7 +716,10 @@ para o forge.
   Fundir apaga o conceito e grava a chave dele em `concept_merge` (com o
   `from_id`), e `save_fragment` lê essa tabela primeiro: anotação nova com o
   rótulo antigo cai no sobrevivente; fusão em cadeia reaponta as anteriores.
-  Prévia sem cota: `python tools/measure_concepts.py --dry-run --no-judge`
+  A prévia (`dry_run`) não funde nem liga nada, mas guarda os vereditos do
+  juiz: a resolução real os aplica sem perguntar de novo, e
+  `concept_judgement` grava o veredito orientado da primeira chave para a
+  segunda. Prévia sem cota: `python tools/measure_concepts.py --dry-run --no-judge`
   (2026-11-24, 7 livros anotados: 273 fusões por vetor, as 12 sorteadas
   certas).
 - **Relacionar afirmações** (`RelateBook`, `application/relations`, jobs
