@@ -257,3 +257,23 @@ def test_low_echo_and_missing_fragment_are_dropped() -> None:
     graph = Graph([Echo("11:1.p1", "2680:1.p1", 0.60),
                    Echo("11:1.p1", "2680:9.p9", 0.90)])
     assert _relate(graph, Store(sides), Judge()).candidates(11, 0.65) == []
+
+
+def _held(id: int, book_id: int, speaker: str, name: str = "") -> ClaimRef:
+    claim = _claim(id, book_id)
+    return ClaimRef(**{**claim.__dict__, "speaker": speaker, "speaker_name": name})
+
+
+def test_same_thinker_on_both_sides_is_rejected() -> None:
+    # Book 2680 quotes the author of book 11: that is not a debate.
+    a = Side(11, "1.p1", TEXT_A, "", ("Doe, Jane",), (_held(1, 11, "author", "Doe"),))
+    b = Side(2680, "1.p1", TEXT_B, "", ("Roe, Max",),
+             (_held(2, 2680, "quoted", "Doe"), _held(3, 2680, "author", "Roe")))
+    graph = Graph([Echo("11:1.p1", "2680:1.p1", 0.7)])
+    key = "11:1.p1|2680:1.p1"
+    drafts = (_draft(key, 1, 2, "follows reason alone", "every choice follows"),
+              _draft(key, 1, 3, "follows reason alone", "every choice follows"))
+    store = Store({(11, "1.p1"): a, (2680, "1.p1"): b})
+    out = _relate(graph, store, Judge(lambda pairs: [PairJudgement(key, drafts)]))(11)
+    assert out["relations"] == 1 and out["relations_rejected"] == 1
+    assert [(r.claim_a, r.claim_b) for r in store.saved[0][1]] == [(1, 3)]

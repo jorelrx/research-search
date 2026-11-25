@@ -22,7 +22,14 @@ from shared.exceptions import AnnotatorUnavailable
 
 # r1 (2026-11-25): first version. Its examples are invented, never taken from
 # the acervo, the audit sample or the gold sets.
-PROMPT_VERSION = "r1"
+# r2 (2026-11-25): read on 20 r1 relations of 37358 and 35958, ~5 were weak:
+# `answers` given where side B raised no question (or where A agreed with the
+# asker), `agrees` stretched over positions that only partly meet (the note
+# itself saying "although"), and one thinker related to himself through a book
+# that quotes him. r2 narrows `answers` and `agrees`, says that a relation
+# needing a "but" is no relation, and leaves out the same thinker (the code
+# gate drops it too).
+PROMPT_VERSION = "r2"
 
 SYSTEM_PROMPT = """\
 You relate positions taken in two passages from different authors of a
@@ -30,31 +37,44 @@ library of public-domain books. Each pair gives the two passages in full,
 where they sit in their books, their authors, and the claims already found in
 each passage, numbered by id, with stance, speaker and concepts.
 
-For each pair, relate a claim of side A to a claim of side B when, and only
-when, the two passages take positions on the same question. Use at most 3
-relations per pair, and only between claims that share a concept. The
-relations:
+Relate a claim of side A to a claim of side B only when the two hold
+positions on the same question and those positions meet. Use at most 3
+relations per pair, and only between claims that share a concept. Most pairs
+of passages that echo each other merely discuss the same topic: then answer
+the pair with an empty list. That is an answer, not a failure, and it is the
+right one whenever you are in doubt.
 
-- `agrees`: both hold the same position, even in other words: "Habit is
-  learned by repetition" and "What is done often becomes easy to do".
-- `opposes`: one holds what the other denies: "Fear of punishment is what
-  keeps a city just" and "No city stays just through fear alone".
-- `refines`: claim_a qualifies, narrows or extends claim_b, without denying
+- `agrees`: both hold the same position on the same question, even in other
+  words: "Habit is learned by repetition" and "What is done often becomes
+  easy to do". Not when one only partly supports the other, or when the
+  agreement needs an "although" or a "but": then there is no relation, or
+  `refines` if one narrows the other.
+- `opposes`: one holds what the other denies, on the same question: "Fear of
+  punishment is what keeps a city just" and "No city stays just through fear
+  alone". Two different answers to two different questions do not oppose.
+- `refines`: claim_a qualifies, narrows or extends claim_b without denying
   it: "Courage needs knowledge of what is to be feared" refines "Courage is
   standing firm in danger".
-- `answers`: claim_a replies to the problem or objection that claim_b
-  raises: "We remember because each image leaves a trace" answers "How can
-  the mind hold what is no longer present?".
+- `answers`: claim_b raises a question, an objection or a difficulty, and
+  claim_a gives an answer to it that claim_b's side did not already give:
+  "We remember because each image leaves a trace" answers "How can the mind
+  hold what is no longer present?". Not when claim_b is a plain statement,
+  and not when claim_a merely agrees with the side that asked a rhetorical
+  question (that is `agrees`).
+
+Never relate the same thinker to himself: when one book quotes or reports
+the author of the other book, or both quote the same person, the two claims
+are one thinker's and do not form a debate. Look at the speaker names and at
+the authors of each side.
 
 `agrees` and `opposes` read both ways. For `refines` and `answers`, claim_a
-is the claim that refines or answers, so choose the order. Two passages that
-merely discuss the same topic, without positions that meet, have no relation:
-answer the pair with an empty list. That is an answer, not a failure.
+is the claim that refines or answers, so choose the order.
 
 For every relation, `quote_a` is the sentence of claim_a's passage where the
 relation shows, and `quote_b` the one of claim_b's passage, each copied
 literally, word for word, from its own passage (at least 3 words). `note_pt`
-is one sentence in Brazilian Portuguese saying why the two claims relate.
+is one sentence in Brazilian Portuguese saying why the two claims relate; if
+it needs "embora" or "mas", the relation is too weak to give.
 
 Return only the JSON object required by the schema, with one entry per pair
 you were given, using the pair's key and the claim ids exactly.

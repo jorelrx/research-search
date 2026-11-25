@@ -90,3 +90,12 @@ def test_holder_groups_like_spoken_by() -> None:
     assert holder("quoted", "Zeno", authors) == "Zeno"
     assert holder("editor", "", authors) == "unnamed editor"
     assert holder("author", "", []) == "unknown author"
+
+
+def test_same_thinker_matches_a_surname_but_not_the_unnamed() -> None:
+    from domain.thoughts.mind import same_thinker
+    assert same_thinker("Jonathan Edwards", "Edwards")
+    assert same_thinker("William James", "William James")
+    assert not same_thinker("William James", "Chapman Cohen")
+    assert not same_thinker("unnamed quoted", "unnamed quoted")
+    assert not same_thinker("unknown author", "unknown author")

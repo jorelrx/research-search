@@ -6,8 +6,9 @@ They go to the `RelationJudge` in batches, and every relation it returns is
 checked by code before it is written: the relation must be in `RELATIONS`,
 its two claims must belong to the pair, one on each side (either order: the
 direction of `refines`/`answers` is the judge's call), they must share a
-concept, and each quote must be anchored in the text of its own claim's
-fragment. Everything else is dropped and counted in `relations_rejected`.
+concept, they must not be held by the same thinker (a book quoting the
+other's author), and each quote must be anchored in the text of its own
+claim's fragment. Everything else is dropped and counted in `relations_rejected`.
 
 A pair the judge answers with no relation is `ok` with zero relations: "they
 do not relate" is an answer. Resumable: a pair already judged `ok` under the
@@ -23,6 +24,7 @@ from domain.relations.drafts import (
 )
 from domain.relations.ports import RelationJudge, RelationStore
 from domain.thoughts.echo import book_of
+from domain.thoughts.mind import author_name, holder, same_thinker
 from domain.thoughts.ports import EchoReader
 from shared.contracts.progress import NullProgress, ProgressReporter
 from shared.exceptions import AnnotatorUnavailable, JobCancelled
@@ -210,9 +212,18 @@ def _accepted(draft: RelationDraft, pair: PairInput) -> bool:
     (side_a, claim_a), (side_b, claim_b) = first, second
     if not claim_a.concept_ids & claim_b.concept_ids:
         return False
+    # A book quoting the other book's author: the same thinker on both
+    # sides is not a debate between authors.
+    if same_thinker(_holder(claim_a, side_a), _holder(claim_b, side_b)):
+        return False
     return (isinstance(draft.quote_a, str) and isinstance(draft.quote_b, str)
             and anchored(draft.quote_a, side_a.text)
             and anchored(draft.quote_b, side_b.text))
+
+
+def _holder(claim, side) -> str:
+    return holder(claim.speaker, claim.speaker_name,
+                  [author_name(a) for a in side.authors])
 
 
 def _run_counters(counters: dict) -> dict:

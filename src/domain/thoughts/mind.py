@@ -63,3 +63,18 @@ def holder(speaker: str, speaker_name: str, book_authors: list[str]) -> str:
         name = author_name(speaker_name or "")
         return name if concept_key(name) else f"unnamed {speaker}"
     return "; ".join(book_authors) or "unknown author"
+
+
+def same_thinker(a: str, b: str) -> bool:
+    """True when two holders (from `holder`) name the same person: equal
+    names, or one name's words inside the other's ("Edwards" and "Jonathan
+    Edwards"). "unnamed ..." and "unknown ..." name nobody, so never match."""
+    keys = []
+    for name in (a, b):
+        if name.startswith(("unnamed ", "unknown ")):
+            return False
+        words = set(concept_key(name).split())
+        if not words:
+            return False
+        keys.append(words)
+    return keys[0] <= keys[1] or keys[1] <= keys[0]
