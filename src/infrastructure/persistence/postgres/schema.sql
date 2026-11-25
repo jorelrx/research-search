@@ -456,8 +456,21 @@ CREATE TABLE IF NOT EXISTS concept_judgement (
   prompt_version  TEXT NOT NULL,
   judged_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (a_key, b_key, prompt_version),
-  CHECK (a_key < b_key)
+  CONSTRAINT concept_judgement_check CHECK (a_key COLLATE "C" < b_key COLLATE "C")
 );
+-- Byte order, as Python's `sorted` writes the keys: the database's linguistic
+-- collation ignores spaces ("music and" sorts after "musical and") and made
+-- the first check refuse pairs. Replaced in place on databases created before.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint
+              WHERE conname = 'concept_judgement_check'
+                AND pg_get_constraintdef(oid) NOT LIKE '%COLLATE "C"%') THEN
+    ALTER TABLE concept_judgement DROP CONSTRAINT concept_judgement_check;
+    ALTER TABLE concept_judgement ADD CONSTRAINT concept_judgement_check
+      CHECK (a_key COLLATE "C" < b_key COLLATE "C");
+  END IF;
+END $$;
 
 -- Relations between claims of different authors (Fase 3, Task 4). Additive.
 -- `claim_relation` cascades with its claims: a reannotation drops the

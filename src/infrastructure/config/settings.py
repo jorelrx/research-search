@@ -96,8 +96,11 @@ class Settings:
     # merges without one. Starting points, measured before a real run.
     concept_neighbours_k: int = field(default_factory=lambda: _integer(
         "CONCEPT_NEIGHBOURS_K", 8))
+    # 0.84 since 2026-11-25: on 1.1.0, 40 sampled pairs per band gave the
+    # judge's `same` in 5% of 0.80-0.84 (7,773 pairs, ~389 calls), 12% of
+    # 0.84-0.88 and 42% of 0.88-0.92 (docs/medicoes/2026-11-25-*).
     concept_judge_min: float = field(default_factory=lambda: _real(
-        "CONCEPT_JUDGE_MIN", 0.80))
+        "CONCEPT_JUDGE_MIN", 0.84))
     concept_merge_score: float = field(default_factory=lambda: _real(
         "CONCEPT_MERGE_SCORE", 0.92))
 

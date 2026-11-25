@@ -290,3 +290,11 @@ def test_link_and_verdicts_are_idempotent(repo) -> None:
     assert repo.judged("c1").get((DURATION, PURE_DURATION)) == (
         "narrower" if PURE_DURATION > DURATION else "broader")
     assert (DURATION, PURE_DURATION) not in repo.judged("c2")
+
+
+def test_verdict_keys_sort_like_python(repo) -> None:
+    # Python sorts by code point; a linguistic collation ignores the space and
+    # puts "music and" after "musical and". The check must agree with Python.
+    a, b = "zz test music and art 990001", "zz test musical and art 990001"
+    repo.record_verdict(b, a, "same", "c1")
+    assert repo.judged("c1")[(a, b)] == "same"
