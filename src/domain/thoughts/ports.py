@@ -27,3 +27,7 @@ class GraphWriter(Protocol):
 
 class EchoReader(Protocol):
     def for_book(self, book_id: int, limit: int) -> list[Echo]: ...
+
+    def pairs_for_book(self, book_id: int, min_score: float) -> list[Echo]:
+        """Every edge of the book with `score >= min_score`, no limit."""
+        ...

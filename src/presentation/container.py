@@ -6,6 +6,7 @@ from typing import Callable
 
 from application.annotation.annotate_book import AnnotateBook
 from application.annotation.resolve_concepts import ResolveConcepts
+from application.relations.relate_book import RelateBook
 from application.chunking.chunk_book import ChunkBook
 from application.chunking.slice_windows import SliceWindows
 from application.documents.discover_books import DiscoverBooks
@@ -27,6 +28,10 @@ from shared.contracts.progress import NullProgress, ProgressReporter
 from infrastructure.config.settings import settings
 from infrastructure.annotation.llm_annotator import LLMAnnotator
 from infrastructure.annotation.llm_concept_judge import LLMConceptJudge
+from infrastructure.relations.llm_relation_judge import LLMRelationJudge
+from infrastructure.persistence.postgres.repositories.relation_repository import (
+    RelationRepository,
+)
 from infrastructure.persistence.qdrant.repositories.concept_vector_repository import (
     ConceptVectorRepository,
 )
@@ -96,6 +101,12 @@ class Container:
     annotations: AnnotationRepository
     # Fase 3: merges concepts across books (vector score, LLM for the doubts).
     resolve_concepts: ResolveConcepts
+    # Fase 3: relations between claims of echoing books of different authors.
+    # Same split as the annotators: the `relate` job opens its own stage, the
+    # backfill loop runs inside one its handler opened.
+    relate_book: RelateBook
+    relate_book_inline: RelateBook
+    relations: RelationRepository
 
 
 def build(progress: ProgressReporter | None = None,
@@ -158,6 +169,20 @@ def build(progress: ProgressReporter | None = None,
         k=s.concept_neighbours_k, judge_min=s.concept_judge_min,
         merge_score=s.concept_merge_score, progress=progress)
     annotate_book_inline = annotator_use_case(own_stages=False)
+
+    relations = RelationRepository()
+    relation_judge = LLMRelationJudge(factory=chat_model, provider=s.llm_provider,
+                                      model=s.llm_resolved_model)
+
+    def relater(own_stages: bool) -> RelateBook:
+        return RelateBook(
+            echoes=graph, store=relations, judge=relation_judge,
+            min_echo=s.relate_min_echo, batch_max=s.relate_batch_max,
+            batch_words=s.relate_batch_words, progress=progress,
+            own_stages=own_stages)
+
+    relate_book = relater(own_stages=True)
+    relate_book_inline = relater(own_stages=False)
 
     remove_book = RemoveBook(
         vectors=FragmentVectorRepository(), fragments=fragments, books=books,
@@ -245,4 +270,7 @@ def build(progress: ProgressReporter | None = None,
         annotate_book_inline=annotate_book_inline,
         annotations=annotations,
         resolve_concepts=resolve_concepts,
+        relate_book=relate_book,
+        relate_book_inline=relate_book_inline,
+        relations=relations,
     )

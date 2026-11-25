@@ -453,6 +453,67 @@ CREATE TABLE IF NOT EXISTS concept_judgement (
   CHECK (a_key < b_key)
 );
 
+-- Relations between claims of different authors (Fase 3, Task 4). Additive.
+-- `claim_relation` cascades with its claims: a reannotation drops the
+-- relations of the old claims, and `relation_pair.fingerprint` (the sorted
+-- claim ids of both sides) no longer matches, so the pair is judged again.
+INSERT INTO job_kind (kind) VALUES ('relate'), ('relate_backfill')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS relation_kind (relation TEXT PRIMARY KEY);
+INSERT INTO relation_kind (relation) VALUES ('agrees'), ('opposes'),
+  ('refines'), ('answers')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS relation_run (
+  id                  BIGSERIAL PRIMARY KEY,
+  book_id             INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
+  provider            TEXT NOT NULL,
+  model               TEXT NOT NULL,
+  prompt_version      TEXT NOT NULL,
+  status              TEXT NOT NULL REFERENCES annotation_status(status),
+  started_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at         TIMESTAMPTZ,
+  pairs_total         INTEGER NOT NULL DEFAULT 0,
+  pairs_done          INTEGER NOT NULL DEFAULT 0,
+  pairs_failed        INTEGER NOT NULL DEFAULT 0,
+  relations_kept      INTEGER NOT NULL DEFAULT 0,
+  relations_rejected  INTEGER NOT NULL DEFAULT 0,
+  error               TEXT
+);
+CREATE INDEX IF NOT EXISTS relation_run_book ON relation_run (book_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS relation_pair (
+  book_a          INTEGER NOT NULL,
+  path_a          TEXT NOT NULL,
+  book_b          INTEGER NOT NULL,
+  path_b          TEXT NOT NULL,
+  fingerprint     TEXT NOT NULL,
+  prompt_version  TEXT NOT NULL,
+  status          TEXT NOT NULL CHECK (status IN ('ok', 'error')),
+  error           TEXT,
+  run_id          BIGINT REFERENCES relation_run(id) ON DELETE SET NULL,
+  judged_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (book_a, path_a, book_b, path_b),
+  FOREIGN KEY (book_a) REFERENCES book(id) ON DELETE CASCADE,
+  FOREIGN KEY (book_b) REFERENCES book(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS relation_pair_book_b ON relation_pair (book_b);
+
+CREATE TABLE IF NOT EXISTS claim_relation (
+  id          BIGSERIAL PRIMARY KEY,
+  claim_a     BIGINT NOT NULL REFERENCES claim(id) ON DELETE CASCADE,
+  claim_b     BIGINT NOT NULL REFERENCES claim(id) ON DELETE CASCADE,
+  relation    TEXT NOT NULL REFERENCES relation_kind(relation),
+  quote_a     TEXT NOT NULL,
+  quote_b     TEXT NOT NULL,
+  note_pt     TEXT NOT NULL DEFAULT '',
+  echo_score  REAL NOT NULL,
+  run_id      BIGINT REFERENCES relation_run(id) ON DELETE SET NULL,
+  UNIQUE (claim_a, claim_b, relation)
+);
+CREATE INDEX IF NOT EXISTS claim_relation_b ON claim_relation (claim_b);
+
 CREATE TABLE IF NOT EXISTS schema_version (
   version     TEXT PRIMARY KEY,
   applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()

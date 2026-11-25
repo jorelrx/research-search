@@ -82,7 +82,8 @@ def test_every_kind_has_a_handler() -> None:
     assert set(handlers) == {JobKind.INGEST, JobKind.REINDEX, JobKind.BACKFILL,
                            JobKind.LINK, JobKind.GRAPH_REBUILD,
                            JobKind.ANNOTATE, JobKind.ANNOTATE_BACKFILL,
-                           JobKind.RESOLVE_CONCEPTS}
+                           JobKind.RESOLVE_CONCEPTS, JobKind.RELATE,
+                           JobKind.RELATE_BACKFILL}
 
 
 def test_resolve_concepts_passes_dry_run() -> None:

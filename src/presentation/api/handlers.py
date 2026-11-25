@@ -182,12 +182,62 @@ def build_handlers(container) -> dict:
         use_case = _with_progress(container.resolve_concepts, progress)
         return use_case(dry_run=bool(job.params.get("dry_run", False)))
 
+    def relate(job: Job, progress: JobProgress) -> dict:
+        use_case = _with_progress(container.relate_book, progress)
+        return use_case(job.book_id, force=bool(job.params.get("force", False)))
+
+    def relate_backfill(job: Job, progress: JobProgress) -> dict:
+        """Every book, one at a time, in one stage this handler opens; the
+        same stopping rules as `annotate_backfill`. A provider out of quota
+        stops the loop and fails the job (pairs already judged stay, and a
+        rerun skips them by fingerprint); any other failure is recorded per
+        book. Three books in a row in which every pair sent failed (nothing
+        judged, something failed) also stop it; a book with nothing to judge
+        leaves the streak as it is. A pair between two books is judged once:
+        the second book finds it done."""
+        relater = _with_progress(container.relate_book_inline, _DetailOnly(progress))
+        book_ids = container.book_ids()
+        progress.plan(["1/1 relate books"])
+        progress.begin_stage("1/1 relate books", total=len(book_ids))
+        totals = {"judged": 0, "relations": 0}
+        failed = {}
+        failed_books_in_a_row = 0
+        try:
+            for book_id in book_ids:
+                progress.detail(f"relating book {book_id}")
+                try:
+                    outcome = relater(book_id)
+                    for key in totals:
+                        totals[key] += outcome.get(key, 0)
+                except (JobCancelled, AnnotatorUnavailable):
+                    raise
+                except Exception as error:                             # noqa: BLE001
+                    failed[book_id] = str(error)
+                else:
+                    if outcome.get("judged", 0) > 0:
+                        failed_books_in_a_row = 0
+                    elif outcome.get("failed", 0) > 0:
+                        failed_books_in_a_row += 1
+                        if failed_books_in_a_row >= _MAX_FAILED_BOOKS_IN_A_ROW:
+                            raise AnnotatorUnavailable(
+                                f"{failed_books_in_a_row} books in a row with every "
+                                f"pair failed (last: book {book_id})")
+                progress.advance()
+        finally:
+            progress.end_stage()
+        result = {"books": len(book_ids), **totals}
+        if failed:
+            result["failed"] = failed
+        return result
+
     return {JobKind.INGEST: ingest, JobKind.REINDEX: reindex,
             JobKind.BACKFILL: backfill, JobKind.LINK: link,
             JobKind.GRAPH_REBUILD: graph_rebuild,
             JobKind.ANNOTATE: annotate,
             JobKind.ANNOTATE_BACKFILL: annotate_backfill,
-            JobKind.RESOLVE_CONCEPTS: resolve_concepts}
+            JobKind.RESOLVE_CONCEPTS: resolve_concepts,
+            JobKind.RELATE: relate,
+            JobKind.RELATE_BACKFILL: relate_backfill}
 
 
 def _with_progress(use_case, progress):

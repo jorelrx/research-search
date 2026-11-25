@@ -101,6 +101,16 @@ class Settings:
     concept_merge_score: float = field(default_factory=lambda: _real(
         "CONCEPT_MERGE_SCORE", 0.92))
 
+    # Relations between claims (Fase 3): the echo score from which a fragment
+    # pair is judged (a starting point, measured before the backfill), and
+    # the batch limits of the relation judge (pairs, words of both sides).
+    relate_min_echo: float = field(default_factory=lambda: _real(
+        "RELATE_MIN_ECHO", 0.65))
+    relate_batch_max: int = field(default_factory=lambda: _integer(
+        "RELATE_BATCH_MAX", 4))
+    relate_batch_words: int = field(default_factory=lambda: _integer(
+        "RELATE_BATCH_WORDS", 2400))
+
     # Annotation (concepts and claims by LLM). On by default: stage 7 of the
     # ingest; a provider outage never fails an ingest.
     annotate_on_ingest: bool = field(default_factory=lambda: _text(

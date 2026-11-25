@@ -387,13 +387,18 @@ def _shingles(text: str, n: int = SHINGLE) -> set[tuple[str, ...]]:
 
 
 def _prompt_shingles() -> set[tuple[str, ...]]:
-    """Every LLM prompt that writes into the acervo: the annotator and the
-    concept judge (Fase 3). Their examples are invented, never copied."""
+    """Every LLM prompt that writes into the acervo: the annotator, the
+    concept judge and the relation judge (Fase 3). Their examples are
+    invented, never copied."""
     from infrastructure.annotation.llm_annotator import SYSTEM_PROMPT
     from infrastructure.annotation.llm_concept_judge import (
         SYSTEM_PROMPT as CONCEPT_JUDGE_PROMPT,
     )
-    return _shingles(SYSTEM_PROMPT) | _shingles(CONCEPT_JUDGE_PROMPT)
+    from infrastructure.relations.llm_relation_judge import (
+        SYSTEM_PROMPT as RELATION_JUDGE_PROMPT,
+    )
+    return (_shingles(SYSTEM_PROMPT) | _shingles(CONCEPT_JUDGE_PROMPT)
+            | _shingles(RELATION_JUDGE_PROMPT))
 
 
 def test_prompt_shares_no_text_with_the_gold():

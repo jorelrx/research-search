@@ -23,6 +23,8 @@ class JobKind(StrEnum):
     ANNOTATE = "annotate"
     ANNOTATE_BACKFILL = "annotate_backfill"
     RESOLVE_CONCEPTS = "resolve_concepts"
+    RELATE = "relate"
+    RELATE_BACKFILL = "relate_backfill"
 
 
 TERMINAL_STATES = (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED)

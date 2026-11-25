@@ -207,6 +207,20 @@ class GraphRepository:
                 v=self.v, book_id=book_id, limit=limit).data()
         return [Echo(r["src"], r["dst"], float(r["score"])) for r in rows]
 
+    def pairs_for_book(self, book_id: int, min_score: float) -> list[Echo]:
+        """Every edge of the book with `score >= min_score`, no `LIMIT`: the
+        candidate pairs of `RelateBook`. Read without direction, like
+        `for_book`; the caller orients each pair by book id."""
+        with driver().session() as session:
+            rows = session.run(
+                "MATCH (f:Fragment {v: $v, book_id: $book_id})"
+                "-[e:ECHOES]-(o:Fragment {v: $v}) "
+                "WHERE e.score >= $min_score "
+                "RETURN f.key AS src, o.key AS dst, e.score AS score "
+                "ORDER BY score DESC, src, dst",
+                v=self.v, book_id=book_id, min_score=min_score).data()
+        return [Echo(r["src"], r["dst"], float(r["score"])) for r in rows]
+
     def fragment_count(self, book_id: int) -> int:
         with driver().session() as session:
             row = session.run(

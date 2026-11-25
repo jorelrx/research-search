@@ -244,3 +244,16 @@ def test_wipe_version_empties_only_its_own_version(repo):
     assert removed == 8
     assert other.fragment_count(BOOK_A) == 2
     assert repo.wipe_version() == 0
+
+
+def test_pairs_for_book_has_no_limit(repo):
+    many = [{"key": f"{BOOK_B}:2.p{i}", "book_id": BOOK_B, "path": f"2.p{i}",
+             "division_path": "2", "division_title": "Two", "role": "content",
+             "global_order": i, "word_count": 100} for i in range(130)]
+    repo.upsert_structure(_book(BOOK_A), _fragments(BOOK_A))
+    repo.upsert_structure(_book(BOOK_B), many)
+    echoes = [Echo(f"{BOOK_A}:1.p1", f"{BOOK_B}:2.p{i}", 0.66 if i < 120 else 0.6)
+              for i in range(130)]
+    repo.replace_echoes(BOOK_A, echoes)
+    assert len(repo.pairs_for_book(BOOK_A, 0.65)) == 120
+    assert len(repo.pairs_for_book(BOOK_B, 0.65)) == 120
