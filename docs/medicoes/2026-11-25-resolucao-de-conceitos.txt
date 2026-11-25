@@ -1,0 +1,78 @@
+Resolução de conceitos na 1.1.0 — 2026-11-25
+=============================================
+
+Acervo: 1.1.0, os 16 livros de filosofia anotados por inteiro com o prompt a3
+(3.522 fragmentos, 22.632 afirmações, 10.092 conceitos antes da resolução).
+Juiz: LLMConceptJudge, prompt c1, provider codex (gpt-6.2-sol). Vizinhos: k=8.
+
+
+1. Quanto cada faixa rende (amostra de 40 pares por faixa, juiz, nada gravado)
+-----------------------------------------------------------------------------
+
+faixa        pares   same   broader/narrower  related  distinct
+0,80-0,84    7.773   2/40   16/40             21/40    1/40
+0,84-0,88    2.236   5/40   18/40             17/40    0/40
+0,88-0,92      632  17/40   13/40             10/40    0/40
+
+A faixa 0,80-0,84 custaria ~389 chamadas (73% do total) para ~5% de fusões.
+Decisão (pessoa): CONCEPT_JUDGE_MIN = 0,84.
+
+
+2. Leitura das fusões (prévia em dry_run, CONCEPT_MERGE_SCORE = 0,92)
+---------------------------------------------------------------------
+
+Prévia: 384 fusões por vetor, 360 pelo juiz, 1.877 ligações, 121 distinct;
+10.092 -> 9.348 conceitos. Amostra de 30 + 30, semente 20261124:
+docs/medicoes/2026-11-25-fusoes-para-ler.md.
+
+Leitura da pessoa: nenhuma errada.
+Leitura do Claude, conferindo as citações no texto:
+  - erradas por vetor: 27 (Selective reproduction, memória em James 57634,
+    -> Reproductive selection, casamentos na República 55201), 28 (Pure
+    sciences of reason -> Science of pure reason, Kant 4280: matemática e
+    ética puras contra a filosofia transcendental), 30 (Derived passive
+    intellectual attention -> ...sensorial attention, James 57628);
+  - discutível: 29 (Fallibility -> Infallibility of Introspection: a mesma
+    pergunta, teses opostas);
+  - pelo juiz (31-60): nenhuma errada.
+As quatro estão entre 0,921 e 0,925: mesmas palavras em outra ordem, ou um
+qualificador trocado. Regra do plano (> 3 de 30 erradas): subir 0,02.
+Decisão (pessoa): CONCEPT_MERGE_SCORE = 0,94.
+
+
+3. Prévia em 0,94 e resolução real
+----------------------------------
+
+Os 166 pares de 0,92-0,94 foram ao juiz: 27 -> distinct, 28 e 30 -> related
+(ligação, não fusão); 29 não chegou ao juiz (Infallibility of Introspection
+já fundido com ...of inner perception, correto). As 33 fusões do juiz nessa
+faixa foram lidas: todas certas.
+
+Resolução real (job resolve_concepts, 121 s, nenhuma chamada nova: todos os
+vereditos já estavam gravados pelas prévias):
+  fusões por vetor   239
+  fusões pelo juiz   455
+  ligações         1.959
+  distinct           131
+  conceitos        10.092 -> 9.398
+  em >= 2 livros      721 -> 818  (+13%)
+
+Critério de pronto da Task 3 (conceitos em vários livros pelo menos
+triplicam): NÃO atingido. A maior parte das fusões junta variações de grafia
+e de número dentro do mesmo livro; conceitos iguais entre autores diferentes
+já tinham a mesma chave antes da resolução, ou são de fato noções
+diferentes (ligações, não fusões). O que a Fase 3 precisa disso é medido
+pelas relações (docs/medicoes/2026-11-25-relacoes.txt): 711 pares candidatos
+em eco >= 0,65 entre livros sem autor em comum cujas afirmações dividem
+conceito.
+
+
+4. Defeitos achados no caminho (consertados, com teste)
+-------------------------------------------------------
+
+  - A prévia não guardava os vereditos: a resolução real pagaria o juiz de
+    novo (5865c4a).
+  - record_verdict ordenava as chaves sem inverter broader/narrower
+    (5865c4a).
+  - A checagem a_key < b_key usava a collation do banco, que ignora espaços:
+    "music and ..." contra "musical and ..." parou a prévia (dadf485).

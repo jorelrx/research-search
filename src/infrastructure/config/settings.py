@@ -101,8 +101,11 @@ class Settings:
     # 0.84-0.88 and 42% of 0.88-0.92 (docs/medicoes/2026-11-25-*).
     concept_judge_min: float = field(default_factory=lambda: _real(
         "CONCEPT_JUDGE_MIN", 0.84))
+    # 0.94 since 2026-11-25: read on 1.1.0, 3 or 4 of 30 sampled vector
+    # merges were wrong, all between 0.921 and 0.925 (same words reordered or
+    # one qualifier swapped); the 166 pairs of 0.92-0.94 now go to the judge.
     concept_merge_score: float = field(default_factory=lambda: _real(
-        "CONCEPT_MERGE_SCORE", 0.92))
+        "CONCEPT_MERGE_SCORE", 0.94))
 
     # Relations between claims (Fase 3): the echo score from which a fragment
     # pair is judged (a starting point, measured before the backfill), and

@@ -709,7 +709,7 @@ para o forge.
 - **Resolver conceitos** (`ResolveConcepts`, `application/annotation`, job
   `resolve_concepts`). Vetores dos rótulos em `concepts_<versão>` no Qdrant
   (`ConceptVectorRepository`, só denso). Par com cosseno ≥
-  `CONCEPT_MERGE_SCORE` (0,92) funde sem perguntar; entre
+  `CONCEPT_MERGE_SCORE` (0,94, medido em 2026-11-25) funde sem perguntar; entre
   `CONCEPT_JUDGE_MIN` (0,84, medido em 2026-11-25) e ele vai ao `LLMConceptJudge` (prompt `c1`):
   `same` funde, `broader`/`narrower`/`related` viram `concept_link`, todo
   veredito fica em `concept_judgement` para nunca ser perguntado de novo.
