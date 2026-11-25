@@ -729,8 +729,9 @@ para o forge.
   entre uma afirmação de cada lado (em qualquer ordem: a direção de
   `refines`/`answers` é do juiz), que dividam conceito, com cada citação
   ancorada no fragmento da sua afirmação. Par respondido sem relação é `ok`.
-  Retomada pela impressão das afirmações dos dois lados
-  (`relation_pair.fingerprint`): `claim_relation` cai em cascata com as
+  Retomada pela impressão das afirmações dos dois lados, com os conceitos
+  de cada uma (`relation_pair.fingerprint`): uma nova resolução de conceitos
+  que mude o que duas afirmações dividem faz o par ser julgado de novo; `claim_relation` cai em cascata com as
   afirmações, então reanotar faz o par ser julgado de novo. Mesma regra de
   cota da anotação (`AnnotatorUnavailable`, três lotes seguidos).
 - **Projetar a mente** (`ProjectMind`, `application/thoughts`, job

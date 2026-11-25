@@ -36,3 +36,11 @@ def test_shared_concepts_names_only_common_ones() -> None:
     a = _side(1, _claim(1, concepts=(5, 6)))
     b = _side(2, _claim(2, concepts=(6, 7)))
     assert shared_concepts(a, b) == ("C6",)
+
+
+def test_fingerprint_changes_when_a_claims_concepts_change() -> None:
+    # A later concept merge can make two claims share a concept they did not
+    # share when the pair was judged: the pair must be judged again.
+    a, b = _side(1, _claim(10, concepts=(1,))), _side(2, _claim(20, concepts=(2,)))
+    merged = _side(2, _claim(20, concepts=(1,)))
+    assert claims_fingerprint(a, b) != claims_fingerprint(a, merged)

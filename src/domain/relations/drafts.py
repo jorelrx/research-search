@@ -96,11 +96,15 @@ def split_pair_key(key: str) -> tuple[int, str, int, str]:
 
 
 def claims_fingerprint(a: Side, b: Side) -> str:
-    """sha256 of both sides' claim ids, sorted. A reannotation reinserts the
-    claims of a fragment with new ids, so the fingerprint changes and the
-    pair is judged again."""
-    ids = sorted(c.id for c in (*a.claims, *b.claims))
-    return hashlib.sha256(",".join(map(str, ids)).encode("ascii")).hexdigest()
+    """sha256 of both sides' claims, sorted by id, each with its concept ids.
+
+    A reannotation reinserts the claims of a fragment with new ids, and a
+    concept merge can change which concepts two claims share (and so what
+    the gate would accept): either way the fingerprint changes and the pair
+    is judged again."""
+    parts = sorted((c.id, tuple(sorted(c.concept_ids))) for c in (*a.claims, *b.claims))
+    text = ";".join(f"{cid}:{','.join(map(str, concepts))}" for cid, concepts in parts)
+    return hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
 def shared_concepts(a: Side, b: Side) -> tuple[str, ...]:
