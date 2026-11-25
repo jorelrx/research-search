@@ -121,11 +121,16 @@ class ResolveConcepts:
     def _judge_all(self, pairs: list[ConceptPair], gone: set[int], merge,
                    counters: dict, dry_run: bool) -> None:
         failed_in_a_row = 0
-        for start in range(0, len(pairs), self.batch_max):
+        batches = (len(pairs) + self.batch_max - 1) // self.batch_max
+        for number, start in enumerate(range(0, len(pairs), self.batch_max), 1):
             batch = [p for p in pairs[start:start + self.batch_max]
                      if p.a.id not in gone and p.b.id not in gone]
             if not batch:
                 continue
+            # The stage's count is spent on the pair scan; the judge, which
+            # is where the time goes, shows up as the stage's detail.
+            self.progress.detail(f"judge batch {number}/{batches} "
+                                 f"({len(pairs)} pairs)")
             asked = {(p.a.id, p.b.id): p for p in batch}
             try:
                 verdicts = self.judge.judge(batch)

@@ -193,3 +193,23 @@ def test_reoriented_flips_only_the_directed_verdicts() -> None:
                                           "distinct")] == [
         "same", "narrower", "broader", "related", "distinct"]
     assert reoriented("broader", False) == "broader"
+
+
+def test_judge_batches_are_reported_as_detail() -> None:
+    # The job page shows the judge stage moving, batch by batch.
+    class Spy:
+        def __init__(self):
+            self.details = []
+
+        def __getattr__(self, name):
+            return lambda *a, **k: None
+
+        def detail(self, text):
+            self.details.append(text)
+
+    spy = Spy()
+    labels = [_label(i) for i in (1, 2, 3, 4)]
+    _resolve(Store(labels), Neighbours({(1, 2): 0.85, (3, 4): 0.86}), Judge(),
+             batch_max=1, progress=spy)()
+    assert [d for d in spy.details if d.startswith("judge")] == [
+        "judge batch 1/2 (2 pairs)", "judge batch 2/2 (2 pairs)"]
