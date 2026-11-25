@@ -1,0 +1,101 @@
+Relações entre afirmações (Fase 3) — acervo 1.1.0, 2026-11-25
+==============================================================
+
+Juiz: LLMRelationJudge sobre Codex gpt-6.2-sol. Lotes de até 4 pares
+(RELATE_BATCH_MAX) ou 2400 palavras (RELATE_BATCH_WORDS).
+Conceitos já resolvidos: 9.398 conceitos (ver 2026-11-25-resolucao-de-conceitos.txt).
+
+
+1. Candidatos por corte do eco
+-------------------------------
+
+Pares de fragmentos ligados por ECHOES, de livros sem autor em comum, que
+têm afirmações relacionáveis (asserts, rejects, reports) dividindo conceito:
+
+    RELATE_MIN_ECHO   pares
+    0,60              762
+    0,65              711   <- mantido
+    0,70              518
+
+Calibração com o r1 (passo 5 da Task 6), dois livros reais:
+
+    livro   pares   relações   pares com relação   tempo
+    37358   205     181        69%                 23 min
+    35958   132      96        69%
+
+Cerca de 6,6 s por par. Subir o corte para 0,70 cortaria 27% dos candidatos,
+e a calibração não mostrou que esses pares fossem os fracos. Por isso o corte
+ficou em 0,65.
+
+
+2. Versões do prompt
+--------------------
+
+r1   Leitura de 20 relações de 37358 e 35958, cerca de 5 fracas:
+     - `answers` quando o lado B não levantava pergunta;
+     - `agrees` esticado sobre posições que só se tocam (a própria nota dizia
+       "embora");
+     - um pensador relacionado consigo mesmo por meio de um livro que o cita.
+     Backfill cancelado depois de ~50 s.
+
+r2   Restringe `answers` e `agrees`; relação que precisa de "mas" não é
+     relação; o mesmo pensador fica de fora (e a porta de código também o
+     descarta: domain.thoughts.mind.same_thinker).
+     Backfill completo: 711 pares, 279 relações.
+     Auditoria de 38 relações (audit-2026-11-25-r2.json), na leitura do
+     Claude: 31 certas, 7 erradas = 81,6%.
+     - Três misturavam duas leituras de uma afirmação recusada pela passagem.
+     - Duas usavam `answers` contra um veredito, ou contra uma pergunta
+       retórica.
+     - Duas relacionavam afirmações sobre perguntas diferentes.
+
+r3   Ensina a ler a afirmação como a posição de quem fala (a stance só diz
+     o que a passagem faz com ela). Pergunta retórica e veredito são
+     posições, não perguntas. `refines` só vale sobre a mesma pergunta.
+     Sonda nos pares da amostra do r2, sem gravar nada: 6 dos 7 erros
+     corrigidos e 1 errada entre as 24 relações mantidas.
+     Backfill: a cota do Codex acabou com 324 pares julgados. Seis tentativas
+     de 30 em 30 min encontraram a cota fechada; a sétima julgou os 387
+     restantes em 1.921 s (~5,0 s por par).
+
+
+3. Resultado do r3
+------------------
+
+    pares julgados          711 (todos r3, ok)
+    relações                268
+      agrees                 48
+      opposes               134
+      refines                83
+      answers                 3
+    pares com relação       250 fragmento-a-fragmento distintos
+    livros envolvidos        14 de 16 anotados
+
+Projeção da mente no Neo4j (ProjectMind, 19 s):
+
+    Concept 9.398 · Claim 22.726 · Author 576
+    AGREES 48 · OPPOSES 134 · REFINES 83 · ANSWERS 3
+    BROADER 924 · RELATED 1.024 · SPOKEN_BY 16.993 · ABOUT 36.358
+
+
+4. Auditoria humana (corte da Fase 3: >= 80%)
+---------------------------------------------
+
+Amostra: 40 relações, semente 20261122, estratificada (13 agrees,
+12 opposes, 12 refines, 3 answers; só existem 3 answers, e a sobra vai para
+os outros tipos). Planilha: tests/gold/relations/audit-2026-11-25.json.
+Para ler: docs/medicoes/2026-11-25-relacoes-para-ler.md.
+
+    python tools/audit_relations.py --score tests/gold/relations/audit-2026-11-25.json
+
+Leitura humana: 40/40 de acordo = 100%. Corte atingido.
+
+Leitura do Claude, feita antes e registrada no documento para ler:
+34 certas, 2 erradas e 4 discutíveis, entre 85% e 95%.
+- Erradas: 21 (Kant e Steiner usam "intuição" em sentidos diferentes) e 22
+  (o mesmo com "contingente").
+- Discutíveis: 18, 26, 28 e 34.
+- O padrão que sobra é o equívoco de termo: a mesma palavra, em dois
+  vocabulários filosóficos, lida como a mesma pergunta. Dá uma regra num r4,
+  mas custa outro backfill dos 711 pares (~1 h de juiz, mais a espera da cota).
+  Fica como pendência conhecida, não como bloqueio.

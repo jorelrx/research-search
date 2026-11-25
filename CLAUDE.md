@@ -724,10 +724,10 @@ para o forge.
   certas).
 - **Relacionar afirmações** (`RelateBook`, `application/relations`, jobs
   `relate` e `relate_backfill`). Candidatos: arestas `ECHOES` do livro com
-  score ≥ `RELATE_MIN_ECHO` (0,65, ponto de partida), entre livros **sem
+  score ≥ `RELATE_MIN_ECHO` (0,65, calibrado em 2026-11-25: 711 pares), entre livros **sem
   autor em comum** (`book_author`, contribuição `author`), cujas afirmações em
   `RELATABLE_STANCES` (`asserts`, `rejects`, `reports`) dividem conceito. O
-  `LLMRelationJudge` (prompt `r1`) responde por par; a porta de código só
+  `LLMRelationJudge` (prompt `r3`) responde por par; a porta de código só
   aceita relação em `RELATIONS` (`agrees`, `opposes`, `refines`, `answers`)
   entre uma afirmação de cada lado (em qualquer ordem: a direção de
   `refines`/`answers` é do juiz), que dividam conceito, com cada citação
@@ -751,9 +751,12 @@ para o forge.
   respondem com o Neo4j fora (`test_concept_routes_do_not_touch_neo4j`). Id
   fundido → 308 para o sobrevivente.
 - **Corte da Fase 3:** concordância humana ≥ 80% numa amostra de 40 relações
-  (`tools/audit_relations.py`, planilhas em `tests/gold/relations/`). Antes
-  do backfill, calibrar `RELATE_MIN_ECHO` com dois livros reais (Task 6,
-  passo 5 do plano).
+  (`tools/audit_relations.py`, planilhas em `tests/gold/relations/`).
+  **Atingido em 2026-11-25** com o `r3`: 711 pares, 268 relações, 40/40 de
+  acordo na leitura humana (a do Claude, feita antes: 34 certas, 2 erradas,
+  4 discutíveis). O `r2` ficava em 81,6%. O erro que sobra é o equívoco de
+  termo — "intuição" em Kant e em Steiner lida como a mesma pergunta. Ver
+  `docs/medicoes/2026-11-25-relacoes.txt`.
 
 ## A coleção `books`
 
