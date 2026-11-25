@@ -16,9 +16,22 @@ def test_sample_is_stratified_and_reproducible() -> None:
     by = {}
     for row in first:
         by[row["relation"]] = by.get(row["relation"], 0) + 1
-    assert by == {"agrees": 10, "opposes": 5, "refines": 10}
+    assert by == {"agrees": 18, "opposes": 5, "refines": 17}
     assert stratified_sample(_rows(), 40, seed=20261122) == first
     assert stratified_sample(_rows(), 40, seed=1) != first
+
+
+def test_sample_takes_every_row_when_there_are_fewer_than_asked() -> None:
+    assert len(stratified_sample(_rows(), 100, seed=1)) == 55
+
+
+def test_sample_splits_evenly_when_every_kind_has_enough() -> None:
+    rows = [{"id": f"{rel}-{i}", "relation": rel}
+            for rel in ("agrees", "opposes", "refines", "answers") for i in range(20)]
+    by = {}
+    for row in stratified_sample(rows, 40, seed=3):
+        by[row["relation"]] = by.get(row["relation"], 0) + 1
+    assert by == {"agrees": 10, "opposes": 10, "refines": 10, "answers": 10}
 
 
 def test_score_refuses_unjudged_sheet() -> None:

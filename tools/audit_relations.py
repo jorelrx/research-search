@@ -4,7 +4,8 @@ Draw a sheet (read-only; writes a JSON file under tests/gold/relations/):
 
     python tools/audit_relations.py --sample 40 --seed 20261122
 
-Up to `sample / 4` relations of each kind, drawn with a fixed seed, each with
+`sample` relations split evenly over the kinds (a kind with few leaves its
+share to the others), drawn with a fixed seed, each with
 both passages in full and both claims, and `"human": null`. A person sets
 `human` to "agree" or "disagree" on every item, then:
 
@@ -32,16 +33,28 @@ VERDICTS = ("agree", "disagree")
 
 
 def stratified_sample(rows: list[dict], n: int, seed: int) -> list[dict]:
-    """`n // len(RELATIONS)` rows of each relation (all of them when there
-    are fewer), drawn with `seed`, in the vocabulary's order."""
+    """`n` rows (all of them when there are fewer), drawn with `seed`, split
+    as evenly as the relations allow: one per relation in turn, so a relation
+    with few rows leaves its share to the others instead of shrinking the
+    sheet. In the vocabulary's order."""
     rng = random.Random(seed)
-    per = max(1, n // len(RELATIONS))
-    out: list[dict] = []
+    groups = {}
     for relation in RELATIONS:
         group = sorted((r for r in rows if r["relation"] == relation),
                        key=lambda r: str(r["id"]))
-        out.extend(rng.sample(group, min(per, len(group))))
-    return out
+        groups[relation] = rng.sample(group, len(group))
+    quota = dict.fromkeys(RELATIONS, 0)
+    taken = 0
+    while taken < n:
+        grew = False
+        for relation in RELATIONS:
+            if taken < n and quota[relation] < len(groups[relation]):
+                quota[relation] += 1
+                taken += 1
+                grew = True
+        if not grew:
+            break
+    return [row for relation in RELATIONS for row in groups[relation][:quota[relation]]]
 
 
 def score(sheet: dict) -> dict:
