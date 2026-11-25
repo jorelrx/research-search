@@ -398,3 +398,27 @@ Com ele selecionado, nenhum controle que altera o acervo aparece, e o próprio
 versão). `--read-only-version X` (repetível) substitui a lista de versões protegidas. Nas
 outras versões toda ação pede confirmação, e remover um livro exige digitar o
 número dele.
+
+## 12. Conceitos, posições e debate
+
+Depois que os livros foram anotados, relacionados e os conceitos resolvidos
+(ver `docs/COMANDOS.md`, "Conceitos e relações"), três leituras respondem
+"quem diz o quê sobre X". Nenhuma chama modelo nem depende do Neo4j.
+
+```bash
+curl -s "localhost:8001/concepts/search?q=livre-arbítrio&limit=3"
+```
+
+Devolve os conceitos que casam, com quantos livros e afirmações cada um tem.
+Com o `id` do primeiro:
+
+```bash
+curl -s "localhost:8001/concepts/541/positions?limit=50"
+curl -s "localhost:8001/concepts/541/debate?limit=20"
+```
+
+`positions` agrupa as afirmações por quem sustenta a posição — o autor do
+livro, ou o pensador citado por nome —, livro a livro. `debate` lista as
+relações entre afirmações de autores diferentes (`agrees`, `opposes`,
+`refines`, `answers`), cada uma com a frase literal de cada lado. Um conceito
+fundido em outro responde 308 para o sobrevivente; `curl -L` segue.

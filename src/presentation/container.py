@@ -33,6 +33,7 @@ from infrastructure.relations.llm_relation_judge import LLMRelationJudge
 from infrastructure.persistence.postgres.repositories.relation_repository import (
     RelationRepository,
 )
+from infrastructure.persistence.postgres.repositories.concept_reader import ConceptReader
 from infrastructure.persistence.qdrant.repositories.concept_vector_repository import (
     ConceptVectorRepository,
 )
@@ -112,6 +113,8 @@ class Container:
     # the `project_mind` job, and stage 2 of the graph rebuild.
     project_mind: ProjectMind
     project_mind_inline: ProjectMind
+    # Read-only, Postgres only: `/concepts/*` never touches Neo4j or a model.
+    concepts: ConceptReader
 
 
 def build(progress: ProgressReporter | None = None,
@@ -283,4 +286,5 @@ def build(progress: ProgressReporter | None = None,
         relations=relations,
         project_mind=project_mind,
         project_mind_inline=project_mind_inline,
+        concepts=ConceptReader(),
     )

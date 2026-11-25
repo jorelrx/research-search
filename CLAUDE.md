@@ -700,6 +700,57 @@ and Trembling* no 60333, guardado como `INTRODUCTION II` com `voice`
 `translator`, continua lido como do organizador — o conserto é na divisão,
 não no prompt.
 
+## As relações (Fase 3)
+
+Plano: `docs/superpowers/plans/2026-11-22-mente-fase-3-relacoes.md`. Três
+passos, cada um um job, todos derivados do que a Fase 2 gravou, e uma leitura
+para o forge.
+
+- **Resolver conceitos** (`ResolveConcepts`, `application/annotation`, job
+  `resolve_concepts`). Vetores dos rótulos em `concepts_<versão>` no Qdrant
+  (`ConceptVectorRepository`, só denso). Par com cosseno ≥
+  `CONCEPT_MERGE_SCORE` (0,92) funde sem perguntar; entre
+  `CONCEPT_JUDGE_MIN` (0,80) e ele vai ao `LLMConceptJudge` (prompt `c1`):
+  `same` funde, `broader`/`narrower`/`related` viram `concept_link`, todo
+  veredito fica em `concept_judgement` para nunca ser perguntado de novo.
+  Fundir apaga o conceito e grava a chave dele em `concept_merge` (com o
+  `from_id`), e `save_fragment` lê essa tabela primeiro: anotação nova com o
+  rótulo antigo cai no sobrevivente; fusão em cadeia reaponta as anteriores.
+  Prévia sem cota: `python tools/measure_concepts.py --dry-run --no-judge`
+  (2026-11-24, 7 livros anotados: 273 fusões por vetor, as 12 sorteadas
+  certas).
+- **Relacionar afirmações** (`RelateBook`, `application/relations`, jobs
+  `relate` e `relate_backfill`). Candidatos: arestas `ECHOES` do livro com
+  score ≥ `RELATE_MIN_ECHO` (0,65, ponto de partida), entre livros **sem
+  autor em comum** (`book_author`, contribuição `author`), cujas afirmações em
+  `RELATABLE_STANCES` (`asserts`, `rejects`, `reports`) dividem conceito. O
+  `LLMRelationJudge` (prompt `r1`) responde por par; a porta de código só
+  aceita relação em `RELATIONS` (`agrees`, `opposes`, `refines`, `answers`)
+  entre uma afirmação de cada lado (em qualquer ordem: a direção de
+  `refines`/`answers` é do juiz), que dividam conceito, com cada citação
+  ancorada no fragmento da sua afirmação. Par respondido sem relação é `ok`.
+  Retomada pela impressão das afirmações dos dois lados
+  (`relation_pair.fingerprint`): `claim_relation` cai em cascata com as
+  afirmações, então reanotar faz o par ser julgado de novo. Mesma regra de
+  cota da anotação (`AnnotatorUnavailable`, três lotes seguidos).
+- **Projetar a mente** (`ProjectMind`, `application/thoughts`, job
+  `project_mind` e a etapa `2/2 project mind` do rebuild). Troca os nós
+  `Concept`, `Claim` e `Author` da versão; estrutura e `ECHOES` ficam.
+  `SPOKEN_BY`: afirmação do autor liga aos autores do livro; `editor`,
+  `translator` e `quoted` ao `speaker_name`; personagem a ninguém.
+  `Author.key` é `concept_key` do nome na forma de leitura ("Kant,
+  Immanuel" → "Immanuel Kant"). Aresta cuja ponta não está no grafo é
+  pulada, nunca vira nó vazio. `tests/test_mind_derivable_live.py` prova que
+  projetar duas vezes dá o mesmo grafo.
+- **Leitura para o forge** (`ConceptReader`, `/concepts/search`,
+  `/concepts/{id}/positions`, `/concepts/{id}/debate`). Só Postgres:
+  respondem com o Neo4j fora (`test_concept_routes_do_not_touch_neo4j`). Id
+  fundido → 308 para o sobrevivente.
+- **Corte da Fase 3:** concordância humana ≥ 80% numa amostra de 40 relações
+  (`tools/audit_relations.py`, planilhas em `tests/gold/relations/`). Antes
+  do backfill, calibrar `RELATE_MIN_ECHO` com dois livros reais (Task 6,
+  passo 5 do plano).
+
 ## A coleção `books`
 
 Uma segunda coleção no Qdrant, `books` (`settings().books_collection`,

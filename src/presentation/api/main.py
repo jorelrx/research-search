@@ -26,8 +26,8 @@ from infrastructure.persistence.postgres.worker_lock import WorkerLock
 from presentation import container as composition
 from presentation.api.registry import JobRegistry
 from presentation.api.routers import (
-    annotations, books, discovery, fragments, graph, gutendex, health, ingestion, jobs,
-    relations, search,
+    annotations, books, concepts, discovery, fragments, graph, gutendex, health,
+    ingestion, jobs, relations, search,
 )
 
 logger = logging.getLogger(__name__)
@@ -105,6 +105,7 @@ app.include_router(ingestion.router)
 app.include_router(graph.router)
 app.include_router(annotations.router)
 app.include_router(relations.router)
+app.include_router(concepts.router)
 app.include_router(jobs.router)
 
 

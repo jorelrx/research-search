@@ -258,12 +258,14 @@ class AnnotationRepository:
                                (into_id, from_id))
                 cursor.execute(
                     """
-                    INSERT INTO concept_merge (key, into_id, method, score, prompt_version)
-                    VALUES (%s,%s,%s,%s,%s)
+                    INSERT INTO concept_merge (key, into_id, method, score,
+                      prompt_version, from_id)
+                    VALUES (%s,%s,%s,%s,%s,%s)
                     ON CONFLICT (key) DO UPDATE SET into_id = EXCLUDED.into_id,
                       method = EXCLUDED.method, score = EXCLUDED.score,
-                      prompt_version = EXCLUDED.prompt_version, merged_at = now()
-                    """, (key, into_id, method, score, prompt_version))
+                      prompt_version = EXCLUDED.prompt_version,
+                      from_id = EXCLUDED.from_id, merged_at = now()
+                    """, (key, into_id, method, score, prompt_version, from_id))
                 cursor.execute(
                     "INSERT INTO fragment_concept (book_id, path, concept_id, quote) "
                     "SELECT book_id, path, %s, quote FROM fragment_concept "

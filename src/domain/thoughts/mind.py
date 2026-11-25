@@ -51,3 +51,15 @@ def spoken_by(claims: list[dict], wrote: list[dict],
             edges.add((claim["id"], key))
     return (sorted(by_key.values(), key=lambda a: a["key"]),
             [{"claim_id": c, "author_key": k} for c, k in sorted(edges)])
+
+
+def holder(speaker: str, speaker_name: str, book_authors: list[str]) -> str:
+    """Who a claim's position belongs to, for reading by position.
+
+    The `SPOKEN_BY` rule with one addition: a `character` is grouped under
+    the book's author (the speaker stays on the claim), and a named speaker
+    with no name under "unnamed <speaker>" rather than under the author."""
+    if speaker in NAMED_SPEAKERS:
+        name = author_name(speaker_name or "")
+        return name if concept_key(name) else f"unnamed {speaker}"
+    return "; ".join(book_authors) or "unknown author"

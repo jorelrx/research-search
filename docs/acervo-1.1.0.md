@@ -17,6 +17,23 @@ cota): os 16 livros de filosofia — 56852, 60333, 4363, 55761, 4280, 57628,
 13 de ficção ficam sem anotação: servem só ao gabarito da busca. É o ponto de
 partida do plano da Fase 3 (`docs/superpowers/plans/2026-11-22-mente-fase-3-relacoes.md`).
 
+**Estado em 2026-11-25** (contado em `fragment_annotation`): 11 livros
+anotados por inteiro — 56852, 60333, 4363, 55761, 4280, 57628, 55201, 37358,
+35958, 57634 e 216, 3.039 fragmentos `ok`, 19.704 afirmações e 8.889
+conceitos. A cota do Codex acabou às 02:40 UTC (HTTP 429) com o 2680 em 18
+fragmentos, e os jobs de 2680, 1600, 1656, 1658 e 34901 terminaram `failed`.
+Relançá-los retoma pelo `text_sha`, sem repetir o que já foi feito.
+
+**Fase 3, ainda não rodada aqui:** nenhuma fusão de conceitos (`concept_merge`
+vazia), nenhuma relação (`claim_relation` vazia) e a mente não foi projetada
+no grafo. As tabelas, o tipo de job e as constraints do Neo4j já estão
+aplicados. A ordem, quando a anotação terminar e a API da 8001 for
+reiniciada com o código novo: `POST /admin/concepts/resolve` (depois da
+prévia com o juiz lida por uma pessoa), `POST /books/37358/relate` e
+`POST /books/35958/relate` para calibrar `RELATE_MIN_ECHO`,
+`POST /admin/relations/backfill`, `POST /admin/mind/project` e a auditoria
+(`tools/audit_relations.py`).
+
 Para anotar de novo depois de recriar:
 
 ```bash

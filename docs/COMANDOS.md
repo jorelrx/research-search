@@ -83,7 +83,7 @@ Exemplo de saída — `acervo infra status` com os containers derrubados:
   2 service(s) down. run:  acervo infra start
 ```
 
-## Os 22 endpoints, gerados a partir de `app.routes`
+## Os 33 endpoints, gerados a partir de `app.routes`
 
 Tabela gerada rodando o próprio processo, não escrita à mão. Nesta versão do
 FastAPI (0.141) `app.routes` guarda cada `include_router` como um
@@ -116,7 +116,10 @@ Saída real:
 ```
 POST     /admin/annotations/backfill
 POST     /admin/book-vectors/backfill
+POST     /admin/concepts/resolve
 POST     /admin/graph/rebuild
+POST     /admin/mind/project
+POST     /admin/relations/backfill
 GET      /books
 GET      /books/search
 GET      /books/{book_id}
@@ -130,6 +133,11 @@ POST     /books/{book_id}/ingest
 POST     /books/{book_id}/link
 GET      /books/{book_id}/parse
 POST     /books/{book_id}/reindex
+POST     /books/{book_id}/relate
+GET      /books/{book_id}/relations
+GET      /concepts/search
+GET      /concepts/{concept_id}/debate
+GET      /concepts/{concept_id}/positions
 GET      /discover
 GET      /divisions/search
 GET      /fragments
@@ -684,6 +692,90 @@ curl -s "localhost:8000/books/1656/echoes?limit=2"
   {"fragment":"1656:1.4.2","other":"2680:3.1","other_book_id":2680,"score":0.81},
   {"fragment":"1656:2.1","other":"11:5.7","other_book_id":11,"score":0.74}]}
 ```
+
+## Conceitos e relações (Fase 3)
+
+Três jobs escrevem, três rotas leem. Os jobs chamam modelo e gastam cota;
+as rotas de leitura só leem o Postgres — nem LLM, nem Neo4j, então continuam
+respondendo com o grafo fora. Regras e números em `CLAUDE.md`, "As relações
+(Fase 3)".
+
+### `POST /admin/concepts/resolve` — funde conceitos entre livros
+
+Corpo opcional `{"dry_run": bool}`. Funde pares de rótulos com vetor ≥
+`CONCEPT_MERGE_SCORE` sem perguntar, manda ao juiz LLM (prompt `c1`) os pares
+entre `CONCEPT_JUDGE_MIN` e esse corte. `dry_run` decide e conta sem gravar
+no Postgres. Prévia sem cota, pela linha de comando:
+
+```bash
+python tools/measure_concepts.py --dry-run --no-judge
+```
+
+### `POST /books/{book_id}/relate` — relaciona as afirmações de um livro
+
+Corpo opcional `{"force": bool}`. Job `relate`, etapa `1/1 relate`. Julga os
+pares de fragmentos com eco ≥ `RELATE_MIN_ECHO` entre livros sem autor em
+comum cujas afirmações dividem um conceito. Resultado: `candidates`,
+`skipped`, `judged`, `failed`, `relations`, `relations_rejected`,
+`anchor_rate`. 404 sem livro.
+
+```bash
+curl -s -X POST localhost:8001/books/37358/relate
+```
+
+### `POST /admin/relations/backfill` — relaciona o acervo inteiro
+
+Job `relate_backfill`, etapa `1/1 relate books`. Para (job `failed`) quando a
+cota acaba; relançar continua de onde parou, porque cada par julgado guarda a
+impressão das suas afirmações.
+
+### `GET /books/{book_id}/relations?limit=<N>` — o que foi gravado
+
+As últimas execuções e as relações que tocam afirmações do livro, maior eco
+primeiro.
+
+### `POST /admin/mind/project` — projeta a mente no grafo
+
+Job `project_mind`, etapa `1/1 project mind`. Troca os nós `Concept`, `Claim`
+e `Author` da versão pelo que o Postgres tem agora; estrutura e `ECHOES`
+ficam. Rode depois de anotar, resolver ou relacionar. O
+`POST /admin/graph/rebuild` faz o mesmo na etapa `2/2 project mind`.
+
+### `GET /concepts/search?q=<texto>&limit=<N>` — achar um conceito
+
+Casa o texto, sem acento, caixa nem pontuação, contra o rótulo, os aliases e
+os rótulos já fundidos no conceito: igualdade primeiro, depois prefixo; mais
+livros e mais afirmações primeiro. `q` vazio, ou só pontuação, é 422.
+
+```bash
+curl -s "localhost:8001/concepts/search?q=livre-arbítrio&limit=3"
+```
+
+### `GET /concepts/{id}/positions?limit=<N>` — quem sustenta o quê
+
+As afirmações sobre o conceito, agrupadas por quem sustenta a posição, por
+livro: as do autor sob os autores do livro, as de `quoted`, `editor` e
+`translator` sob o nome citado, as de personagem sob o autor do livro (com
+`speaker: "character"`). Um id fundido responde **308** para o conceito
+sobrevivente; id desconhecido, 404.
+
+### `GET /concepts/{id}/debate?limit=<N>` — o debate
+
+As relações (`agrees`, `opposes`, `refines`, `answers`) em que as duas
+afirmações são sobre o conceito, com os dois lados, as duas citações e a
+nota.
+
+### Auditar as relações — `tools/audit_relations.py`
+
+```bash
+python tools/audit_relations.py --sample 40 --seed 20261122
+python tools/audit_relations.py --score tests/gold/relations/audit-<data>.json
+```
+
+O primeiro sorteia até 10 relações de cada tipo, com os dois trechos inteiros,
+e grava a planilha com `"human": null`. Uma pessoa preenche `agree` ou
+`disagree` em cada item; o segundo dá a concordância geral e por relação, e
+sai com código 1 enquanto faltar julgamento. Corte da Fase 3: ≥ 80%.
 
 ## Jobs (`GET`/`DELETE /jobs...`)
 

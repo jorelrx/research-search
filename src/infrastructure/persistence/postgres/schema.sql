@@ -428,9 +428,15 @@ CREATE TABLE IF NOT EXISTS concept_merge (
   method          TEXT NOT NULL CHECK (method IN ('vector', 'judge')),
   score           REAL NOT NULL,
   prompt_version  TEXT NOT NULL DEFAULT '',
-  merged_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+  merged_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  from_id         BIGINT
 );
 CREATE INDEX IF NOT EXISTS concept_merge_into ON concept_merge (into_id);
+-- The id of the concept merged away (Task 6): `GET /concepts/{id}/...` on a
+-- merged id redirects to the survivor. Added in place for databases created
+-- before it; rows merged earlier have none and answer 404.
+ALTER TABLE concept_merge ADD COLUMN IF NOT EXISTS from_id BIGINT;
+CREATE INDEX IF NOT EXISTS concept_merge_from ON concept_merge (from_id);
 
 -- Concepts that stay apart but are related; `broader`: a is the more general.
 CREATE TABLE IF NOT EXISTS concept_link (

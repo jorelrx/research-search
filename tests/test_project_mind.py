@@ -80,3 +80,13 @@ def test_project_fails_cleanly_without_neo4j() -> None:
 ])
 def test_author_name_reads_the_catalogue_form(raw, shown) -> None:
     assert author_name(raw) == shown
+
+
+def test_holder_groups_like_spoken_by() -> None:
+    from domain.thoughts.mind import holder
+    authors = ["Henri Bergson"]
+    assert holder("author", "Bergson", authors) == "Henri Bergson"
+    assert holder("character", "Socrates", authors) == "Henri Bergson"
+    assert holder("quoted", "Zeno", authors) == "Zeno"
+    assert holder("editor", "", authors) == "unnamed editor"
+    assert holder("author", "", []) == "unknown author"
