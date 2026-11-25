@@ -178,11 +178,16 @@ def build_handlers(container) -> dict:
             result["failed"] = failed
         return result
 
+    def resolve_concepts(job: Job, progress: JobProgress) -> dict:
+        use_case = _with_progress(container.resolve_concepts, progress)
+        return use_case(dry_run=bool(job.params.get("dry_run", False)))
+
     return {JobKind.INGEST: ingest, JobKind.REINDEX: reindex,
             JobKind.BACKFILL: backfill, JobKind.LINK: link,
             JobKind.GRAPH_REBUILD: graph_rebuild,
             JobKind.ANNOTATE: annotate,
-            JobKind.ANNOTATE_BACKFILL: annotate_backfill}
+            JobKind.ANNOTATE_BACKFILL: annotate_backfill,
+            JobKind.RESOLVE_CONCEPTS: resolve_concepts}
 
 
 def _with_progress(use_case, progress):

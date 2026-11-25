@@ -386,11 +386,20 @@ def _shingles(text: str, n: int = SHINGLE) -> set[tuple[str, ...]]:
     return {tuple(words[i:i + n]) for i in range(len(words) - n + 1)}
 
 
+def _prompt_shingles() -> set[tuple[str, ...]]:
+    """Every LLM prompt that writes into the acervo: the annotator and the
+    concept judge (Fase 3). Their examples are invented, never copied."""
+    from infrastructure.annotation.llm_annotator import SYSTEM_PROMPT
+    from infrastructure.annotation.llm_concept_judge import (
+        SYSTEM_PROMPT as CONCEPT_JUDGE_PROMPT,
+    )
+    return _shingles(SYSTEM_PROMPT) | _shingles(CONCEPT_JUDGE_PROMPT)
+
+
 def test_prompt_shares_no_text_with_the_gold():
     # a2 is measured on the gold fragments only: an example copied from them
     # would be graded against itself
-    from infrastructure.annotation.llm_annotator import SYSTEM_PROMPT
-    prompt = _shingles(SYSTEM_PROMPT)
+    prompt = _prompt_shingles()
     shared = {}
     for entry in load_gold(GOLD):
         for fragment in entry["fragments"]:
@@ -404,10 +413,9 @@ def test_prompt_shares_no_text_with_the_gold():
 @pytest.mark.live
 def test_prompt_shares_no_text_with_the_gold_fragments():
     from evaluate_annotations import fetch_fragments
-    from infrastructure.annotation.llm_annotator import SYSTEM_PROMPT
     gold = load_gold(GOLD)
     texts = fetch_fragments(sorted({entry["book_id"] for entry in gold}))
-    prompt = _shingles(SYSTEM_PROMPT)
+    prompt = _prompt_shingles()
     shared = {}
     for entry in gold:
         for fragment in entry["fragments"]:

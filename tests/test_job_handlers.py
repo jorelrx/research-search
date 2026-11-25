@@ -81,7 +81,18 @@ def test_every_kind_has_a_handler() -> None:
     handlers = build_handlers(FakeContainer())
     assert set(handlers) == {JobKind.INGEST, JobKind.REINDEX, JobKind.BACKFILL,
                            JobKind.LINK, JobKind.GRAPH_REBUILD,
-                           JobKind.ANNOTATE, JobKind.ANNOTATE_BACKFILL}
+                           JobKind.ANNOTATE, JobKind.ANNOTATE_BACKFILL,
+                           JobKind.RESOLVE_CONCEPTS}
+
+
+def test_resolve_concepts_passes_dry_run() -> None:
+    container = FakeContainer()
+    container.resolve_concepts = Recorder(result={"merged_vector": 2})
+    handlers = build_handlers(container)
+    result = handlers[JobKind.RESOLVE_CONCEPTS](
+        _job(JobKind.RESOLVE_CONCEPTS, {"dry_run": True}), Progress())
+    assert result == {"merged_vector": 2}
+    assert container.resolve_concepts.calls == [((), {"dry_run": True})]
 
 
 class _Linker:

@@ -326,7 +326,8 @@ CREATE INDEX IF NOT EXISTS job_queue ON job (state, created_at);
 -- schema_version stays '5.0'. Rows reference book(id), NOT fragment: a reingest
 -- deletes and reinserts the book's fragments, and an FK to them would throw the
 -- model's work away. Resume identity is (book_id, path, text_sha, prompt_version).
-INSERT INTO job_kind (kind) VALUES ('annotate'), ('annotate_backfill')
+INSERT INTO job_kind (kind) VALUES ('annotate'), ('annotate_backfill'),
+  ('resolve_concepts')
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS claim_stance (stance TEXT PRIMARY KEY);

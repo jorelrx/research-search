@@ -22,6 +22,7 @@ class JobKind(StrEnum):
     GRAPH_REBUILD = "graph_rebuild"
     ANNOTATE = "annotate"
     ANNOTATE_BACKFILL = "annotate_backfill"
+    RESOLVE_CONCEPTS = "resolve_concepts"
 
 
 TERMINAL_STATES = (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED)

@@ -8,7 +8,9 @@ from fastapi import APIRouter, HTTPException, Query, Request
 
 from domain.jobs.job import JobKind
 from presentation.api.deps import get_container, get_jobs
-from presentation.api.schemas.annotations import AnnotateIn, AnnotationsOut
+from presentation.api.schemas.annotations import (
+    AnnotateIn, AnnotationsOut, ResolveConceptsIn,
+)
 from presentation.api.schemas.jobs import JobAccepted
 
 router = APIRouter(tags=["annotations"])
@@ -67,3 +69,16 @@ def annotations(request: Request, book_id: int,
         raise HTTPException(status_code=404, detail=f"book {book_id} not ingested")
     summary = _reader(request).summary(book_id, limit)
     return AnnotationsOut(book_id=book_id, **summary)
+
+
+@router.post("/admin/concepts/resolve", response_model=JobAccepted,
+             status_code=202)
+def resolve_concepts(request: Request,
+                     body: ResolveConceptsIn | None = None) -> JobAccepted:
+    """Merges concepts that name the same notion across books: by label vector
+    score, and by an LLM judge for the pairs in doubt. `dry_run` decides and
+    reports without writing to Postgres."""
+    body = body or ResolveConceptsIn()
+    return _accepted(_store(request).enqueue(
+        kind=JobKind.RESOLVE_CONCEPTS, book_id=None,
+        params={"dry_run": body.dry_run}))

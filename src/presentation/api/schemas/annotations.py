@@ -16,6 +16,12 @@ class AnnotateIn(BaseModel):
     ignored and reported in the result's `unknown_paths`."""
 
 
+class ResolveConceptsIn(BaseModel):
+    dry_run: bool = False
+    """Decide every merge and link, count them, and write nothing to Postgres
+    (the label vectors are still synced: they are a derived index)."""
+
+
 class RunOut(BaseModel):
     id: int
     provider: str

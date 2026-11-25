@@ -106,3 +106,12 @@ def test_get_annotations_empty_book_is_200(client) -> None:
 
 def test_get_annotations_unknown_book_is_404(client) -> None:
     assert client.get("/books/99/annotations").status_code == 404
+
+
+def test_post_resolve_concepts_enqueues(client) -> None:
+    assert client.post("/admin/concepts/resolve").status_code == 202
+    assert client.post("/admin/concepts/resolve",
+                       json={"dry_run": True}).status_code == 202
+    assert client.store.enqueued == [
+        (JobKind.RESOLVE_CONCEPTS, None, {"dry_run": False}),
+        (JobKind.RESOLVE_CONCEPTS, None, {"dry_run": True})]

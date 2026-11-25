@@ -5,7 +5,7 @@ from typing import Protocol
 from domain.annotation.drafts import (
     AnnotationInput, ClaimDraft, ConceptDraft, FragmentDraft,
 )
-from domain.annotation.resolution import ConceptLabel
+from domain.annotation.resolution import ConceptLabel, ConceptPair, ConceptVerdict
 
 
 class Annotator(Protocol):
@@ -43,6 +43,15 @@ class AnnotationStore(Protocol):
 
     def finish_run(self, run_id: int, status: str, counters: dict,
                    error: str | None = None) -> None: ...
+
+
+class ConceptJudge(Protocol):
+    """Decides, by LLM, what two close labels are to each other."""
+    provider: str
+    model: str
+    prompt_version: str
+
+    def judge(self, pairs: list[ConceptPair]) -> list[ConceptVerdict]: ...
 
 
 class ConceptNeighbours(Protocol):
