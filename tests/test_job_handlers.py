@@ -23,6 +23,8 @@ class FakeContainer:
         self.reindex_book = Recorder(result=3611)
         self.store_book_vector = Recorder(result=True)
         self.store_book_vector.missing = lambda: [11, 2680]
+        self.project_mind = Recorder(result={"Claim": 3})
+        self.project_mind_inline = Recorder(result={"Claim": 3})
 
 
 def _job(kind: str, params: dict | None = None) -> Job:
@@ -83,7 +85,7 @@ def test_every_kind_has_a_handler() -> None:
                            JobKind.LINK, JobKind.GRAPH_REBUILD,
                            JobKind.ANNOTATE, JobKind.ANNOTATE_BACKFILL,
                            JobKind.RESOLVE_CONCEPTS, JobKind.RELATE,
-                           JobKind.RELATE_BACKFILL}
+                           JobKind.RELATE_BACKFILL, JobKind.PROJECT_MIND}
 
 
 def test_resolve_concepts_passes_dry_run() -> None:
@@ -148,14 +150,14 @@ def test_rebuild_links_every_book_in_order() -> None:
     result = build_handlers(container)[JobKind.GRAPH_REBUILD](
         _job(JobKind.GRAPH_REBUILD), Progress())
     assert container.link_echoes_inline.linked == [1, 2, 3]
-    assert result == {"books": 3, "echoes": 6}
+    assert result == {"books": 3, "echoes": 6, "mind": {"Claim": 3}}
 
 
 def test_rebuild_of_an_empty_acervo() -> None:
     container = _graph_container([])
     result = build_handlers(container)[JobKind.GRAPH_REBUILD](
         _job(JobKind.GRAPH_REBUILD), Progress())
-    assert result == {"books": 0, "echoes": 0}
+    assert result == {"books": 0, "echoes": 0, "mind": {"Claim": 3}}
 
 
 def test_rebuild_records_a_failing_book_and_continues() -> None:
@@ -243,3 +245,38 @@ def test_rebuild_propagates_cancellation_and_does_not_record_it() -> None:
         build_handlers(container)[JobKind.GRAPH_REBUILD](
             _job(JobKind.GRAPH_REBUILD), Progress())
     assert container.link_echoes_inline.linked == [1]
+
+
+def test_rebuild_projects_the_mind_after_linking() -> None:
+    container = _graph_container([1, 2])
+    events = container.graph.events
+    linker = container.link_echoes_inline
+
+    class Linker(_Linker):
+        def __call__(self, book_id):
+            events.append(book_id)
+            return linker(book_id)
+
+    class Mind:
+        progress = None
+
+        def __call__(self):
+            events.append("mind")
+            return {"Claim": 9}
+
+    container.link_echoes_inline = Linker()
+    container.project_mind_inline = Mind()
+    progress = Progress()
+    result = build_handlers(container)[JobKind.GRAPH_REBUILD](
+        _job(JobKind.GRAPH_REBUILD), progress)
+    assert events == ["wipe", 1, 2, "mind"]
+    assert progress.stages == ["1/2 relink books", "2/2 project mind"]
+    assert result["mind"] == {"Claim": 9}
+
+
+def test_project_mind_job_runs_the_use_case() -> None:
+    container = FakeContainer()
+    result = build_handlers(container)[JobKind.PROJECT_MIND](
+        _job(JobKind.PROJECT_MIND), Progress())
+    assert result == {"Claim": 3}
+    assert container.project_mind.calls == [((), {})]

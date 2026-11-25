@@ -450,7 +450,8 @@ ver "Arestas com dois lados" abaixo.
 - **`POST /admin/graph/rebuild` recria.** Começa apagando o subgrafo inteiro da
   versão (`GraphRepository.wipe_version()`, `DETACH DELETE` em lotes de 1000
   via `CALL … IN TRANSACTIONS`) e depois religa todos, **um livro por vez** (o
-  worker é serial de qualquer forma), numa única etapa `1/1 relink books`; o
+  worker é serial de qualquer forma), na etapa `1/2 relink books`, e reprojeta conceitos, afirmações, autores e
+  relações na etapa `2/2 project mind`; o
   resultado conta livros, registra falha por livro em `failed` sem parar o
   laço, e o cancelamento propaga — um rebuild cancelado deixa o grafo parcial
   até o próximo. Livros removidos, stubs e arestas de cortes `ECHO_*` antigos

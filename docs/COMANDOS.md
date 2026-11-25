@@ -559,7 +559,8 @@ Job concluído (exemplo ilustrativo): `{"kind":"link","state":"completed","resul
 
 ### `POST /admin/graph/rebuild` — religa o acervo inteiro
 
-Um livro por vez, numa etapa só (`1/1 relink books`). Use depois de perder o
+Um livro por vez, na etapa `1/2 relink books`, e depois a projeção da mente
+(`2/2 project mind`). Use depois de perder o
 Neo4j, de mudar `ECHO_K`/`ECHO_MIN_SCORE`/`ECHO_MIN_WORDS`, ou para que os
 primeiros livros ganhem arestas para os que chegaram depois (o kNN do Qdrant é
 assimétrico).

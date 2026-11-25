@@ -70,3 +70,11 @@ def test_get_relations_reads_the_summary(client) -> None:
     assert body["book_id"] == 2 and body["relations"][0]["b"]["path"] == "3.p2"
     assert body["runs"][0]["relations_kept"] == 1 and client.reader.limit == 10
     assert client.get("/books/7/relations").status_code == 404
+
+
+def test_post_project_mind_enqueues(monkeypatch) -> None:
+    from presentation.api.routers import graph
+    store = FakeStore()
+    monkeypatch.setattr(graph, "_store", lambda request: store)
+    assert TestClient(app).post("/admin/mind/project").status_code == 202
+    assert store.enqueued == [(JobKind.PROJECT_MIND, None, {})]

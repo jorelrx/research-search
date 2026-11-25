@@ -7,9 +7,11 @@ pair is judged again once its claims change.
 """
 from __future__ import annotations
 
+from domain.annotation.anchor import concept_key
 from domain.relations.drafts import (
     RELATABLE_STANCES, ClaimRef, PairInput, RelationDraft, Side, split_pair_key,
 )
+from domain.thoughts.mind import author_name
 from infrastructure.persistence.postgres.connection import connect
 
 _RUN_KEYS = ("id", "provider", "model", "prompt_version", "status", "started_at",
@@ -18,7 +20,68 @@ _RUN_KEYS = ("id", "provider", "model", "prompt_version", "status", "started_at"
 
 
 class RelationRepository:
-    """Implements `domain.relations.ports.RelationStore`."""
+    """Implements `domain.relations.ports.RelationStore` and
+    `domain.thoughts.ports.MindSource`."""
+
+    def snapshot(self) -> dict:
+        """Everything the mind projection needs, sorted, so two reads of one
+        database are equal."""
+        with connect() as connection:
+            concepts = connection.execute(
+                """
+                SELECT c.id, c.key, c.label_en, c.label_pt,
+                       coalesce(array_agg(a.alias ORDER BY a.alias)
+                                FILTER (WHERE a.alias IS NOT NULL), '{}')
+                  FROM concept c LEFT JOIN concept_alias a ON a.concept_id = c.id
+                 GROUP BY c.id ORDER BY c.id
+                """).fetchall()
+            links = connection.execute(
+                "SELECT a_id, b_id, kind FROM concept_link ORDER BY a_id, b_id, kind"
+            ).fetchall()
+            wrote = connection.execute(
+                "SELECT ba.book_id, a.name FROM book_author ba"
+                " JOIN author a ON a.slug = ba.slug"
+                " WHERE ba.contribution = 'author' ORDER BY ba.book_id, a.name"
+            ).fetchall()
+            claims = connection.execute(
+                "SELECT id, book_id, path, text_pt, stance, speaker, speaker_name,"
+                " quote FROM claim ORDER BY id").fetchall()
+            discusses = connection.execute(
+                "SELECT book_id, path, concept_id, quote FROM fragment_concept"
+                " ORDER BY book_id, path, concept_id").fetchall()
+            about = connection.execute(
+                "SELECT claim_id, concept_id FROM claim_concept"
+                " ORDER BY claim_id, concept_id").fetchall()
+            relations = connection.execute(
+                "SELECT claim_a, claim_b, relation, quote_a, quote_b, note_pt,"
+                " echo_score FROM claim_relation ORDER BY id").fetchall()
+        authors: dict[str, str] = {}
+        wrote_rows = set()
+        for book_id, raw in wrote:
+            name = author_name(raw)
+            key = concept_key(name)
+            if key:
+                authors.setdefault(key, name)
+                wrote_rows.add((key, book_id))
+        return {
+            "concepts": [{"id": i, "key": k, "label_en": en, "label_pt": pt,
+                          "aliases": list(aliases)}
+                         for i, k, en, pt, aliases in concepts],
+            "concept_links": [{"a": a, "b": b, "kind": kind} for a, b, kind in links],
+            "authors": [{"key": k, "name": authors[k]} for k in sorted(authors)],
+            "wrote": [{"author_key": k, "book_id": b} for k, b in sorted(wrote_rows)],
+            "claims": [{"id": i, "book_id": b, "path": p, "fragment_key": f"{b}:{p}",
+                        "text_pt": t, "stance": st, "speaker": sp,
+                        "speaker_name": sn or "", "quote": q}
+                       for i, b, p, t, st, sp, sn, q in claims],
+            "discusses": [{"fragment_key": f"{b}:{p}", "concept_id": c, "quote": q}
+                          for b, p, c, q in discusses],
+            "about": [{"claim_id": c, "concept_id": k} for c, k in about],
+            "relations": [{"claim_a": a, "claim_b": b, "relation": rel,
+                           "quote_a": qa, "quote_b": qb, "note_pt": note,
+                           "echo_score": float(score)}
+                          for a, b, rel, qa, qb, note, score in relations],
+        }
 
     def sides(self, book_id: int, path: str) -> Side | None:
         with connect() as connection:

@@ -8,12 +8,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from domain.relations.drafts import RELATIONS
 from domain.thoughts.echo import Echo, book_of
 from infrastructure.config.settings import settings
 from infrastructure.persistence.neo4j.driver import driver
 
 _CONSTRAINTS = Path(__file__).resolve().parents[1] / "constraints.cypher"
 _BATCH = 500
+_MIND_BATCH = 1000
 
 # The max of an edge's non-null sides; null when both are. Cypher's `max()` is
 # an aggregate, so the scalar version is spelled out.
@@ -172,6 +174,75 @@ class GraphRepository:
                 "CALL { WITH n DETACH DELETE n } IN TRANSACTIONS OF 1000 ROWS",
                 v=self.v).consume()
         return int(summary.counters.nodes_deleted)
+
+    def replace_mind(self, snapshot: dict) -> dict:
+        """Replaces the version's Concept, Claim and Author nodes (edges
+        included) with the snapshot. Book, Division, Fragment and ECHOES are
+        not touched, which is what makes projecting twice converge.
+
+        Every write `MATCH`es its endpoints: an edge whose fragment or book
+        is not in this version's graph is skipped, never stubbed. Returns
+        nodes and edges created, by label and type."""
+        counts: dict[str, int] = {}
+        with driver().session() as session:
+            session.run(
+                "MATCH (n {v: $v}) WHERE n:Concept OR n:Claim OR n:Author "
+                "CALL { WITH n DETACH DELETE n } IN TRANSACTIONS OF 1000 ROWS",
+                v=self.v).consume()
+
+            def write(name: str, rows: list, query: str, nodes: bool = False) -> None:
+                created = 0
+                for start in range(0, len(rows), _MIND_BATCH):
+                    summary = session.run(
+                        "UNWIND $rows AS row " + query,
+                        rows=rows[start:start + _MIND_BATCH], v=self.v).consume()
+                    created += (summary.counters.nodes_created if nodes
+                                else summary.counters.relationships_created)
+                counts[name] = counts.get(name, 0) + created
+
+            write("Concept", snapshot["concepts"],
+                  "CREATE (:Concept {v: $v, id: row.id, key: row.key, "
+                  "label_en: row.label_en, label_pt: row.label_pt, "
+                  "aliases: row.aliases})", nodes=True)
+            write("Author", snapshot["authors"],
+                  "CREATE (:Author {v: $v, key: row.key, name: row.name})", nodes=True)
+            write("Claim", snapshot["claims"],
+                  "CREATE (:Claim {v: $v, id: row.id, text_pt: row.text_pt, "
+                  "stance: row.stance, speaker: row.speaker, "
+                  "speaker_name: row.speaker_name, quote: row.quote})", nodes=True)
+            for kind in ("broader", "related"):
+                write(kind.upper(),
+                      [r for r in snapshot["concept_links"] if r["kind"] == kind],
+                      "MATCH (a:Concept {v: $v, id: row.a}) "
+                      "MATCH (b:Concept {v: $v, id: row.b}) "
+                      f"CREATE (a)-[:{kind.upper()}]->(b)")
+            write("WROTE", snapshot["wrote"],
+                  "MATCH (a:Author {v: $v, key: row.author_key}) "
+                  "MATCH (b:Book {v: $v, id: row.book_id}) CREATE (a)-[:WROTE]->(b)")
+            write("STATES", snapshot["claims"],
+                  "MATCH (f:Fragment {v: $v, key: row.fragment_key}) "
+                  "MATCH (c:Claim {v: $v, id: row.id}) CREATE (f)-[:STATES]->(c)")
+            write("DISCUSSES", snapshot["discusses"],
+                  "MATCH (f:Fragment {v: $v, key: row.fragment_key}) "
+                  "MATCH (c:Concept {v: $v, id: row.concept_id}) "
+                  "CREATE (f)-[:DISCUSSES {quote: row.quote}]->(c)")
+            write("ABOUT", snapshot["about"],
+                  "MATCH (c:Claim {v: $v, id: row.claim_id}) "
+                  "MATCH (k:Concept {v: $v, id: row.concept_id}) "
+                  "CREATE (c)-[:ABOUT]->(k)")
+            write("SPOKEN_BY", snapshot["spoken_by"],
+                  "MATCH (c:Claim {v: $v, id: row.claim_id}) "
+                  "MATCH (a:Author {v: $v, key: row.author_key}) "
+                  "CREATE (c)-[:SPOKEN_BY]->(a)")
+            for relation in RELATIONS:
+                write(relation.upper(),
+                      [r for r in snapshot["relations"] if r["relation"] == relation],
+                      "MATCH (a:Claim {v: $v, id: row.claim_a}) "
+                      "MATCH (b:Claim {v: $v, id: row.claim_b}) "
+                      f"CREATE (a)-[:{relation.upper()} {{quote_a: row.quote_a, "
+                      "quote_b: row.quote_b, note_pt: row.note_pt, "
+                      "echo_score: row.echo_score}]->(b)")
+        return counts
 
     def delete_for_book(self, book_id: int) -> None:
         """Everything the book put in the graph, edges included.

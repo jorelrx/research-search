@@ -16,6 +16,7 @@ from application.ingestion.remove_book import RemoveBook
 from application.parsing.parse_document import ParseDocument
 from application.retrieval.log_unanswered import LogUnanswered
 from application.thoughts.link_echoes import LinkEchoes
+from application.thoughts.project_mind import ProjectMind
 from application.retrieval.neighborhood import Neighborhood
 from application.retrieval.prepare_query import PrepareQuery
 from application.retrieval.search_acervo import SearchAcervo
@@ -107,6 +108,10 @@ class Container:
     relate_book: RelateBook
     relate_book_inline: RelateBook
     relations: RelationRepository
+    # Concepts, claims, authors and relations from Postgres into the graph:
+    # the `project_mind` job, and stage 2 of the graph rebuild.
+    project_mind: ProjectMind
+    project_mind_inline: ProjectMind
 
 
 def build(progress: ProgressReporter | None = None,
@@ -183,6 +188,9 @@ def build(progress: ProgressReporter | None = None,
 
     relate_book = relater(own_stages=True)
     relate_book_inline = relater(own_stages=False)
+    project_mind = ProjectMind(source=relations, writer=graph, progress=progress)
+    project_mind_inline = ProjectMind(source=relations, writer=graph,
+                                      progress=progress, own_stages=False)
 
     remove_book = RemoveBook(
         vectors=FragmentVectorRepository(), fragments=fragments, books=books,
@@ -273,4 +281,6 @@ def build(progress: ProgressReporter | None = None,
         relate_book=relate_book,
         relate_book_inline=relate_book_inline,
         relations=relations,
+        project_mind=project_mind,
+        project_mind_inline=project_mind_inline,
     )

@@ -67,6 +67,14 @@ def rebuild(request: Request) -> JobAccepted:
         kind=JobKind.GRAPH_REBUILD, book_id=None, params={}))
 
 
+@router.post("/admin/mind/project", response_model=JobAccepted, status_code=202)
+def project_mind(request: Request) -> JobAccepted:
+    """Replaces the graph's concepts, claims, authors and relations with what
+    Postgres holds now. Run it after annotating, resolving or relating."""
+    return _accepted(_store(request).enqueue(
+        kind=JobKind.PROJECT_MIND, book_id=None, params={}))
+
+
 @router.get("/books/{book_id}/echoes", response_model=EchoesOut)
 def echoes(request: Request, book_id: int,
            limit: int = Query(50, ge=1, le=500)) -> EchoesOut:

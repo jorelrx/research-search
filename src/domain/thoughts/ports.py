@@ -31,3 +31,20 @@ class EchoReader(Protocol):
     def pairs_for_book(self, book_id: int, min_score: float) -> list[Echo]:
         """Every edge of the book with `score >= min_score`, no limit."""
         ...
+
+
+class MindSource(Protocol):
+    def snapshot(self) -> dict:
+        """The annotation tables as lists of dicts with stable keys, sorted:
+        `concepts`, `concept_links`, `authors`, `wrote`, `claims`,
+        `discusses`, `about`, `relations`. `spoken_by` is derived from
+        `claims` and `wrote` by the use case (`domain.thoughts.mind`)."""
+        ...
+
+
+class MindWriter(Protocol):
+    def replace_mind(self, snapshot: dict) -> dict:
+        """Replaces the version's Concept, Claim and Author nodes (and their
+        edges) with the snapshot; structure and ECHOES are kept. Returns
+        counts."""
+        ...

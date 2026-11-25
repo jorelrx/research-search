@@ -99,11 +99,13 @@ def build_handlers(container) -> dict:
 
         The version's whole subgraph is wiped first, so a rebuild converges to
         "built from scratch": books removed from Postgres, stale fragments and
-        edges written under old `ECHO_*` rules do not survive it."""
+        edges written under old `ECHO_*` rules do not survive it. The wipe
+        takes the mind with it, so a second stage projects it again from
+        Postgres; a failure there fails the job (the echoes stay)."""
         linker = _with_progress(container.link_echoes_inline, _DetailOnly(progress))
         book_ids = container.book_ids()
-        progress.plan(["1/1 relink books"])
-        progress.begin_stage("1/1 relink books", total=len(book_ids))
+        progress.plan(["1/2 relink books", "2/2 project mind"])
+        progress.begin_stage("1/2 relink books", total=len(book_ids))
         echoes, failed = 0, {}
         try:
             progress.detail("wiping the version's graph")
@@ -120,7 +122,13 @@ def build_handlers(container) -> dict:
                 progress.advance()
         finally:
             progress.end_stage()
-        result = {"books": len(book_ids), "echoes": echoes}
+        project = _with_progress(container.project_mind_inline, _DetailOnly(progress))
+        progress.begin_stage("2/2 project mind")
+        try:
+            mind = project()
+        finally:
+            progress.end_stage()
+        result = {"books": len(book_ids), "echoes": echoes, "mind": mind}
         if failed:
             result["failed"] = failed
         return result
@@ -182,6 +190,9 @@ def build_handlers(container) -> dict:
         use_case = _with_progress(container.resolve_concepts, progress)
         return use_case(dry_run=bool(job.params.get("dry_run", False)))
 
+    def project_mind(job: Job, progress: JobProgress) -> dict:
+        return _with_progress(container.project_mind, progress)()
+
     def relate(job: Job, progress: JobProgress) -> dict:
         use_case = _with_progress(container.relate_book, progress)
         return use_case(job.book_id, force=bool(job.params.get("force", False)))
@@ -237,7 +248,8 @@ def build_handlers(container) -> dict:
             JobKind.ANNOTATE_BACKFILL: annotate_backfill,
             JobKind.RESOLVE_CONCEPTS: resolve_concepts,
             JobKind.RELATE: relate,
-            JobKind.RELATE_BACKFILL: relate_backfill}
+            JobKind.RELATE_BACKFILL: relate_backfill,
+            JobKind.PROJECT_MIND: project_mind}
 
 
 def _with_progress(use_case, progress):

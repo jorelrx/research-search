@@ -457,7 +457,8 @@ CREATE TABLE IF NOT EXISTS concept_judgement (
 -- `claim_relation` cascades with its claims: a reannotation drops the
 -- relations of the old claims, and `relation_pair.fingerprint` (the sorted
 -- claim ids of both sides) no longer matches, so the pair is judged again.
-INSERT INTO job_kind (kind) VALUES ('relate'), ('relate_backfill')
+INSERT INTO job_kind (kind) VALUES ('relate'), ('relate_backfill'),
+  ('project_mind')
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS relation_kind (relation TEXT PRIMARY KEY);
