@@ -1,0 +1,26 @@
+# Consolidação (Fase 4a, Task 7) — 2026-11-26, acervo 1.1.0
+
+## Prévia sem cota (Step 4): tools/measure_concepts.py --dry-run --no-judge
+
+acervo 1.1.0 · merge_score 0.94 · judge_min 0.84
+  concepts_before    9398
+  concepts_after     9398
+  merged_vector      0
+  merged_judge       0
+  linked             1898
+  distinct           131
+  judged_pairs       0
+  multi_book_before  818
+  multi_book_after   None
+  label_pt_pairs     50
+  pending_judge      21
+
+=== 0 fusões por vector (semente 20261124)
+
+=== 0 fusões por judge (semente 20261124)
+
+Leitura: 50 pares de label_pt idêntico (os 50 grupos medidos em 2026-11-25); 21 pares iriam ao juiz
+(nunca julgados sob o prompt c1 — a maioria são os de label_pt, abaixo da faixa 0,84); nenhuma fusão
+por vetor nova (a faixa >= 0,94 já foi fundida). linked/distinct são vereditos c1 já gravados, reaplicados
+sem chamada. Custo estimado da execução real: 21 pares = 2 lotes do juiz (lotes de 20).
+A prévia sincronizou concepts_v1_1_0 (derivado): os 694 pontos de conceitos fundidos saíram.
