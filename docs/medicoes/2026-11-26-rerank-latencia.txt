@@ -1150,3 +1150,124 @@ BGE-M3 carregado; primeira busca depois da subida (`/search?q=what+is+virtue&top
 0,49 s e 0,47 s (medido frio em 2026-11-25: 11,4 s na dev, 31,9 s na prod). `/health`:
 `"embedder":"loaded"`, `"reranker":"deferred"` (o cross-encoder só carrega no 1º rerank=true, ou no boot
 com PRELOAD_RERANKER=true). tests/test_api_live.py com a 8001 parada: 8 passed.
+
+## Aceitação pela HTTP (Step 8) — 8001 com os padrões novos (int8, 12 candidatos, 16 threads)
+
+# Temas do canal pela HTTP — 2026-11-26 04:37, acervo 1.1.0, commit 00f15c9, API http://127.0.0.1:8001
+# n = 20 temas: um tema vale 5 pp, e a margem de amostragem é ±11 pp.
+# trecho = o fragmento da âncora; capítulo = a divisão dela; livro@1 = o 1º resultado é do livro-alvo; segundos = relógio do cliente.
+config         trecho@1  @3   @8   MRR  | capítulo@8 | livro@1 | p50 s  p95 s
+en+rerank         75%  85%  85%  0.80 |      90%   |   90%   |  11.77  12.83
+pt+rerank         10%  35%  50%  0.23 |      80%   |   40%   |  12.02  12.79
+
+por tema (posição do trecho no top-8):
+  morte-sono         en+rerank=2 pt+rerank=None
+  morte-pratica      en+rerank=1 pt+rerank=1
+  saber-nao-saber    en+rerank=None pt+rerank=None
+  raiva-outros       en+rerank=1 pt+rerank=None
+  presente           en+rerank=1 pt+rerank=None
+  retiro-interior    en+rerank=1 pt+rerank=2
+  opiniao-vizinho    en+rerank=None pt+rerank=None
+  controle-estoico   en+rerank=1 pt+rerank=3
+  habito             en+rerank=1 pt+rerank=7
+  procrastinar       en+rerank=None pt+rerank=None
+  esforco-atencao    en+rerank=1 pt+rerank=None
+  fe-abraao          en+rerank=1 pt+rerank=1
+  amor-escada        en+rerank=1 pt+rerank=3
+  metade-perdida     en+rerank=1 pt+rerank=4
+  anel-giges         en+rerank=1 pt+rerank=None
+  caverna            en+rerank=1 pt+rerank=None
+  individualidade    en+rerank=2 pt+rerank=2
+  liberdade-opiniao  en+rerank=1 pt+rerank=7
+  tempo-vivido       en+rerank=1 pt+rerank=None
+  livre-escolha      en+rerank=1 pt+rerank=3
+
+# Temas do canal pela HTTP — 2026-11-26 04:38, acervo 1.1.0, commit 00f15c9, API http://127.0.0.1:8001
+# n = 20 temas: um tema vale 5 pp, e a margem de amostragem é ±11 pp.
+# trecho = o fragmento da âncora; capítulo = a divisão dela; livro@1 = o 1º resultado é do livro-alvo; segundos = relógio do cliente.
+config         trecho@1  @3   @8   MRR  | capítulo@8 | livro@1 | p50 s  p95 s
+pt                10%  35%  45%  0.22 |      80%   |   45%   |   0.37   0.50
+en                55%  65%  85%  0.63 |      90%   |   85%   |   0.48   0.70
+
+por tema (posição do trecho no top-8):
+  morte-sono         pt=5 en=1
+  morte-pratica      pt=1 en=4
+  saber-nao-saber    pt=None en=None
+  raiva-outros       pt=None en=1
+  presente           pt=None en=2
+  retiro-interior    pt=2 en=1
+  opiniao-vizinho    pt=None en=None
+  controle-estoico   pt=3 en=3
+  habito             pt=None en=1
+  procrastinar       pt=None en=None
+  esforco-atencao    pt=None en=1
+  fe-abraao          pt=1 en=1
+  amor-escada        pt=3 en=7
+  metade-perdida     pt=4 en=1
+  anel-giges         pt=None en=1
+  caverna            pt=None en=1
+  individualidade    pt=2 en=5
+  liberdade-opiniao  pt=None en=1
+  tempo-vivido       pt=None en=4
+  livre-escolha      pt=3 en=1
+
+## tools/evaluate.py --rerank com os padrões novos (Step 8) — 233 perguntas, 29 livros
+
+A chave nova do cache (rerank_fingerprint) recalculou tudo: 4080 pares novos pontuados (">0" ✓).
+
+| config | top-1 | top-3 | recall@8 | MRR |
+|---|---|---|---|---|
+| default+rerank, antes (fp32, 40 candidatos) | 81% | 86% | 89% | 0.839 |
+| default+rerank, depois (int8, 12 candidatos, 16 threads) | 81% | 87% | 90% | 0.844 |
+
+Top-1 por tipo, antes → depois: phrase 69→70/78, phrase_stopword 39→40/44, rare_term 50→51/60,
+spelling_drift 3→3/5, thematic_cross 7→7/17, **thematic_native 21→18/29**.
+
+Degradação (linhas "X -> default+rerank", um acerto de uma configuração menor que o rerank perdeu):
+34 antes, 31 depois. Saíram 7 perguntas (ph-cigana, ph-queen-tarts, pt-death, th-own-penalty, rt-84-andrew,
+rt-8698-afastam, st-2680-nothing-that-is-new) e **entraram 5** (nt-sineiro, ph-1658-yes-that-is-very,
+pt-cheshire, rt-57001-birmingham, th-death-not-evil). O top-1 total fica igual (a ≤ 2 perguntas ✓), mas a
+tabela **não** fica "sem perda nova": a troca de 40 para 12 candidatos e de fp32 para int8 tira 3 acertos
+temáticos nativos e devolve outros. Fica registrado para a decisão do usuário junto com a latência.
+
+Busca sem rerank depois do RERANK_THREADS=16 (temas, relógio do cliente): pt p50 0.37 s, en p50 0.48 s — ≤ 0,6 ✓.
+==============================================================================
+OVERALL
+==============================================================================
+config               top-1   top-3  recall@8     MRR
+dense                 42%    51%      60%   0.475
+sparse                59%    68%      74%   0.643
+lexical               72%    73%      74%   0.725
+dense+sparse          52%    63%      70%   0.582
+dense+lexical         74%    85%      91%   0.798
+sparse+lexical        75%    80%      85%   0.780
+all (no floor)        72%    83%      86%   0.772
+all                   72%    83%      86%   0.772
+all sparse w=.5       72%    84%      89%   0.779
+all sparse w=.3       73%    85%      90%   0.791
+default+rerank        81%    87%      90%   0.844
+all+rerank            80%    86%      87%   0.828
+all+rerank(nofl)      79%    85%      88%   0.824
+
+==============================================================================
+TOP-1 BY QUERY KIND
+==============================================================================
+config                     phrase  phrase_stopwo      rare_term  spelling_drif  thematic_cros  thematic_nati
+dense                       32/78          16/44          17/60            2/5           9/17          21/29
+sparse                      58/78          26/44          35/60            3/5           1/17          15/29
+lexical                     72/78          37/44          54/60            0/5           0/17           4/29
+dense+sparse                46/78          23/44          27/60            3/5           4/17          19/29
+dense+lexical               66/78          27/44          49/60            1/5           8/17          21/29
+sparse+lexical              71/78          34/44          50/60            2/5           1/17          16/29
+all (no floor)              65/78          30/44          47/60            2/5           4/17          19/29
+all                         65/78          30/44          47/60            2/5           4/17          19/29
+all sparse w=.5             66/78          29/44          47/60            2/5           4/17          19/29
+all sparse w=.3             66/78          29/44          48/60            2/5           5/17          21/29
+default+rerank              70/78          40/44          51/60            3/5           7/17          18/29
+all+rerank                  70/78          38/44          51/60            3/5           4/17          20/29
+all+rerank(nofl)            70/78          38/44          49/60            3/5           3/17          21/29
+
+==============================================================================
+DEGRADATION — a hit that a SMALLER configuration had and this one lost
+==============================================================================
+             dense -> dense+sparse     pt-tea-party         #1 -> not found [thematic_cross]
