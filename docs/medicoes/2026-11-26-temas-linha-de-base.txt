@@ -52,3 +52,33 @@ por tema (pt / en): conceitos visitados
   liberdade-opiniao  miss / miss | pt: Freedom of Expression, Freedom of conscience, Intellectual Autonomy, Free Spirit, Liberty of Thought | en: Freedom of opinion, Liberty of Thought
   tempo-vivido       HIT  / HIT  | pt: Pleasure and pain, Eternity, Duration, Temporal succession, Finitude | en: Duration, Duration Estimation, Duration of imagined sensations, Time, Time perception, Time perspective
   livre-escolha      HIT  / HIT  | pt: Free will, Freedom, Freedom of the Will, Moral Responsibility | en: Free will, Free Will as a Moral Postulate, Freedom, Freedom of the Will, Freedom of Action
+
+# Temas do canal pela HTTP — 2026-11-26 01:03, acervo 1.1.0, commit 19974a7, API http://127.0.0.1:8001
+# (o processo da 8001 que respondeu ainda roda o código de 23c5c10: só foi reiniciado depois desta medição)
+# n = 20 temas: um tema vale 5 pp, e a margem de amostragem é ±11 pp.
+# trecho = o fragmento da âncora; capítulo = a divisão dela; livro@1 = o 1º resultado é do livro-alvo; segundos = relógio do cliente.
+config         trecho@1  @3   @8   MRR  | capítulo@8 | livro@1 | p50 s  p95 s
+pt+rerank         10%  40%  45%  0.23 |      80%   |   45%   |  67.78  75.33
+en+rerank         75%  80%  90%  0.80 |      90%   |   90%   |  70.33  74.44
+
+por tema (posição do trecho no top-8):
+  morte-sono         pt+rerank=None en+rerank=2
+  morte-pratica      pt+rerank=1 en+rerank=1
+  saber-nao-saber    pt+rerank=None en+rerank=4
+  raiva-outros       pt+rerank=None en+rerank=1
+  presente           pt+rerank=None en+rerank=1
+  retiro-interior    pt+rerank=2 en+rerank=1
+  opiniao-vizinho    pt+rerank=None en+rerank=None
+  controle-estoico   pt+rerank=3 en+rerank=1
+  habito             pt+rerank=None en+rerank=1
+  procrastinar       pt+rerank=None en+rerank=None
+  esforco-atencao    pt+rerank=None en+rerank=1
+  fe-abraao          pt+rerank=1 en+rerank=1
+  amor-escada        pt+rerank=3 en+rerank=1
+  metade-perdida     pt+rerank=4 en+rerank=1
+  anel-giges         pt+rerank=3 en+rerank=1
+  caverna            pt+rerank=None en+rerank=1
+  individualidade    pt+rerank=2 en+rerank=4
+  liberdade-opiniao  pt+rerank=None en+rerank=1
+  tempo-vivido       pt+rerank=None en+rerank=1
+  livre-escolha      pt+rerank=3 en+rerank=1
