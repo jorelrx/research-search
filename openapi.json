@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "acervo",
-    "summary": "A semantic library of public-domain books. No LLM anywhere.",
+    "summary": "A semantic library of public-domain books. No LLM on the read path; nothing an LLM produced is stored without a literal quote verified by code.",
     "version": "3.0.0"
   },
   "paths": {
@@ -209,6 +209,18 @@
               "default": false,
               "title": "Notes"
             }
+          },
+          {
+            "name": "claims",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Attach the claims anchored in each passage (Postgres only).",
+              "default": false,
+              "title": "Claims"
+            },
+            "description": "Attach the claims anchored in each passage (Postgres only)."
           }
         ],
         "responses": {
@@ -683,6 +695,18 @@
               "default": 1,
               "title": "Radius"
             }
+          },
+          {
+            "name": "claims",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Attach the claims anchored in the fragment (Postgres only).",
+              "default": false,
+              "title": "Claims"
+            },
+            "description": "Attach the claims anchored in the fragment (Postgres only)."
           }
         ],
         "responses": {
@@ -790,6 +814,24 @@
               ],
               "title": "Voice"
             }
+          },
+          {
+            "name": "division",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A division path of the one `book`: every fragment of it and of its subdivisions, indexable or not, in reading order.",
+              "title": "Division"
+            },
+            "description": "A division path of the one `book`: every fragment of it and of its subdivisions, indexable or not, in reading order."
           },
           {
             "name": "limit",
@@ -1049,6 +1091,28 @@
         }
       }
     },
+    "/admin/mind/project": {
+      "post": {
+        "tags": [
+          "graph"
+        ],
+        "summary": "Project Mind",
+        "description": "Replaces the graph's concepts, claims, authors and relations with what\nPostgres holds now. Run it after annotating, resolving or relating.",
+        "operationId": "project_mind_admin_mind_project_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/books/{book_id}/echoes": {
       "get": {
         "tags": [
@@ -1087,6 +1151,490 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EchoesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{book_id}/annotate": {
+      "post": {
+        "tags": [
+          "annotations"
+        ],
+        "summary": "Annotate",
+        "operationId": "annotate_books__book_id__annotate_post",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Book Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AnnotateIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/annotations/backfill": {
+      "post": {
+        "tags": [
+          "annotations"
+        ],
+        "summary": "Backfill",
+        "description": "Annotates every book, one at a time. Stops (job `failed`) when the\nprovider runs out of quota; rerun it to continue where it stopped.",
+        "operationId": "backfill_admin_annotations_backfill_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{book_id}/annotations": {
+      "get": {
+        "tags": [
+          "annotations"
+        ],
+        "summary": "Annotations",
+        "operationId": "annotations_books__book_id__annotations_get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Book Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotationsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/concepts/resolve": {
+      "post": {
+        "tags": [
+          "annotations"
+        ],
+        "summary": "Resolve Concepts",
+        "description": "Merges concepts that name the same notion across books: by label vector\nscore, and by an LLM judge for the pairs in doubt. `dry_run` decides and\nreports without writing to Postgres.",
+        "operationId": "resolve_concepts_admin_concepts_resolve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ResolveConceptsIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{book_id}/relate": {
+      "post": {
+        "tags": [
+          "relations"
+        ],
+        "summary": "Relate",
+        "description": "Judges the book's echo pairs with books of other authors whose claims\nshare a concept, and keeps the relations whose quotes check out.",
+        "operationId": "relate_books__book_id__relate_post",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Book Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RelateIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/relations/backfill": {
+      "post": {
+        "tags": [
+          "relations"
+        ],
+        "summary": "Backfill",
+        "description": "Relates every book, one at a time. Stops (job `failed`) when the\nprovider runs out of quota; rerun it to continue where it stopped.",
+        "operationId": "backfill_admin_relations_backfill_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{book_id}/relations": {
+      "get": {
+        "tags": [
+          "relations"
+        ],
+        "summary": "Relations",
+        "operationId": "relations_books__book_id__relations_get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Book Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/concepts/search": {
+      "get": {
+        "tags": [
+          "concepts"
+        ],
+        "summary": "Search",
+        "description": "By label (English or Portuguese, or a label merged into the concept),\nalias, or the nearest label vectors: accents, case and punctuation do not\nmatter. `match` says which layer found each concept and `score` how well;\n`warnings` names a layer that failed (the answer then comes from the\nothers).",
+        "operationId": "search_concepts_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConceptSearchOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/concepts/{concept_id}/positions": {
+      "get": {
+        "tags": [
+          "concepts"
+        ],
+        "summary": "Positions",
+        "operationId": "positions_concepts__concept_id__positions_get",
+        "parameters": [
+          {
+            "name": "concept_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Concept Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2000,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PositionsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/concepts/{concept_id}/debate": {
+      "get": {
+        "tags": [
+          "concepts"
+        ],
+        "summary": "Debate",
+        "operationId": "debate_concepts__concept_id__debate_get",
+        "parameters": [
+          {
+            "name": "concept_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Concept Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebateOut"
                 }
               }
             }
@@ -1324,6 +1872,153 @@
   },
   "components": {
     "schemas": {
+      "AnnotateIn": {
+        "properties": {
+          "force": {
+            "type": "boolean",
+            "title": "Force",
+            "default": false
+          },
+          "paths": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paths"
+          }
+        },
+        "type": "object",
+        "title": "AnnotateIn"
+      },
+      "AnnotatedClaimOut": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "text_pt": {
+            "type": "string",
+            "title": "Text Pt"
+          },
+          "stance": {
+            "type": "string",
+            "title": "Stance"
+          },
+          "speaker": {
+            "type": "string",
+            "title": "Speaker"
+          },
+          "speaker_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speaker Name"
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          },
+          "concepts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Concepts",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "text_pt",
+          "stance",
+          "speaker",
+          "quote"
+        ],
+        "title": "AnnotatedClaimOut"
+      },
+      "AnnotatedConceptOut": {
+        "properties": {
+          "label_en": {
+            "type": "string",
+            "title": "Label En"
+          },
+          "label_pt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Pt"
+          },
+          "fragments": {
+            "type": "integer",
+            "title": "Fragments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label_en",
+          "fragments"
+        ],
+        "title": "AnnotatedConceptOut"
+      },
+      "AnnotationsOut": {
+        "properties": {
+          "book_id": {
+            "type": "integer",
+            "title": "Book Id"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RunOut"
+            },
+            "type": "array",
+            "title": "Runs"
+          },
+          "fragments": {
+            "$ref": "#/components/schemas/FragmentCountsOut"
+          },
+          "concepts": {
+            "items": {
+              "$ref": "#/components/schemas/AnnotatedConceptOut"
+            },
+            "type": "array",
+            "title": "Concepts"
+          },
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/AnnotatedClaimOut"
+            },
+            "type": "array",
+            "title": "Claims"
+          }
+        },
+        "type": "object",
+        "required": [
+          "book_id",
+          "runs",
+          "fragments",
+          "concepts",
+          "claims"
+        ],
+        "title": "AnnotationsOut"
+      },
       "BookDetail": {
         "properties": {
           "id": {
@@ -1664,6 +2359,311 @@
         "title": "CandidateOut",
         "description": "A Gutendex result — outside the acervo until someone ingests it."
       },
+      "ClaimConceptOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "label_en": {
+            "type": "string",
+            "title": "Label En"
+          },
+          "label_pt": {
+            "type": "string",
+            "title": "Label Pt",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label_en"
+        ],
+        "title": "ClaimConceptOut"
+      },
+      "ClaimOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "speaker": {
+            "type": "string",
+            "title": "Speaker"
+          },
+          "speaker_name": {
+            "type": "string",
+            "title": "Speaker Name",
+            "default": ""
+          },
+          "stance": {
+            "type": "string",
+            "title": "Stance"
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          },
+          "text_pt": {
+            "type": "string",
+            "title": "Text Pt"
+          },
+          "concepts": {
+            "items": {
+              "$ref": "#/components/schemas/ClaimConceptOut"
+            },
+            "type": "array",
+            "title": "Concepts",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "speaker",
+          "stance",
+          "quote",
+          "text_pt"
+        ],
+        "title": "ClaimOut",
+        "description": "A claim the annotation anchored in the passage (Fase 2): who holds it\n(`speaker`, `speaker_name` as recorded), what the passage does with it\n(`stance`), the literal `quote` it rests on, and the concepts it is about."
+      },
+      "ConceptMatchOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "label_en": {
+            "type": "string",
+            "title": "Label En"
+          },
+          "label_pt": {
+            "type": "string",
+            "title": "Label Pt",
+            "default": ""
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases",
+            "default": []
+          },
+          "books": {
+            "type": "integer",
+            "title": "Books",
+            "default": 0
+          },
+          "claims": {
+            "type": "integer",
+            "title": "Claims",
+            "default": 0
+          },
+          "match": {
+            "type": "string",
+            "title": "Match"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label_en",
+          "match",
+          "score"
+        ],
+        "title": "ConceptMatchOut"
+      },
+      "ConceptOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "label_en": {
+            "type": "string",
+            "title": "Label En"
+          },
+          "label_pt": {
+            "type": "string",
+            "title": "Label Pt",
+            "default": ""
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases",
+            "default": []
+          },
+          "books": {
+            "type": "integer",
+            "title": "Books",
+            "default": 0
+          },
+          "claims": {
+            "type": "integer",
+            "title": "Claims",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label_en"
+        ],
+        "title": "ConceptOut"
+      },
+      "ConceptSearchOut": {
+        "properties": {
+          "concepts": {
+            "items": {
+              "$ref": "#/components/schemas/ConceptMatchOut"
+            },
+            "type": "array",
+            "title": "Concepts"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "concepts"
+        ],
+        "title": "ConceptSearchOut"
+      },
+      "DebateOut": {
+        "properties": {
+          "concept": {
+            "$ref": "#/components/schemas/ConceptOut"
+          },
+          "relations": {
+            "items": {
+              "$ref": "#/components/schemas/DebateRelationOut"
+            },
+            "type": "array",
+            "title": "Relations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "concept",
+          "relations"
+        ],
+        "title": "DebateOut"
+      },
+      "DebateRelationOut": {
+        "properties": {
+          "relation": {
+            "type": "string",
+            "title": "Relation"
+          },
+          "a": {
+            "$ref": "#/components/schemas/DebateSideOut"
+          },
+          "b": {
+            "$ref": "#/components/schemas/DebateSideOut"
+          },
+          "quote_a": {
+            "type": "string",
+            "title": "Quote A"
+          },
+          "quote_b": {
+            "type": "string",
+            "title": "Quote B"
+          },
+          "note_pt": {
+            "type": "string",
+            "title": "Note Pt",
+            "default": ""
+          },
+          "echo_score": {
+            "type": "number",
+            "title": "Echo Score"
+          }
+        },
+        "type": "object",
+        "required": [
+          "relation",
+          "a",
+          "b",
+          "quote_a",
+          "quote_b",
+          "echo_score"
+        ],
+        "title": "DebateRelationOut"
+      },
+      "DebateSideOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "text_pt": {
+            "type": "string",
+            "title": "Text Pt"
+          },
+          "stance": {
+            "type": "string",
+            "title": "Stance"
+          },
+          "speaker": {
+            "type": "string",
+            "title": "Speaker"
+          },
+          "speaker_name": {
+            "type": "string",
+            "title": "Speaker Name",
+            "default": ""
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          },
+          "book_id": {
+            "type": "integer",
+            "title": "Book Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "author": {
+            "type": "string",
+            "title": "Author"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "path",
+          "text_pt",
+          "stance",
+          "speaker",
+          "quote",
+          "book_id",
+          "title",
+          "author"
+        ],
+        "title": "DebateSideOut"
+      },
       "DiscoverOut": {
         "properties": {
           "query": {
@@ -1805,6 +2805,15 @@
             "type": "array",
             "title": "Divisions",
             "default": []
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Non-empty when the query is only stopwords in some languages of the books searched: titles in those languages cannot match it.",
+            "default": []
           }
         },
         "type": "object",
@@ -1883,6 +2892,22 @@
         ],
         "title": "EchoesOut"
       },
+      "FragmentCountsOut": {
+        "properties": {
+          "ok": {
+            "type": "integer",
+            "title": "Ok",
+            "default": 0
+          },
+          "error": {
+            "type": "integer",
+            "title": "Error",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "FragmentCountsOut"
+      },
       "FragmentOut": {
         "properties": {
           "book_id": {
@@ -1922,6 +2947,12 @@
             "title": "Anchor",
             "default": ""
           },
+          "indexable": {
+            "type": "boolean",
+            "title": "Indexable",
+            "description": "False for a fragment kept out of the search index (a title, an epigraph); only listed by `/fragments?division=`.",
+            "default": true
+          },
           "neighbours": {
             "anyOf": [
               {
@@ -1935,6 +2966,21 @@
               }
             ],
             "title": "Neighbours"
+          },
+          "claims": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ClaimOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claims",
+            "description": "The claims anchored in this fragment. Only with claims=true on the citation route: [] when it was not annotated, null when not asked for."
           }
         },
         "type": "object",
@@ -2064,7 +3110,13 @@
           "reindex",
           "backfill",
           "link",
-          "graph_rebuild"
+          "graph_rebuild",
+          "annotate",
+          "annotate_backfill",
+          "resolve_concepts",
+          "relate",
+          "relate_backfill",
+          "project_mind"
         ],
         "title": "JobKind"
       },
@@ -2401,6 +3453,21 @@
             ],
             "title": "Notes",
             "description": "Cited source footnotes. Only with notes=true."
+          },
+          "claims": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ClaimOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claims",
+            "description": "The claims anchored in this passage. Only with claims=true: [] when the passage was not annotated; null when not asked for, or when reading them failed (then `warnings` says so)."
           }
         },
         "type": "object",
@@ -2419,6 +3486,401 @@
         ],
         "title": "PassageOut"
       },
+      "PositionClaimOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "text_pt": {
+            "type": "string",
+            "title": "Text Pt"
+          },
+          "stance": {
+            "type": "string",
+            "title": "Stance"
+          },
+          "speaker": {
+            "type": "string",
+            "title": "Speaker"
+          },
+          "speaker_name": {
+            "type": "string",
+            "title": "Speaker Name",
+            "default": ""
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "path",
+          "text_pt",
+          "stance",
+          "speaker",
+          "quote"
+        ],
+        "title": "PositionClaimOut"
+      },
+      "PositionOut": {
+        "properties": {
+          "author": {
+            "type": "string",
+            "title": "Author"
+          },
+          "book_id": {
+            "type": "integer",
+            "title": "Book Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/PositionClaimOut"
+            },
+            "type": "array",
+            "title": "Claims"
+          }
+        },
+        "type": "object",
+        "required": [
+          "author",
+          "book_id",
+          "title",
+          "claims"
+        ],
+        "title": "PositionOut"
+      },
+      "PositionsOut": {
+        "properties": {
+          "concept": {
+            "$ref": "#/components/schemas/ConceptOut"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/PositionOut"
+            },
+            "type": "array",
+            "title": "Positions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "concept",
+          "positions"
+        ],
+        "title": "PositionsOut"
+      },
+      "RelateIn": {
+        "properties": {
+          "force": {
+            "type": "boolean",
+            "title": "Force",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "RelateIn"
+      },
+      "RelationOut": {
+        "properties": {
+          "relation": {
+            "type": "string",
+            "title": "Relation"
+          },
+          "echo_score": {
+            "type": "number",
+            "title": "Echo Score"
+          },
+          "note_pt": {
+            "type": "string",
+            "title": "Note Pt",
+            "default": ""
+          },
+          "a": {
+            "$ref": "#/components/schemas/RelationSideOut"
+          },
+          "b": {
+            "$ref": "#/components/schemas/RelationSideOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "relation",
+          "echo_score",
+          "a",
+          "b"
+        ],
+        "title": "RelationOut"
+      },
+      "RelationRunOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "prompt_version": {
+            "type": "string",
+            "title": "Prompt Version"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "pairs_total": {
+            "type": "integer",
+            "title": "Pairs Total",
+            "default": 0
+          },
+          "pairs_done": {
+            "type": "integer",
+            "title": "Pairs Done",
+            "default": 0
+          },
+          "pairs_failed": {
+            "type": "integer",
+            "title": "Pairs Failed",
+            "default": 0
+          },
+          "relations_kept": {
+            "type": "integer",
+            "title": "Relations Kept",
+            "default": 0
+          },
+          "relations_rejected": {
+            "type": "integer",
+            "title": "Relations Rejected",
+            "default": 0
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "provider",
+          "model",
+          "prompt_version",
+          "status"
+        ],
+        "title": "RelationRunOut"
+      },
+      "RelationSideOut": {
+        "properties": {
+          "book_id": {
+            "type": "integer",
+            "title": "Book Id"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "text_pt": {
+            "type": "string",
+            "title": "Text Pt"
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote"
+          }
+        },
+        "type": "object",
+        "required": [
+          "book_id",
+          "path",
+          "text_pt",
+          "quote"
+        ],
+        "title": "RelationSideOut"
+      },
+      "RelationsOut": {
+        "properties": {
+          "book_id": {
+            "type": "integer",
+            "title": "Book Id"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RelationRunOut"
+            },
+            "type": "array",
+            "title": "Runs"
+          },
+          "relations": {
+            "items": {
+              "$ref": "#/components/schemas/RelationOut"
+            },
+            "type": "array",
+            "title": "Relations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "book_id",
+          "runs",
+          "relations"
+        ],
+        "title": "RelationsOut"
+      },
+      "ResolveConceptsIn": {
+        "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "title": "Dry Run",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "ResolveConceptsIn"
+      },
+      "RunOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "prompt_version": {
+            "type": "string",
+            "title": "Prompt Version"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "fragments_total": {
+            "type": "integer",
+            "title": "Fragments Total",
+            "default": 0
+          },
+          "fragments_done": {
+            "type": "integer",
+            "title": "Fragments Done",
+            "default": 0
+          },
+          "fragments_failed": {
+            "type": "integer",
+            "title": "Fragments Failed",
+            "default": 0
+          },
+          "concepts_kept": {
+            "type": "integer",
+            "title": "Concepts Kept",
+            "default": 0
+          },
+          "claims_kept": {
+            "type": "integer",
+            "title": "Claims Kept",
+            "default": 0
+          },
+          "quotes_rejected": {
+            "type": "integer",
+            "title": "Quotes Rejected",
+            "default": 0
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "provider",
+          "model",
+          "prompt_version",
+          "status"
+        ],
+        "title": "RunOut"
+      },
       "SearchOut": {
         "properties": {
           "question": {
@@ -2427,7 +3889,8 @@
           },
           "took_ms": {
             "type": "integer",
-            "title": "Took Ms"
+            "title": "Took Ms",
+            "description": "Time of the search itself (strategies, fusion, hydration, rerank). Reading the claims (claims=true) is not included: measure it on the client's clock."
           },
           "candidates": {
             "type": "integer",

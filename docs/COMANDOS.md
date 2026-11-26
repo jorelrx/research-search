@@ -172,8 +172,17 @@ curl -s localhost:8000/health
  "dense":{"fragments":"ok","books":"ok"}}
 ```
 
-`models.reranker` fica `"deferred"` até a primeira busca com `rerank=true` (ou
-`PRELOAD_RERANKER=true` no `.env`, que carrega no boot). `dense` amostra 256
+`models.embedder` é `"loaded"` só quando o BGE-M3 está **de fato** na memória
+(antes dizia `loaded` sempre que havia um container). O lifespan aquece o
+modelo antes de aceitar conexão — uma `encode_query("warm-up")`, ~15–25 s de
+subida a mais —, então a primeira busca não paga a carga (medido em
+2026-11-26: primeira busca depois da subida em 0,49 s, contra 11,4 s frio na
+dev em 2026-11-25). `WARMUP=0` (ou `false`) desliga; uma falha no aquecimento
+vira aviso no log e a subida continua fria. `models.reranker` fica
+`"deferred"` até o cross-encoder carregar: na primeira busca com
+`rerank=true`, ou no boot com `PRELOAD_RERANKER=true`, que agora também pontua
+um par de aquecimento (antes só construía o objeto e o modelo carregava no
+primeiro pedido). `dense` amostra 256
 pontos por coleção (`fragments` e `books` separadas) e usa os mesmos
 veredictos de `acervo infra status`: `ok`, `DEAD`, `N/256` ou `empty`.
 
@@ -309,6 +318,7 @@ Devolve `{"book_id": 2680, "divisions": [...]}` — a mesma forma de nó que
 |---|---|
 | `path` (path) | O endereço canônico do fragmento (ex. `9.f3` — divisão 9, fragmento 3). |
 | `radius` (padrão 1, 0–5) | Quantos fragmentos vizinhos (antes e depois) trazer junto. `0` omite `neighbours`. |
+| `claims` (padrão `false`) | `claims=true` inclui `claims`: as afirmações anotadas no fragmento, a mesma forma de `GET /search?claims=true`. `[]` quando o fragmento não foi anotado; `null` sem o parâmetro. |
 
 O endpoint de citação: um agente que guardou um `path` de uma resposta de
 busca usa isto para reler o trecho exato depois.
@@ -338,11 +348,15 @@ não paga por um.
 | `language` | Filtra por idioma. |
 | `role` | Filtra pelo `role` semântico (`content`, `preface`, `introduction`, …). |
 | `voice` | Filtra por quem "fala" (`author`, `translator`, `editor`…). |
+| `division` | O path de uma divisão do **único** `book` pedido: todos os fragmentos dela e das subdivisões, **indexáveis ou não** (um título ou epígrafe fora do índice faz parte do capítulo), em ordem de leitura. Sem exatamente um `book` → `422` (`division needs exactly one book`); divisão que não existe no livro → `404`. Sem `division`, só os indexáveis, como sempre. |
 | `limit` (padrão 50, máx 500) | Tamanho da página. |
 | `offset` (padrão 0) | Deslocamento da página. |
 
+Cada item traz `indexable` (`false` só aparece com `division=`).
+
 ```bash
 curl -s "localhost:8000/fragments?book=2680&limit=2"
+curl -s "localhost:8001/fragments?book=57628&division=2.2.24&limit=500"   # um capítulo inteiro
 ```
 
 ```json
@@ -399,8 +413,14 @@ curl -s "localhost:8000/divisions/search?q=book&book=2680"
 ```json
 {"query":"book","divisions":[
   {"book_id":2680,"book_title":"Meditations","path":"5","title":"THE FIRST BOOK","rank":0.0608}
-]}
+],"warnings":[]}
 ```
+
+`warnings` avisa quando `q` é **só stopwords** em alguma das configurações de
+busca textual dos livros no escopo (o idioma principal de cada um):
+`"q has only stopwords in english: titles in those languages cannot match it"`
+— `will` em inglês, por exemplo, nunca casa um título, e sem o aviso a lista
+vazia pareceria falta de capítulo. Status `200` de sempre.
 
 ### `GET /search` — a pergunta em si
 
@@ -415,10 +435,11 @@ curl -s "localhost:8000/divisions/search?q=book&book=2680"
 | `voice` | Filtra por quem "fala". |
 | `top` | Quantas passagens retornar (padrão `DEFAULT_TOP` do `.env`, `8`). |
 | `excerpt` (padrão 120) | Palavras por passagem; `0` devolve o fragmento inteiro. |
-| `rerank` (padrão `false`) | Reordena com o cross-encoder `bge-reranker-v2-m3`. ~3x mais lento; a primeira chamada do processo paga o carregamento do modelo (~20s) a menos que `PRELOAD_RERANKER=true`. |
+| `rerank` (padrão `false`) | Reordena com o cross-encoder `bge-reranker-v2-m3`, sobre `RERANK_CANDIDATES` (12) passagens. ~11 s por busca nesta CPU (int8, 16 threads; eram ~70 s com fp32 e 40 candidatos); a primeira chamada do processo paga o carregamento do modelo (~20s) a menos que `PRELOAD_RERANKER=true`. |
 | `explain` (padrão `false`) | Inclui `strategies`: o score bruto de cada estratégia que achou aquela passagem. |
 | `neighbours` (padrão `false`) | Inclui os fragmentos vizinhos de cada passagem. |
 | `notes` (padrão `false`) | Inclui notas de rodapé citadas nas três primeiras passagens, com `label` e `text`. |
+| `claims` (padrão `false`) | `claims=true` inclui, em cada passagem (nunca nos vizinhos), `claims: [{id, speaker, speaker_name, stance, quote, text_pt, concepts: [{id, label_en, label_pt}]}]` — as afirmações que a anotação ancorou no fragmento. Uma consulta ao Postgres para todas as passagens, sem Neo4j e sem modelo. `[]` = passagem não anotada; `null` = não pedido, ou a leitura falhou (então vem um `warnings` `"claims: …"` e o status continua o da busca). `speaker_name` vem como gravado. |
 
 ```bash
 curl -s "localhost:8000/search?q=what+is+justice%3F&book=55201&top=1"
@@ -433,6 +454,10 @@ curl -s "localhost:8000/search?q=what+is+justice%3F&book=55201&top=1"
    "role":"content","language":"en","score":0.0352,
    "rerank_score":null,"strategies":null,"neighbours":null}]}
 ```
+
+`took_ms` mede só a busca (`SearchAcervo`: estratégias, fusão, hidratação,
+rerank). A leitura das afirmações de `claims=true` não entra nele: meça-a no
+relógio do cliente.
 
 **O contrato 503.** `SearchAcervo` devolve a mesma lista vazia tanto para
 "nada bate com a pergunta" quanto para "toda estratégia falhou" (Qdrant fora
@@ -743,12 +768,25 @@ ficam. Rode depois de anotar, resolver ou relacionar. O
 
 ### `GET /concepts/search?q=<texto>&limit=<N>` — achar um conceito
 
-Casa o texto, sem acento, caixa nem pontuação, contra o rótulo, os aliases e
-os rótulos já fundidos no conceito: igualdade primeiro, depois prefixo; mais
-livros e mais afirmações primeiro. `q` vazio, ou só pontuação, é 422.
+Três camadas, sem LLM (a pergunta é codificada pelo BGE-M3, como em
+`/search`). Sem acento, caixa nem pontuação:
+
+| `match` | O que casou | `score` |
+|---|---|---|
+| `label` | o rótulo em inglês (`concept.key`), em português (`label_pt_key`) ou um rótulo fundido no conceito | 1,0 igual · 0,5 prefixo |
+| `alias` | um alias | 0,9 igual · 0,4 prefixo |
+| `vector` | o vetor do rótulo em `concepts_<versão>`, a partir de `CONCEPT_SEARCH_MIN_SCORE` | o cosseno |
+
+Cada conceito aparece uma vez, com o melhor score; ordem por score, depois
+mais livros, mais afirmações, id. A resposta é
+`{"concepts": [ConceptOut + "match" + "score"], "warnings": [...]}`:
+com o Qdrant fora (ou a coleção ausente), as camadas léxicas respondem `200`
+e `warnings` traz `"concepts: vector search unavailable: …"`. `q` vazio, ou
+só pontuação, é 422 (`q has no letter or digit to search for`).
 
 ```bash
 curl -s "localhost:8001/concepts/search?q=livre-arbítrio&limit=3"
+curl -s "localhost:8001/concepts/search?q=vontade&limit=3"     # Will / Volition pelo rótulo português
 ```
 
 ### `GET /concepts/{id}/positions?limit=<N>` — quem sustenta o quê
@@ -756,7 +794,10 @@ curl -s "localhost:8001/concepts/search?q=livre-arbítrio&limit=3"
 As afirmações sobre o conceito, agrupadas por quem sustenta a posição, por
 livro: as do autor sob os autores do livro, as de `quoted`, `editor` e
 `translator` sob o nome citado, as de personagem sob o autor do livro (com
-`speaker: "character"`). Um id fundido responde **308** para o conceito
+`speaker: "character"`). O `author` de cada grupo (e de cada lado de
+`/debate`) passa por `unify_names`: "G. T. Fechner", "Fechner" e "Gustav
+Fechner" são um grupo só; nome de duas pessoas ou sobrenome ambíguo ficam
+separados. O `speaker_name` de cada afirmação continua como gravado. Um id fundido responde **308** para o conceito
 sobrevivente; id desconhecido, 404.
 
 ### `GET /concepts/{id}/debate?limit=<N>` — o debate
@@ -905,6 +946,70 @@ configuração, mede, e apaga (`--keep` preserva). A coleção de produção nun
 tocada.
 
 Resultados registrados em `docs/medicoes/`.
+
+### Os temas do canal, pela HTTP — `tools/evaluate_themes.py`
+
+Ao contrário das duas acima, mede **pela API** que está no ar (`--api`, padrão
+`127.0.0.1:API_PORT`; recusa, saída 2, uma API de outra `ACERVO_VERSION`).
+Gabarito: `tests/gold/themes/themes.json`, 20 temas, cada um com o livro, uma
+âncora literal, a pergunta em português (`pt`), uma afirmação no idioma do
+livro (`en`) e as chaves de conceito `pt`/`en`. Não guarda `paths`: a âncora
+se resolve a cada execução por `GET /fragments` (saída 1 se alguma não achar
+fragmento).
+
+```bash
+python tools/evaluate_themes.py                                  # pt, en, pt+book, en+book e a rota por conceito
+python tools/evaluate_themes.py --rerank --only pt+rerank,en+rerank
+python tools/evaluate_themes.py --concepts-only --show-concepts  # rota por conceito, com match/score de cada chave
+python tools/evaluate_themes.py --claims --only en,en+book        # o custo de claims=true no relógio do cliente
+python tools/evaluate_themes.py --out docs/medicoes/x.txt --append
+```
+
+Relata trecho@1/@3/@8, MRR (top-8), capítulo@8, livro@1 e p50/p95 em
+segundos de relógio do cliente; a rota por conceito (`/concepts/search` →
+`/positions`) com as chaves `pt` e com as `en`. `--json`, `--timeout`.
+
+### O cross-encoder, variante por variante — `tools/measure_rerank.py`
+
+```bash
+python tools/measure_rerank.py --http --variants V0,V1,V2,V3,V4,V5,V6 --out docs/medicoes/2026-11-26-rerank-latencia.txt
+python tools/measure_rerank.py --variants V0,C1 --custom "C1:max_length=512,precision=int8,candidates=24"
+```
+
+Por tema (a pergunta `en`), `GET /search?top=<candidatos>&excerpt=0` dá a
+lista que o cross-encoder veria; cada variante é um `BgeReranker` com os
+overrides, aquecido, cronometrado em `score()` dentro do processo. Relata
+p50/p95, trecho@1, trecho@8, MRR e concordância de top-1 com `V0`. `--http`
+cronometra também `GET /search?rerank=true` na API (a configuração do
+processo). Só leitura na API.
+
+### Testes que escrevem — `tools/test_instance.py`
+
+```powershell
+$env:ACERVO_VERSION = '0.0.98'
+python tools/test_instance.py up      # database acervo_v0_0_98, schema, coleções *_v0_0_98
+python -m pytest -q -m live tests/test_concepts_isolated_live.py
+python tools/test_instance.py down    # DROP DATABASE ... WITH (FORCE), coleções, nós v='0.0.98'
+Remove-Item Env:ACERVO_VERSION
+```
+
+Só aceita versões `0.0.*` (saída 2 sem abrir conexão para 1.0, 1.0.1, 1.1.0).
+A fixture `isolated_instance` pula os testes que escrevem quando
+`ACERVO_VERSION` não é `0.0.98`.
+
+### Variáveis novas (Fase 4a)
+
+| Variável | Padrão | O que faz |
+|---|---|---|
+| `CONCEPT_SEARCH_MIN_SCORE` | `0.60` | Cosseno mínimo para um vetor de rótulo contar em `/concepts/search` (`match: "vector"`). Calibrado em `docs/medicoes/2026-11-26-busca-de-conceitos.txt`. |
+| `CONCEPT_SEARCH_VECTOR_LIMIT` | `20` | Quantos conceitos vivos a camada vetorial junta (paginando por cima dos pontos de conceitos fundidos). |
+| `RERANK_MAX_LENGTH` | `1024` | Tokens por par (pergunta, passagem) no cross-encoder. |
+| `RERANK_BATCH` | `8` | Pares por forward pass. Os lotes vão ordenados por tamanho; os scores voltam na ordem de entrada. |
+| `RERANK_PRECISION` | `int8` | `fp32`, `bf16` ou `int8` (quantização dinâmica das camadas Linear). Outro valor recusa a subida. |
+| `RERANK_THREADS` | `16` | Threads do torch (0 = padrão do torch). Vale para o processo inteiro, BGE-M3 incluído. |
+| `RERANK_CANDIDATES` | `12` | Quantas passagens o cross-encoder pontua (era 40). Medido em `docs/medicoes/2026-11-26-rerank-latencia.txt`: ~11 s por busca na CPU com int8, sem perda nos temas. |
+| `WARMUP` | ligado | `0`/`false` desliga o aquecimento do modelo no lifespan. |
+
 
 > **`tools/avaliar_busca.py` está quebrado e superado.** Ele consulta `FROM
 > fragmento WHERE indexavel` — o esquema em português de antes do refactor

@@ -172,6 +172,56 @@ before/after any parsing heuristic change; only `--update` when the diff is expe
 to all of them** — to refresh the corpus after an intended change, pass the
 manifest's ids to `--ids`.
 
+**Theme harness** — os 20 temas do canal, medidos **pela HTTP** (Fase 4a):
+
+```bash
+python tools/evaluate_themes.py                                  # pt, en, pt+book, en+book + rota por conceito
+python tools/evaluate_themes.py --rerank --only pt+rerank,en+rerank
+python tools/evaluate_themes.py --concepts-only --show-concepts  # só a rota por conceito, com match/score
+python tools/evaluate_themes.py --claims --only en,en+book --out m.txt --append
+```
+
+Gabarito: `tests/gold/themes/themes.json` (`"source": "claude-draft"`), um
+arquivo só, com `book`, `anchor`, `pt`, `en` e `concept_keys.pt`/`.en` por tema.
+**Não guarda `paths`:** a âncora é resolvida a cada execução contra
+`GET /fragments` (palavra inteira, depois de `normalise`, pulando índice,
+sumário e notas), então re-fragmentar não invalida o gabarito — e uma âncora
+que não acha fragmento nenhum para a execução (saída 1). Mede trecho@1/@3/@8,
+MRR sobre o top-8, capítulo@8, livro@1 e p50/p95 do **relógio do cliente**; a
+rota por conceito (`/concepts/search?limit=3` → `/positions`) acerta quando
+uma afirmação do livro-alvo está num fragmento da âncora, e roda duas vezes,
+com as chaves `pt` e com as `en`. `--claims` põe `claims=true` em toda busca.
+Recusa (saída 2) uma API de outra versão. n = 20: um tema vale 5 pp, margem
+±11 pp. `tools/measure_rerank.py` usa o mesmo gabarito para medir variantes
+do cross-encoder dentro do processo (ver "Rerank").
+
+**Instância de teste** — os testes live que **escrevem** rodam num acervo
+descartável, nunca na 1.1.0:
+
+```powershell
+$env:ACERVO_VERSION = '0.0.98'
+python tools/test_instance.py up      # database acervo_v0_0_98, schema, coleções *_v0_0_98
+python -m pytest -q -m live tests/test_concepts_isolated_live.py
+python tools/test_instance.py down    # DROP DATABASE ... WITH (FORCE), coleções, nós v='0.0.98'
+Remove-Item Env:ACERVO_VERSION
+```
+
+`tools/test_instance.py` recusa (saída 2, sem abrir conexão) toda versão que
+não comece por `0.0.`. A fixture `isolated_instance` (`tests/conftest.py`)
+pula o teste quando `ACERVO_VERSION` não é `0.0.98`: os testes de
+`tests/test_concepts_isolated_live.py` (conceitos sintéticos, `label_pt_key`,
+`claims_for`, unificação de nomes) nunca gravam na 1.1.0. Os testes live
+antigos que gravam (`test_annotation_repository_live.py`,
+`test_relation_repository_live.py`…) ainda não foram movidos para ela.
+
+**`openapi.json`** é versionado e conferido por
+`tests/test_openapi_contract.py` (os campos do contrato com o forge e a
+igualdade com `app.openapi()`). Depois de mudar uma rota ou um schema:
+
+```powershell
+python -c "import json; from presentation.api.main import app; open('openapi.json','w',encoding='utf-8',newline='\n').write(json.dumps(app.openapi(), indent=2, ensure_ascii=False) + '\n')"
+```
+
 ## Parsing (`domain/parsing` + `infrastructure/parsing`)
 
 `GutenbergParser` (`infrastructure/parsing/gutenberg_parser.py`) implements
@@ -747,9 +797,81 @@ para o forge.
   pulada, nunca vira nó vazio. `tests/test_mind_derivable_live.py` prova que
   projetar duas vezes dá o mesmo grafo.
 - **Leitura para o forge** (`ConceptReader`, `/concepts/search`,
-  `/concepts/{id}/positions`, `/concepts/{id}/debate`). Só Postgres:
-  respondem com o Neo4j fora (`test_concept_routes_do_not_touch_neo4j`). Id
+  `/concepts/{id}/positions`, `/concepts/{id}/debate`). Sem Neo4j:
+  respondem com ele fora (`test_concept_routes_do_not_touch_neo4j`). Id
   fundido → 308 para o sobrevivente.
+- **`/concepts/search` em três camadas** (`SearchConcepts`,
+  `application/annotation/search_concepts.py`; regras puras em
+  `domain/annotation/concept_search.py`). Nenhuma LLM (D1); a pergunta é
+  codificada pelo BGE-M3, como em `/search`.
+  1. **Rótulo** (`match: "label"`): `concept_key` da pergunta igual a
+     `concept.key` (inglês), a `concept.label_pt_key` (português) ou a uma
+     chave fundida (`concept_merge.key`) — score 1,0; prefixo, 0,5.
+  2. **Alias** (`"alias"`): igual a `concept_alias.key`, 0,9; prefixo, 0,4.
+  3. **Vetor** (`"vector"`): os vizinhos densos do rótulo em
+     `concepts_<versão>`, score = cosseno, a partir de
+     `CONCEPT_SEARCH_MIN_SCORE`, até `CONCEPT_SEARCH_VECTOR_LIMIT` conceitos
+     vivos.
+
+  Um conceito achado por várias camadas fica com o melhor score (empate:
+  rótulo > alias > vetor); ordem por score, livros, afirmações, id. Por isso
+  "sensação" não devolve mais Free will em 1º (um prefixo de alias, 0,4, fica
+  abaixo de rótulo exato e de vizinho denso). Resposta: `ConceptOut` +
+  `match` + `score`, e `warnings`: Qdrant fora ou coleção ausente vira
+  `"concepts: vector search unavailable: …"` com as camadas léxicas
+  respondendo 200, nunca 503. Pergunta sem letra nem dígito: 422 antes de
+  codificar.
+  - **`label_pt_key`** é `concept_key(label_pt)` calculado **em Python** e
+    guardado (coluna aditiva em `concept`, índice `text_pattern_ops`): o
+    `lower(unaccent(...))` do Postgres difere do Python em ligaduras (æ, œ)
+    e em ß. `AnnotationRepository` o grava nos dois pontos que escrevem
+    `label_pt`; `backfill_label_pt_keys()` preenche o que é NULL e
+    `provision()` o chama depois do schema. O leitor usa
+    `coalesce(label_pt_key, '')`.
+  - **Pontos fora de conceito vivo.** Os vetores de rótulo só se sincronizam
+    dentro de `ResolveConcepts`; entre uma resolução e outra a coleção tem
+    pontos de conceitos fundidos (e conceito novo fica sem ponto — a camada
+    léxica cobre). Cada página de vizinhos passa por `canonical_many`
+    (fundido → sobrevivente, id sem rastro → descartado) e a busca pede a
+    próxima página (até 5) até juntar `vector_limit` conceitos vivos.
+  - Índices novos (aditivos): `concept_label_pt_key`, `concept_key_prefix`,
+    `concept_alias_key_prefix`, `concept_merge_key_prefix`,
+    `fragment_concept_concept (concept_id, book_id)` e
+    `claim_concept_concept (concept_id)` — os dois últimos servem também a
+    `/positions`, `/debate` e `claims_for`. As contagens de livros e
+    afirmações são um `GROUP BY` sobre os candidatos, não subconsulta
+    correlacionada.
+- **As afirmações na leitura** (spec 6.4). `GET /search?…&claims=true` e
+  `GET /books/{id}/fragments/{path}?claims=true` devolvem, por passagem,
+  `claims: [{id, speaker, speaker_name, stance, quote, text_pt, concepts:
+  [{id, label_en, label_pt}]}]` — `ConceptReader.claims_for`, **uma**
+  consulta para todas as passagens, só Postgres, nunca os vizinhos. `[]` =
+  fragmento não anotado; `null` = não pedido, ou a leitura falhou (então
+  `warnings` traz `"claims: …"` e o status é o da busca). `speaker_name` vem
+  como gravado. `took_ms` continua medindo só o `SearchAcervo`: o custo de
+  `claims=true` se mede no relógio do cliente.
+- **Segunda passada da resolução** (`same_label_pt_pairs`,
+  `domain/annotation/resolution.py`). Conceitos distintos com o mesmo
+  `concept_key(label_pt)` ("vontade": Will e Volition) entram nos pares de
+  `ResolveConcepts`, com o cosseno de `ConceptNeighbours.similarity`. Nunca
+  se fundem só pelo rótulo: ≥ `merge_score` funde por vetor; abaixo disso vão
+  ao juiz **mesmo abaixo de `judge_min`**. `ask_judge=False` não chama o juiz
+  nem grava veredito e conta os que iriam em `pending_judge` (contador
+  `label_pt_pairs` ao lado); `tools/measure_concepts.py --dry-run --no-judge`
+  usa isso e mantém o `judge_min` das settings.
+- **Um nome por pessoa** (`unify_names`, `domain/thoughts/mind.py`). Função
+  pura sobre a contagem de `speaker_name` (forma de leitura) mais os autores
+  de catálogo: mesma chave; nomes do meio (mesma primeira e última palavra);
+  iniciais ("G. T. Fechner") e sobrenome sozinho ("Edwards") só quando há um
+  único grupo possível; nome de duas pessoas ("Volkmann e Fechner", `&`,
+  `;`) e sobrenome ambíguo ("Mill") ficam como estão. Canônico: o nome de
+  catálogo, senão o nome de 2+ palavras mais curto. Vale no grafo
+  (`ProjectMind` → `spoken_by(..., aliases)`) e no `author` de `/positions` e
+  `/debate` (`NameAliases`, `infrastructure/persistence/postgres/repositories/
+  name_aliases.py`: recalcula só quando muda `count(*), max(id)` das
+  afirmações nomeadas — um nome novo é unificado na próxima leitura, sem
+  job). O `speaker_name` das afirmações devolvidas fica como gravado.
+  Tradução de nome ("Plato" × "Platão") fica de fora.
 - **Corte da Fase 3:** concordância humana ≥ 80% numa amostra de 40 relações
   (`tools/audit_relations.py`, planilhas em `tests/gold/relations/`).
   **Atingido em 2026-11-25** com o `r3`: 711 pares, 268 relações, 40/40 de
@@ -839,7 +961,8 @@ and genuinely noisy rankings; it is no longer the defence against cross-lingual
 drift. See `docs/medicoes/2026-07-31-ablacao-4-livros.txt` §3.
 
 **Rerank (`rerank=true`, opt-in).** `BgeReranker`
-(`infrastructure/embeddings/bge_reranker.py`) scores `rerank_candidates` (16)
+(`infrastructure/embeddings/bge_reranker.py`) scores `rerank_candidates` (12
+since 2026-11-26; it was 40, and 16 before that)
 hydrated passages **before** the cut to `top`, so it can promote what fusion
 buried. It drives `transformers` directly rather than FlagEmbedding's
 `FlagReranker`, which calls `tokenizer.prepare_for_model` — removed in
@@ -855,6 +978,26 @@ not, however, harmful: on top of the *current* default it improves top-3 (89% �
 configuration that recovers old-orthography questions (1/5 → 3/5). The earlier
 verdict that it "makes results worse" was measured on top of `dense+sparse+lexical`
 and did not survive being re-measured on top of what actually ships.
+
+**Rerank em segundos (Fase 4a, 2026-11-26).** Na CPU desta máquina (Ryzen 7
+5700X, torch `2.13.0+cpu`), 40 pares de até 1024 tokens em fp32 custavam ~70 s
+por busca — no modelo, não no caminho da API (`tools/measure_rerank.py`: V0
+dentro do processo 71 s = 70 s pela HTTP). Medido variante por variante nos 20
+temas: int8 (`torch.ao.quantization.quantize_dynamic` nas Linear) 71 → 40 s
+sem perda; lotes ordenados por tamanho (padding pago por lote, scores
+devolvidos na ordem de entrada) 71 → 53 s, idêntico; 16 threads ~10%; 512
+tokens perde 2 temas (descartado); bf16 é mais lento que fp32 neste CPU. Os
+padrões agora são `RERANK_PRECISION=int8`, `RERANK_CANDIDATES=12`,
+`RERANK_THREADS=16` (vale para o processo inteiro, BGE-M3 incluído),
+`RERANK_MAX_LENGTH=1024`, `RERANK_BATCH=8`: ~11 s por busca com o mesmo
+trecho@1 e MRR dos temas (75%, 0,80) e 95% de concordância de top-1 com a
+configuração antiga. **A meta de 5 s não foi alcançada na CPU** (o custo é
+~1 s por par; 8 candidatos dão ~9 s mas mudam o top-1 em 15% dos temas) — GPU
+ou outro modelo ficam para decisão do usuário. Ver
+`docs/medicoes/2026-11-26-rerank-latencia.txt`. O cache do `tools/evaluate.py
+--rerank` (`CachingReranker`) é chaveado também por `rerank_fingerprint`
+(modelo, comprimento, precisão, lote, ordenação, candidatos): mudar qualquer
+um recalcula os pares, nunca reaproveita um score de outra configuração.
 
 ### O contrato 503
 
@@ -874,6 +1017,33 @@ sobre a *cobertura* do acervo; "toda estratégia falhou" diz algo sobre a sua
   quebrado não é uma lacuna de cobertura.
 - **Sem avisos, só não bateu nada** → **200**, `passages: []`. É o único caso
   anexado a `dados/unanswered_questions.txt` (`container.log_unanswered`).
+
+### Leitura: um capítulo inteiro, stopwords, aquecimento (Fase 4a)
+
+- **`GET /fragments?book=<id>&division=<path>`** lista **todos** os fragmentos
+  da divisão e das subdivisões, indexáveis ou não (um título ou epígrafe fora
+  do índice faz parte do capítulo), em ordem de leitura
+  (`FragmentRepository.page(..., division=)`, `LIKE` com `%`/`_` escapados).
+  Exige exatamente um `book` (422) e uma divisão que exista nele (404). Sem
+  `division`, nada muda: só indexáveis. `FragmentOut.indexable` diz qual é qual.
+- **`GET /divisions/search`** ganha `warnings`: quando `q` é só stopwords na
+  configuração de busca textual de algum livro do escopo
+  (`DivisionRepository.stopword_configs`, `numnode(websearch_to_tsquery(...)) =
+  0`) — `will` em inglês nunca casa título, e a lista vazia não deve parecer
+  falta de capítulo.
+- **Aquecimento.** O lifespan chama `main._warm_up` depois de
+  `composition.build()` e antes de `_start_worker`: uma `encode_query` no
+  BGE-M3 e, com `PRELOAD_RERANKER`, um par no cross-encoder. Bloqueia a subida
+  (~15–25 s) de propósito: a API só aceita conexão já quente (medido em
+  2026-11-26: primeira busca 0,49 s depois da subida). Falha vira aviso no log.
+  `WARMUP=0` desliga. **`/health` ficou honesto:** `models.embedder` é
+  `"loaded"` só com o modelo na memória (`BgeM3.loaded`), e `models.reranker`
+  só com o cross-encoder carregado (`BgeReranker.loaded`).
+- **O teste live do lifespan (`tests/test_api_live.py`) exige a 8001
+  parada:** com ela de pé o processo do teste não pega o advisory lock da
+  versão, fica standby e `"worker": "running"` falha por desenho. Sequência:
+  fila vazia (`/jobs`) → parar a 8001 (pelo PID que escuta na porta, nunca
+  pelo nome: as duas APIs são `acervo-api.exe`) → o teste → subir a 8001.
 
 ## Versões do acervo: um banco por versão
 

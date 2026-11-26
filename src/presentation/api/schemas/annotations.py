@@ -45,13 +45,13 @@ class FragmentCountsOut(BaseModel):
     error: int = 0
 
 
-class ConceptOut(BaseModel):
+class AnnotatedConceptOut(BaseModel):
     label_en: str
     label_pt: str | None = None
     fragments: int
 
 
-class ClaimOut(BaseModel):
+class AnnotatedClaimOut(BaseModel):
     path: str
     text_pt: str
     stance: str
@@ -65,5 +65,5 @@ class AnnotationsOut(BaseModel):
     book_id: int
     runs: list[RunOut]
     fragments: FragmentCountsOut
-    concepts: list[ConceptOut]
-    claims: list[ClaimOut]
+    concepts: list[AnnotatedConceptOut]
+    claims: list[AnnotatedClaimOut]
