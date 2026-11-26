@@ -91,6 +91,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--themes", type=int, default=None, help="only the first N themes")
     parser.add_argument("--http", action="store_true",
                         help="also time GET /search?rerank=true per theme")
+    parser.add_argument("--reference", default="V0",
+                        help="the variant top-1 agreement is measured against (run it first)")
     parser.add_argument("--out", default=None, help="append the report here (UTF-8)")
     args = parser.parse_args(argv)
 
@@ -127,7 +129,8 @@ def main(argv: list[str] | None = None) -> int:
               f"{s.acervo_version}, commit {_commit()}, {len(themes)} temas (en), "
               f"modelo {s.reranker_model}, segundos = score() dentro do processo")
     lines.append(header)
-    lines.append(f"{'variant':8s} {'spec':60s} p50 s  p95 s  trecho@1 @8   MRR  top1=V0")
+    lines.append(f"{'variant':8s} {'spec':60s} p50 s  p95 s  trecho@1 @8   MRR  "
+                 f"top1={args.reference}")
     import torch
     default_threads = torch.get_num_threads()
     top1_v0: dict[str, tuple] = {}
@@ -148,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
             triples = [(h["book_id"], h["path"], h.get("breadcrumb", "")) for h in ordered]
             ranks.append(rank(triples, t["book"], anchors[t["id"]][0]))
             top1[t["id"]] = triples[0][:2] if triples else None
-        if name == "V0":
+        if name == args.reference:
             top1_v0 = top1
         agree = (sum(top1[k] == top1_v0.get(k) for k in top1) / len(top1)
                  if top1_v0 else float("nan"))

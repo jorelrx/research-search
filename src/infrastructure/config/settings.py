@@ -204,8 +204,12 @@ class Settings:
     # ever saw. Raising it to 40 is worth +2pp top-1 and +2pp recall@8 on the
     # opt-in path, at 2.5x the cross-encoder passes.
     # See docs/medicoes/2026-08-03-ablacao-19-livros.txt §6.
+    # 12 since 2026-11-26: 40 pairs of up to 1024 tokens cost ~70 s per
+    # request on this CPU; with int8 and 16 threads, 12 candidates keep the
+    # themes' passage@1 and MRR of 40 (75%, 0.80) with 95% top-1 agreement at
+    # ~11 s (docs/medicoes/2026-11-26-rerank-latencia.txt).
     rerank_candidates: int = field(
-        default_factory=lambda: _integer("RERANK_CANDIDATES", 40))
+        default_factory=lambda: _integer("RERANK_CANDIDATES", 12))
     # How the cross-encoder runs (Fase 4a, Task 4). `rerank_max_length`: tokens
     # per (question, passage) pair; `rerank_batch`: pairs per forward pass;
     # `rerank_precision`: fp32 | bf16 | int8 (dynamic quantisation of the
@@ -216,9 +220,13 @@ class Settings:
     rerank_max_length: int = field(
         default_factory=lambda: _integer("RERANK_MAX_LENGTH", 1024))
     rerank_batch: int = field(default_factory=lambda: _integer("RERANK_BATCH", 8))
+    # int8 and 16 threads since 2026-11-26 (measured: fp32 71 s -> int8 40 s
+    # at 40 candidates, same themes; 16 threads on 8 cores/16 logical ~10%;
+    # bf16 is slower than fp32 on this CPU). See
+    # docs/medicoes/2026-11-26-rerank-latencia.txt.
     rerank_precision: str = field(
-        default_factory=lambda: _text("RERANK_PRECISION", "fp32"))
-    rerank_threads: int = field(default_factory=lambda: _integer("RERANK_THREADS", 0))
+        default_factory=lambda: _text("RERANK_PRECISION", "int8"))
+    rerank_threads: int = field(default_factory=lambda: _integer("RERANK_THREADS", 16))
     # Measured 2026-07-31: a question in a language the corpus does not share
     # scored ~0.0004 across every candidate, while every answerable question
     # peaked above 0.71. The gap is wide enough for a blunt floor.

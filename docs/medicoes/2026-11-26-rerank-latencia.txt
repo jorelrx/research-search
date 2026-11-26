@@ -1,0 +1,1144 @@
+# Rerank em segundos (Fase 4a, Task 4) — 2026-11-26, acervo 1.1.0
+#
+# Hardware: AMD Ryzen 7 5700X (8 núcleos, 16 lógicos), GPU AMD Radeon RX 580 2048SP.
+# torch 2.13.0+cpu, cuda False, torch.get_num_threads() = 8, os.cpu_count() = 16.
+# Decisão: o torch do projeto é build de CPU, e trocar de torch (CUDA/DirectML/ONNX)
+# muda a dependência de todo o projeto — fora deste plano. A meta se persegue na CPU.
+#
+# Linha de base de qualidade (Step 2), antes de mudar a chave do cache:
+# tools/evaluate.py --rerank, commit 40967ce, .cache_evaluation/rerank.json reaproveitado
+# (nenhum par novo calculado; o cache de rankings foi recapturado: corpus de 29 livros).
+# Configuração de hoje: fp32, max_length 1024, lote 8, 40 candidatos.
+
+corpus: 29 books · 6375 indexable fragments
+
+==============================================================================
+OVERALL
+==============================================================================
+config               top-1   top-3  recall@8     MRR
+dense                 42%    51%      60%   0.475
+sparse                59%    68%      74%   0.643
+lexical               72%    73%      74%   0.725
+dense+sparse          52%    63%      70%   0.582
+dense+lexical         74%    85%      91%   0.798
+sparse+lexical        75%    80%      85%   0.780
+all (no floor)        72%    83%      86%   0.772
+all                   72%    83%      86%   0.772
+all sparse w=.5       72%    84%      89%   0.779
+all sparse w=.3       73%    85%      90%   0.791
+default+rerank        81%    86%      89%   0.839
+all+rerank            79%    85%      87%   0.824
+all+rerank(nofl)      79%    85%      87%   0.822
+
+==============================================================================
+TOP-1 BY QUERY KIND
+==============================================================================
+config                     phrase  phrase_stopwo      rare_term  spelling_drif  thematic_cros  thematic_nati
+dense                       32/78          16/44          17/60            2/5           9/17          21/29
+sparse                      58/78          26/44          35/60            3/5           1/17          15/29
+lexical                     72/78          37/44          54/60            0/5           0/17           4/29
+dense+sparse                46/78          23/44          27/60            3/5           4/17          19/29
+dense+lexical               66/78          27/44          49/60            1/5           8/17          21/29
+sparse+lexical              71/78          34/44          50/60            2/5           1/17          16/29
+all (no floor)              65/78          30/44          47/60            2/5           4/17          19/29
+all                         65/78          30/44          47/60            2/5           4/17          19/29
+all sparse w=.5             66/78          29/44          47/60            2/5           4/17          19/29
+all sparse w=.3             66/78          29/44          48/60            2/5           5/17          21/29
+default+rerank              69/78          39/44          50/60            3/5           7/17          21/29
+all+rerank                  67/78          39/44          50/60            3/5           4/17          22/29
+all+rerank(nofl)            67/78          39/44          50/60            3/5           3/17          22/29
+
+==============================================================================
+DEGRADATION — a hit that a SMALLER configuration had and this one lost
+==============================================================================
+             dense -> dense+sparse     pt-tea-party         #1 -> not found [thematic_cross]
+             dense -> dense+sparse     pt-trial             #1 -> #3 [thematic_cross]
+             dense -> dense+sparse     pt-cheshire          #1 -> not found [thematic_cross]
+             dense -> dense+sparse     pt-death             #1 -> not found [thematic_cross]
+             dense -> dense+sparse     th-2680-world-as-one-city #1 -> #3 [thematic_native]
+             dense -> dense+sparse     pt-2680-fama-postuma #1 -> #4 [thematic_cross]
+             dense -> dense+sparse     rt-8698-andalucia    #1 -> #5 [rare_term]
+             dense -> dense+sparse     nt-joias-marques     #1 -> #2 [thematic_native]
+             dense -> dense+sparse     sd-opera             #1 -> #2 [spelling_drift]
+            sparse -> dense+sparse     ph-curiouser         #1 -> not found [phrase]
+            sparse -> dense+sparse     ph-12-consider-what-a-long #1 -> not found [phrase]
+            sparse -> dense+sparse     rt-12-haddocks       #1 -> #3 [rare_term]
+            sparse -> dense+sparse     rt-84-andrew         #1 -> #2 [rare_term]
+            sparse -> dense+sparse     rt-84-despondency    #1 -> #8 [rare_term]
+            sparse -> dense+sparse     ph-hour-departure    #1 -> not found [phrase]
+            sparse -> dense+sparse     rt-prytaneum         #1 -> #5 [rare_term]
+            sparse -> dense+sparse     ph-2000-y-lleva-vuesa #1 -> not found [phrase]
+            sparse -> dense+sparse     ph-2000-pues-a-quererlos-hacer #1 -> not found [phrase]
+            sparse -> dense+sparse     st-2000-sin-duda-imagino-o #1 -> #6 [phrase_stopword]
+            sparse -> dense+sparse     rt-2000-abrazo       #1 -> #3 [rare_term]
+            sparse -> dense+sparse     rt-2680-carnuntum    #1 -> #7 [rare_term]
+            sparse -> dense+sparse     ph-4650-la-bonne-femme-ne #1 -> #2 [phrase]
+            sparse -> dense+sparse     ph-4650-le-cinquieme-valet-en #1 -> #2 [phrase]
+            sparse -> dense+sparse     ph-16425-a-ignominia-das-familias #1 -> not found [phrase]
+            sparse -> dense+sparse     st-16425-que-tenho-eu-com #1 -> #8 [phrase_stopword]
+            sparse -> dense+sparse     rt-16425-araujo      #1 -> #5 [rare_term]
+            sparse -> dense+sparse     ph-34901-to-imagine-another-contingency #1 -> not found [phrase]
+            sparse -> dense+sparse     rt-34901-albigeois   #1 -> #4 [rare_term]
+            sparse -> dense+sparse     rt-34901-arnold      #1 -> #2 [rare_term]
+            sparse -> dense+sparse     rt-34901-bailey      #1 -> not found [rare_term]
+            sparse -> dense+sparse     ph-54829-foi-me-preciso-colligir-dinheiro #1 -> not found [phrase]
+            sparse -> dense+sparse     rt-54829-achavamo    #1 -> #3 [rare_term]
+            sparse -> dense+sparse     ph-chamados          #1 -> #2 [phrase]
+            sparse -> dense+sparse     ph-pernas-pessoas    #1 -> #3 [phrase]
+            sparse -> dense+sparse     st-que-e-que-voce-tem #1 -> #4 [phrase_stopword]
+            sparse -> dense+sparse     ph-57001-lembrou-se-e-verdade-que #1 -> not found [phrase]
+            sparse -> dense+sparse     rt-57001-birmingham  #1 -> #2 [rare_term]
+             dense -> dense+lexical    pt-2680-fama-postuma #1 -> #2 [thematic_cross]
+             dense -> dense+lexical    sd-opera             #1 -> #2 [spelling_drift]
+           lexical -> dense+lexical    ph-curiouser         #1 -> #5 [phrase]
+           lexical -> dense+lexical    ph-pool-of-tears     #1 -> #2 [phrase]
+           lexical -> dense+lexical    st-sentence-first    #1 -> #5 [phrase_stopword]
+           lexical -> dense+lexical    ph-12-to-be-sure-i   #1 -> #3 [phrase]
+           lexical -> dense+lexical    st-1600-but-for-all-that #1 -> #5 [phrase_stopword]
+           lexical -> dense+lexical    ph-1658-yes-that-is-quite #1 -> #4 [phrase]
+           lexical -> dense+lexical    st-1658-for-i-must-convince #1 -> #5 [phrase_stopword]
+           lexical -> dense+lexical    st-2000-para-mi-tengo-que #1 -> #2 [phrase_stopword]
+           lexical -> dense+lexical    st-2680-nothing-that-is-new #1 -> #7 [phrase_stopword]
+           lexical -> dense+lexical    rt-8698-afastam      #1 -> #4 [rare_term]
+           lexical -> dense+lexical    st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+           lexical -> dense+lexical    rt-16425-acontecera  #1 -> #6 [rare_term]
+           lexical -> dense+lexical    st-34901-i-am-not-complaining #1 -> #3 [phrase_stopword]
+           lexical -> dense+lexical    ph-55201-to-be-sure-we #1 -> not found [phrase]
+           lexical -> dense+lexical    ph-55201-certainly-he-said-what #1 -> #2 [phrase]
+           lexical -> dense+lexical    st-55201-that-is-not-to #1 -> #3 [phrase_stopword]
+           lexical -> dense+lexical    rt-55201-asclepiads  #1 -> #2 [rare_term]
+           lexical -> dense+lexical    ph-55682-ja-tinham-ouvido-fallar #1 -> #6 [phrase]
+           lexical -> dense+lexical    ph-55682-com-a-senhora-note #1 -> #3 [phrase]
+           lexical -> dense+lexical    st-55682-como-e-mesmo-que #1 -> #2 [phrase_stopword]
+           lexical -> dense+lexical    rt-55682-arriscava   #1 -> #3 [rare_term]
+           lexical -> dense+lexical    st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+           lexical -> dense+lexical    rt-57001-cambraias   #1 -> #3 [rare_term]
+            sparse -> sparse+lexical   sd-seminario         #1 -> #2 [spelling_drift]
+           lexical -> sparse+lexical   rt-1600-furthermore  #1 -> #2 [rare_term]
+           lexical -> sparse+lexical   ph-god-delphi        #1 -> #3 [phrase]
+           lexical -> sparse+lexical   st-2680-nothing-that-is-new #1 -> not found [phrase_stopword]
+           lexical -> sparse+lexical   rt-4650-frottez      #1 -> #2 [rare_term]
+           lexical -> sparse+lexical   rt-8698-afastam      #1 -> #7 [rare_term]
+           lexical -> sparse+lexical   rt-16425-acontecera  #1 -> #2 [rare_term]
+           lexical -> sparse+lexical   st-34901-i-am-not-complaining #1 -> #8 [phrase_stopword]
+           lexical -> sparse+lexical   rt-54829-apiedei     #1 -> #2 [rare_term]
+           lexical -> sparse+lexical   ph-55201-to-be-sure-we #1 -> #7 [phrase]
+           lexical -> sparse+lexical   st-55201-that-is-not-to #1 -> not found [phrase_stopword]
+           lexical -> sparse+lexical   ph-55682-com-a-senhora-note #1 -> #4 [phrase]
+           lexical -> sparse+lexical   st-nao-e-nada        #1 -> #2 [phrase_stopword]
+           lexical -> sparse+lexical   rt-67740-derrubando  #1 -> #5 [rare_term]
+             dense -> all (no floor)   pt-tea-party         #1 -> not found [thematic_cross]
+             dense -> all (no floor)   pt-trial             #1 -> #3 [thematic_cross]
+             dense -> all (no floor)   pt-cheshire          #1 -> not found [thematic_cross]
+             dense -> all (no floor)   pt-death             #1 -> not found [thematic_cross]
+             dense -> all (no floor)   th-2680-world-as-one-city #1 -> #3 [thematic_native]
+             dense -> all (no floor)   pt-2680-fama-postuma #1 -> #5 [thematic_cross]
+             dense -> all (no floor)   nt-joias-marques     #1 -> #2 [thematic_native]
+             dense -> all (no floor)   sd-opera             #1 -> #2 [spelling_drift]
+            sparse -> all (no floor)   ph-curiouser         #1 -> #2 [phrase]
+            sparse -> all (no floor)   st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+            sparse -> all (no floor)   st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+            sparse -> all (no floor)   sd-seminario         #1 -> #2 [spelling_drift]
+           lexical -> all (no floor)   ph-curiouser         #1 -> #2 [phrase]
+           lexical -> all (no floor)   ph-pool-of-tears     #1 -> #2 [phrase]
+           lexical -> all (no floor)   st-sentence-first    #1 -> #5 [phrase_stopword]
+           lexical -> all (no floor)   ph-12-to-be-sure-i   #1 -> #2 [phrase]
+           lexical -> all (no floor)   rt-1600-furthermore  #1 -> #3 [rare_term]
+           lexical -> all (no floor)   ph-god-delphi        #1 -> #3 [phrase]
+           lexical -> all (no floor)   ph-1658-yes-that-is-quite #1 -> #3 [phrase]
+           lexical -> all (no floor)   st-1658-for-i-must-convince #1 -> #3 [phrase_stopword]
+           lexical -> all (no floor)   ph-2000-mas-a-todo-esto #1 -> #2 [phrase]
+           lexical -> all (no floor)   st-2000-para-mi-tengo-que #1 -> #2 [phrase_stopword]
+           lexical -> all (no floor)   st-2680-nothing-that-is-new #1 -> not found [phrase_stopword]
+           lexical -> all (no floor)   rt-4650-frottez      #1 -> #2 [rare_term]
+           lexical -> all (no floor)   rt-8698-afastam      #1 -> not found [rare_term]
+           lexical -> all (no floor)   st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+           lexical -> all (no floor)   rt-16425-acontecera  #1 -> #8 [rare_term]
+           lexical -> all (no floor)   st-34901-i-am-not-complaining #1 -> #3 [phrase_stopword]
+           lexical -> all (no floor)   rt-54829-apiedei     #1 -> #2 [rare_term]
+           lexical -> all (no floor)   ph-55201-to-be-sure-we #1 -> not found [phrase]
+           lexical -> all (no floor)   st-55201-that-is-not-to #1 -> not found [phrase_stopword]
+           lexical -> all (no floor)   rt-55201-asclepiads  #1 -> #2 [rare_term]
+           lexical -> all (no floor)   ph-55682-ja-tinham-ouvido-fallar #1 -> #4 [phrase]
+           lexical -> all (no floor)   ph-55682-com-a-senhora-note #1 -> not found [phrase]
+           lexical -> all (no floor)   st-55682-como-e-mesmo-que #1 -> #3 [phrase_stopword]
+           lexical -> all (no floor)   rt-55682-arriscava   #1 -> #3 [rare_term]
+           lexical -> all (no floor)   st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+           lexical -> all (no floor)   rt-57001-apuleo      #1 -> #3 [rare_term]
+           lexical -> all (no floor)   rt-57001-cambraias   #1 -> #2 [rare_term]
+      dense+sparse -> all (no floor)   sd-seminario         #1 -> #2 [spelling_drift]
+     dense+lexical -> all (no floor)   pt-tea-party         #1 -> not found [thematic_cross]
+     dense+lexical -> all (no floor)   pt-trial             #1 -> #3 [thematic_cross]
+     dense+lexical -> all (no floor)   pt-cheshire          #1 -> not found [thematic_cross]
+     dense+lexical -> all (no floor)   rt-1600-furthermore  #1 -> #3 [rare_term]
+     dense+lexical -> all (no floor)   ph-god-delphi        #1 -> #3 [phrase]
+     dense+lexical -> all (no floor)   pt-death             #1 -> not found [thematic_cross]
+     dense+lexical -> all (no floor)   ph-2000-mas-a-todo-esto #1 -> #2 [phrase]
+     dense+lexical -> all (no floor)   th-2680-world-as-one-city #1 -> #3 [thematic_native]
+     dense+lexical -> all (no floor)   rt-4650-frottez      #1 -> #2 [rare_term]
+     dense+lexical -> all (no floor)   nt-joias-marques     #1 -> #2 [thematic_native]
+     dense+lexical -> all (no floor)   rt-54829-apiedei     #1 -> #2 [rare_term]
+     dense+lexical -> all (no floor)   rt-57001-apuleo      #1 -> #3 [rare_term]
+    sparse+lexical -> all (no floor)   ph-curiouser         #1 -> #2 [phrase]
+    sparse+lexical -> all (no floor)   ph-pool-of-tears     #1 -> #2 [phrase]
+    sparse+lexical -> all (no floor)   st-sentence-first    #1 -> #5 [phrase_stopword]
+    sparse+lexical -> all (no floor)   ph-12-to-be-sure-i   #1 -> #2 [phrase]
+    sparse+lexical -> all (no floor)   ph-1658-yes-that-is-quite #1 -> #3 [phrase]
+    sparse+lexical -> all (no floor)   st-1658-for-i-must-convince #1 -> #3 [phrase_stopword]
+    sparse+lexical -> all (no floor)   ph-2000-mas-a-todo-esto #1 -> #2 [phrase]
+    sparse+lexical -> all (no floor)   st-2000-para-mi-tengo-que #1 -> #2 [phrase_stopword]
+    sparse+lexical -> all (no floor)   st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+    sparse+lexical -> all (no floor)   rt-55201-asclepiads  #1 -> #2 [rare_term]
+    sparse+lexical -> all (no floor)   ph-55682-ja-tinham-ouvido-fallar #1 -> #4 [phrase]
+    sparse+lexical -> all (no floor)   st-55682-como-e-mesmo-que #1 -> #3 [phrase_stopword]
+    sparse+lexical -> all (no floor)   rt-55682-arriscava   #1 -> #3 [rare_term]
+    sparse+lexical -> all (no floor)   st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+    sparse+lexical -> all (no floor)   rt-57001-apuleo      #1 -> #3 [rare_term]
+    sparse+lexical -> all (no floor)   rt-57001-cambraias   #1 -> #2 [rare_term]
+    default+rerank -> all (no floor)   ph-curiouser         #1 -> #2 [phrase]
+    default+rerank -> all (no floor)   ph-pool-of-tears     #1 -> #2 [phrase]
+    default+rerank -> all (no floor)   st-sentence-first    #1 -> #5 [phrase_stopword]
+    default+rerank -> all (no floor)   pt-tea-party         #1 -> not found [thematic_cross]
+    default+rerank -> all (no floor)   pt-trial             #1 -> #3 [thematic_cross]
+    default+rerank -> all (no floor)   pt-cheshire          #1 -> not found [thematic_cross]
+    default+rerank -> all (no floor)   ph-12-to-be-sure-i   #1 -> #2 [phrase]
+    default+rerank -> all (no floor)   th-no-begging        #1 -> not found [thematic_native]
+    default+rerank -> all (no floor)   ph-1658-yes-that-is-quite #1 -> #3 [phrase]
+    default+rerank -> all (no floor)   st-1658-for-i-must-convince #1 -> #3 [phrase_stopword]
+    default+rerank -> all (no floor)   ph-2000-mas-a-todo-esto #1 -> #2 [phrase]
+    default+rerank -> all (no floor)   st-2000-para-mi-tengo-que #1 -> #2 [phrase_stopword]
+    default+rerank -> all (no floor)   st-2000-esto-es-lo-que #1 -> #8 [phrase_stopword]
+    default+rerank -> all (no floor)   th-2680-beauty-in-decay #1 -> not found [thematic_native]
+    default+rerank -> all (no floor)   rt-4650-frottez      #1 -> #2 [rare_term]
+    default+rerank -> all (no floor)   st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+    default+rerank -> all (no floor)   rt-16425-acontecera  #1 -> #8 [rare_term]
+    default+rerank -> all (no floor)   nt-joias-marques     #1 -> #2 [thematic_native]
+    default+rerank -> all (no floor)   st-34901-i-am-not-complaining #1 -> #3 [phrase_stopword]
+    default+rerank -> all (no floor)   rt-54829-apiedei     #1 -> #2 [rare_term]
+    default+rerank -> all (no floor)   ph-55201-to-be-sure-we #1 -> not found [phrase]
+    default+rerank -> all (no floor)   st-55201-that-is-not-to #1 -> not found [phrase_stopword]
+    default+rerank -> all (no floor)   rt-55201-asclepiads  #1 -> #2 [rare_term]
+    default+rerank -> all (no floor)   ph-55682-ja-tinham-ouvido-fallar #1 -> #4 [phrase]
+    default+rerank -> all (no floor)   ph-55682-com-a-senhora-note #1 -> not found [phrase]
+    default+rerank -> all (no floor)   st-55682-como-e-mesmo-que #1 -> #3 [phrase_stopword]
+    default+rerank -> all (no floor)   rt-55682-arriscava   #1 -> #3 [rare_term]
+    default+rerank -> all (no floor)   st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+    default+rerank -> all (no floor)   sd-agregado          #1 -> not found [spelling_drift]
+    default+rerank -> all (no floor)   nt-promessa          #1 -> #2 [thematic_native]
+    default+rerank -> all (no floor)   rt-57001-apuleo      #1 -> #3 [rare_term]
+    default+rerank -> all (no floor)   rt-57001-cambraias   #1 -> #2 [rare_term]
+             dense -> all              pt-tea-party         #1 -> not found [thematic_cross]
+             dense -> all              pt-trial             #1 -> #3 [thematic_cross]
+             dense -> all              pt-cheshire          #1 -> not found [thematic_cross]
+             dense -> all              pt-death             #1 -> not found [thematic_cross]
+             dense -> all              th-2680-world-as-one-city #1 -> #3 [thematic_native]
+             dense -> all              pt-2680-fama-postuma #1 -> #5 [thematic_cross]
+             dense -> all              nt-joias-marques     #1 -> #2 [thematic_native]
+             dense -> all              sd-opera             #1 -> #2 [spelling_drift]
+            sparse -> all              ph-curiouser         #1 -> #2 [phrase]
+            sparse -> all              st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+            sparse -> all              st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+            sparse -> all              sd-seminario         #1 -> #2 [spelling_drift]
+           lexical -> all              ph-curiouser         #1 -> #2 [phrase]
+           lexical -> all              ph-pool-of-tears     #1 -> #2 [phrase]
+           lexical -> all              st-sentence-first    #1 -> #5 [phrase_stopword]
+           lexical -> all              ph-12-to-be-sure-i   #1 -> #2 [phrase]
+           lexical -> all              rt-1600-furthermore  #1 -> #3 [rare_term]
+           lexical -> all              ph-god-delphi        #1 -> #3 [phrase]
+           lexical -> all              ph-1658-yes-that-is-quite #1 -> #3 [phrase]
+           lexical -> all              st-1658-for-i-must-convince #1 -> #3 [phrase_stopword]
+           lexical -> all              ph-2000-mas-a-todo-esto #1 -> #2 [phrase]
+           lexical -> all              st-2000-para-mi-tengo-que #1 -> #2 [phrase_stopword]
+           lexical -> all              st-2680-nothing-that-is-new #1 -> not found [phrase_stopword]
+           lexical -> all              rt-4650-frottez      #1 -> #2 [rare_term]
+           lexical -> all              rt-8698-afastam      #1 -> not found [rare_term]
+           lexical -> all              st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+           lexical -> all              rt-16425-acontecera  #1 -> #8 [rare_term]
+           lexical -> all              st-34901-i-am-not-complaining #1 -> #3 [phrase_stopword]
+           lexical -> all              rt-54829-apiedei     #1 -> #2 [rare_term]
+           lexical -> all              ph-55201-to-be-sure-we #1 -> not found [phrase]
+           lexical -> all              st-55201-that-is-not-to #1 -> not found [phrase_stopword]
+           lexical -> all              rt-55201-asclepiads  #1 -> #2 [rare_term]
+           lexical -> all              ph-55682-ja-tinham-ouvido-fallar #1 -> #4 [phrase]
+           lexical -> all              ph-55682-com-a-senhora-note #1 -> not found [phrase]
+           lexical -> all              st-55682-como-e-mesmo-que #1 -> #3 [phrase_stopword]
+           lexical -> all              rt-55682-arriscava   #1 -> #3 [rare_term]
+           lexical -> all              st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+           lexical -> all              rt-57001-apuleo      #1 -> #3 [rare_term]
+           lexical -> all              rt-57001-cambraias   #1 -> #2 [rare_term]
+      dense+sparse -> all              sd-seminario         #1 -> #2 [spelling_drift]
+     dense+lexical -> all              pt-tea-party         #1 -> not found [thematic_cross]
+     dense+lexical -> all              pt-trial             #1 -> #3 [thematic_cross]
+     dense+lexical -> all              pt-cheshire          #1 -> not found [thematic_cross]
+     dense+lexical -> all              rt-1600-furthermore  #1 -> #3 [rare_term]
+     dense+lexical -> all              ph-god-delphi        #1 -> #3 [phrase]
+     dense+lexical -> all              pt-death             #1 -> not found [thematic_cross]
+     dense+lexical -> all              ph-2000-mas-a-todo-esto #1 -> #2 [phrase]
+     dense+lexical -> all              th-2680-world-as-one-city #1 -> #3 [thematic_native]
+     dense+lexical -> all              rt-4650-frottez      #1 -> #2 [rare_term]
+     dense+lexical -> all              nt-joias-marques     #1 -> #2 [thematic_native]
+     dense+lexical -> all              rt-54829-apiedei     #1 -> #2 [rare_term]
+     dense+lexical -> all              rt-57001-apuleo      #1 -> #3 [rare_term]
+    sparse+lexical -> all              ph-curiouser         #1 -> #2 [phrase]
+    sparse+lexical -> all              ph-pool-of-tears     #1 -> #2 [phrase]
+    sparse+lexical -> all              st-sentence-first    #1 -> #5 [phrase_stopword]
+    sparse+lexical -> all              ph-12-to-be-sure-i   #1 -> #2 [phrase]
+    sparse+lexical -> all              ph-1658-yes-that-is-quite #1 -> #3 [phrase]
+    sparse+lexical -> all              st-1658-for-i-must-convince #1 -> #3 [phrase_stopword]
+    sparse+lexical -> all              ph-2000-mas-a-todo-esto #1 -> #2 [phrase]
+    sparse+lexical -> all              st-2000-para-mi-tengo-que #1 -> #2 [phrase_stopword]
+    sparse+lexical -> all              st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+    sparse+lexical -> all              rt-55201-asclepiads  #1 -> #2 [rare_term]
+    sparse+lexical -> all              ph-55682-ja-tinham-ouvido-fallar #1 -> #4 [phrase]
+    sparse+lexical -> all              st-55682-como-e-mesmo-que #1 -> #3 [phrase_stopword]
+    sparse+lexical -> all              rt-55682-arriscava   #1 -> #3 [rare_term]
+    sparse+lexical -> all              st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+    sparse+lexical -> all              rt-57001-apuleo      #1 -> #3 [rare_term]
+    sparse+lexical -> all              rt-57001-cambraias   #1 -> #2 [rare_term]
+    default+rerank -> all              ph-curiouser         #1 -> #2 [phrase]
+    default+rerank -> all              ph-pool-of-tears     #1 -> #2 [phrase]
+    default+rerank -> all              st-sentence-first    #1 -> #5 [phrase_stopword]
+    default+rerank -> all              pt-tea-party         #1 -> not found [thematic_cross]
+    default+rerank -> all              pt-trial             #1 -> #3 [thematic_cross]
+    default+rerank -> all              pt-cheshire          #1 -> not found [thematic_cross]
+    default+rerank -> all              ph-12-to-be-sure-i   #1 -> #2 [phrase]
+    default+rerank -> all              th-no-begging        #1 -> not found [thematic_native]
+    default+rerank -> all              ph-1658-yes-that-is-quite #1 -> #3 [phrase]
+    default+rerank -> all              st-1658-for-i-must-convince #1 -> #3 [phrase_stopword]
+    default+rerank -> all              ph-2000-mas-a-todo-esto #1 -> #2 [phrase]
+    default+rerank -> all              st-2000-para-mi-tengo-que #1 -> #2 [phrase_stopword]
+    default+rerank -> all              st-2000-esto-es-lo-que #1 -> #8 [phrase_stopword]
+    default+rerank -> all              th-2680-beauty-in-decay #1 -> not found [thematic_native]
+    default+rerank -> all              rt-4650-frottez      #1 -> #2 [rare_term]
+    default+rerank -> all              st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+    default+rerank -> all              rt-16425-acontecera  #1 -> #8 [rare_term]
+    default+rerank -> all              nt-joias-marques     #1 -> #2 [thematic_native]
+    default+rerank -> all              st-34901-i-am-not-complaining #1 -> #3 [phrase_stopword]
+    default+rerank -> all              rt-54829-apiedei     #1 -> #2 [rare_term]
+    default+rerank -> all              ph-55201-to-be-sure-we #1 -> not found [phrase]
+    default+rerank -> all              st-55201-that-is-not-to #1 -> not found [phrase_stopword]
+    default+rerank -> all              rt-55201-asclepiads  #1 -> #2 [rare_term]
+    default+rerank -> all              ph-55682-ja-tinham-ouvido-fallar #1 -> #4 [phrase]
+    default+rerank -> all              ph-55682-com-a-senhora-note #1 -> not found [phrase]
+    default+rerank -> all              st-55682-como-e-mesmo-que #1 -> #3 [phrase_stopword]
+    default+rerank -> all              rt-55682-arriscava   #1 -> #3 [rare_term]
+    default+rerank -> all              st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+    default+rerank -> all              sd-agregado          #1 -> not found [spelling_drift]
+    default+rerank -> all              nt-promessa          #1 -> #2 [thematic_native]
+    default+rerank -> all              rt-57001-apuleo      #1 -> #3 [rare_term]
+    default+rerank -> all              rt-57001-cambraias   #1 -> #2 [rare_term]
+             dense -> all sparse w=.5  pt-tea-party         #1 -> #7 [thematic_cross]
+             dense -> all sparse w=.5  pt-trial             #1 -> #2 [thematic_cross]
+             dense -> all sparse w=.5  pt-cheshire          #1 -> not found [thematic_cross]
+             dense -> all sparse w=.5  pt-death             #1 -> #4 [thematic_cross]
+             dense -> all sparse w=.5  th-2680-world-as-one-city #1 -> #2 [thematic_native]
+             dense -> all sparse w=.5  pt-2680-fama-postuma #1 -> #2 [thematic_cross]
+             dense -> all sparse w=.5  nt-joias-marques     #1 -> #2 [thematic_native]
+             dense -> all sparse w=.5  sd-opera             #1 -> #2 [spelling_drift]
+            sparse -> all sparse w=.5  ph-curiouser         #1 -> #3 [phrase]
+            sparse -> all sparse w=.5  st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+            sparse -> all sparse w=.5  rt-55201-allegory    #1 -> #2 [rare_term]
+            sparse -> all sparse w=.5  st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+            sparse -> all sparse w=.5  sd-seminario         #1 -> #3 [spelling_drift]
+           lexical -> all sparse w=.5  ph-curiouser         #1 -> #3 [phrase]
+           lexical -> all sparse w=.5  ph-pool-of-tears     #1 -> #2 [phrase]
+           lexical -> all sparse w=.5  st-sentence-first    #1 -> #5 [phrase_stopword]
+           lexical -> all sparse w=.5  ph-12-to-be-sure-i   #1 -> #2 [phrase]
+           lexical -> all sparse w=.5  st-1600-but-for-all-that #1 -> #2 [phrase_stopword]
+           lexical -> all sparse w=.5  rt-1600-furthermore  #1 -> #2 [rare_term]
+           lexical -> all sparse w=.5  ph-god-delphi        #1 -> #3 [phrase]
+           lexical -> all sparse w=.5  ph-1658-yes-that-is-quite #1 -> #4 [phrase]
+           lexical -> all sparse w=.5  st-1658-for-i-must-convince #1 -> #4 [phrase_stopword]
+           lexical -> all sparse w=.5  st-2000-para-mi-tengo-que #1 -> #2 [phrase_stopword]
+           lexical -> all sparse w=.5  st-2680-nothing-that-is-new #1 -> not found [phrase_stopword]
+           lexical -> all sparse w=.5  rt-4650-frottez      #1 -> #2 [rare_term]
+           lexical -> all sparse w=.5  rt-8698-afastam      #1 -> #6 [rare_term]
+           lexical -> all sparse w=.5  st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+           lexical -> all sparse w=.5  rt-16425-acontecera  #1 -> #6 [rare_term]
+           lexical -> all sparse w=.5  st-34901-i-am-not-complaining #1 -> #3 [phrase_stopword]
+           lexical -> all sparse w=.5  rt-54829-apiedei     #1 -> #2 [rare_term]
+           lexical -> all sparse w=.5  ph-55201-to-be-sure-we #1 -> #8 [phrase]
+           lexical -> all sparse w=.5  st-55201-that-is-not-to #1 -> not found [phrase_stopword]
+           lexical -> all sparse w=.5  rt-55201-asclepiads  #1 -> #2 [rare_term]
+           lexical -> all sparse w=.5  ph-55682-ja-tinham-ouvido-fallar #1 -> #6 [phrase]
+           lexical -> all sparse w=.5  ph-55682-com-a-senhora-note #1 -> #3 [phrase]
+           lexical -> all sparse w=.5  st-55682-como-e-mesmo-que #1 -> #3 [phrase_stopword]
+           lexical -> all sparse w=.5  rt-55682-arriscava   #1 -> #3 [rare_term]
+           lexical -> all sparse w=.5  st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+           lexical -> all sparse w=.5  rt-57001-cambraias   #1 -> #3 [rare_term]
+      dense+sparse -> all sparse w=.5  rt-55201-allegory    #1 -> #2 [rare_term]
+      dense+sparse -> all sparse w=.5  sd-seminario         #1 -> #3 [spelling_drift]
+     dense+lexical -> all sparse w=.5  pt-tea-party         #1 -> #7 [thematic_cross]
+     dense+lexical -> all sparse w=.5  pt-trial             #1 -> #2 [thematic_cross]
+     dense+lexical -> all sparse w=.5  pt-cheshire          #1 -> not found [thematic_cross]
+     dense+lexical -> all sparse w=.5  rt-1600-furthermore  #1 -> #2 [rare_term]
+     dense+lexical -> all sparse w=.5  ph-god-delphi        #1 -> #3 [phrase]
+     dense+lexical -> all sparse w=.5  pt-death             #1 -> #4 [thematic_cross]
+     dense+lexical -> all sparse w=.5  th-2680-world-as-one-city #1 -> #2 [thematic_native]
+     dense+lexical -> all sparse w=.5  rt-4650-frottez      #1 -> #2 [rare_term]
+     dense+lexical -> all sparse w=.5  nt-joias-marques     #1 -> #2 [thematic_native]
+     dense+lexical -> all sparse w=.5  rt-54829-apiedei     #1 -> #2 [rare_term]
+    sparse+lexical -> all sparse w=.5  ph-curiouser         #1 -> #3 [phrase]
+    sparse+lexical -> all sparse w=.5  ph-pool-of-tears     #1 -> #2 [phrase]
+    sparse+lexical -> all sparse w=.5  st-sentence-first    #1 -> #5 [phrase_stopword]
+    sparse+lexical -> all sparse w=.5  ph-12-to-be-sure-i   #1 -> #2 [phrase]
+    sparse+lexical -> all sparse w=.5  st-1600-but-for-all-that #1 -> #2 [phrase_stopword]
+    sparse+lexical -> all sparse w=.5  ph-1658-yes-that-is-quite #1 -> #4 [phrase]
+    sparse+lexical -> all sparse w=.5  st-1658-for-i-must-convince #1 -> #4 [phrase_stopword]
+    sparse+lexical -> all sparse w=.5  st-2000-para-mi-tengo-que #1 -> #2 [phrase_stopword]
+    sparse+lexical -> all sparse w=.5  st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+    sparse+lexical -> all sparse w=.5  rt-55201-allegory    #1 -> #2 [rare_term]
+    sparse+lexical -> all sparse w=.5  rt-55201-asclepiads  #1 -> #2 [rare_term]
+    sparse+lexical -> all sparse w=.5  ph-55682-ja-tinham-ouvido-fallar #1 -> #6 [phrase]
+    sparse+lexical -> all sparse w=.5  st-55682-como-e-mesmo-que #1 -> #3 [phrase_stopword]
+    sparse+lexical -> all sparse w=.5  rt-55682-arriscava   #1 -> #3 [rare_term]
+    sparse+lexical -> all sparse w=.5  st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+    sparse+lexical -> all sparse w=.5  rt-57001-cambraias   #1 -> #3 [rare_term]
+    default+rerank -> all sparse w=.5  ph-curiouser         #1 -> #3 [phrase]
+    default+rerank -> all sparse w=.5  ph-pool-of-tears     #1 -> #2 [phrase]
+    default+rerank -> all sparse w=.5  st-sentence-first    #1 -> #5 [phrase_stopword]
+    default+rerank -> all sparse w=.5  pt-tea-party         #1 -> #7 [thematic_cross]
+    default+rerank -> all sparse w=.5  pt-trial             #1 -> #2 [thematic_cross]
+    default+rerank -> all sparse w=.5  pt-cheshire          #1 -> not found [thematic_cross]
+    default+rerank -> all sparse w=.5  ph-12-to-be-sure-i   #1 -> #2 [phrase]
+    default+rerank -> all sparse w=.5  st-1600-but-for-all-that #1 -> #2 [phrase_stopword]
+    default+rerank -> all sparse w=.5  th-no-begging        #1 -> not found [thematic_native]
+    default+rerank -> all sparse w=.5  ph-1658-yes-that-is-quite #1 -> #4 [phrase]
+    default+rerank -> all sparse w=.5  st-1658-for-i-must-convince #1 -> #4 [phrase_stopword]
+    default+rerank -> all sparse w=.5  st-2000-para-mi-tengo-que #1 -> #2 [phrase_stopword]
+    default+rerank -> all sparse w=.5  st-2000-esto-es-lo-que #1 -> #8 [phrase_stopword]
+    default+rerank -> all sparse w=.5  th-2680-beauty-in-decay #1 -> #5 [thematic_native]
+    default+rerank -> all sparse w=.5  rt-4650-frottez      #1 -> #2 [rare_term]
+    default+rerank -> all sparse w=.5  st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+    default+rerank -> all sparse w=.5  rt-16425-acontecera  #1 -> #6 [rare_term]
+    default+rerank -> all sparse w=.5  nt-joias-marques     #1 -> #2 [thematic_native]
+    default+rerank -> all sparse w=.5  st-34901-i-am-not-complaining #1 -> #3 [phrase_stopword]
+    default+rerank -> all sparse w=.5  rt-54829-apiedei     #1 -> #2 [rare_term]
+    default+rerank -> all sparse w=.5  ph-55201-to-be-sure-we #1 -> #8 [phrase]
+    default+rerank -> all sparse w=.5  st-55201-that-is-not-to #1 -> not found [phrase_stopword]
+    default+rerank -> all sparse w=.5  rt-55201-allegory    #1 -> #2 [rare_term]
+    default+rerank -> all sparse w=.5  rt-55201-asclepiads  #1 -> #2 [rare_term]
+    default+rerank -> all sparse w=.5  ph-55682-ja-tinham-ouvido-fallar #1 -> #6 [phrase]
+    default+rerank -> all sparse w=.5  ph-55682-com-a-senhora-note #1 -> #3 [phrase]
+    default+rerank -> all sparse w=.5  st-55682-como-e-mesmo-que #1 -> #3 [phrase_stopword]
+    default+rerank -> all sparse w=.5  rt-55682-arriscava   #1 -> #3 [rare_term]
+    default+rerank -> all sparse w=.5  st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+    default+rerank -> all sparse w=.5  sd-agregado          #1 -> #6 [spelling_drift]
+    default+rerank -> all sparse w=.5  nt-promessa          #1 -> #2 [thematic_native]
+    default+rerank -> all sparse w=.5  rt-57001-cambraias   #1 -> #3 [rare_term]
+             dense -> all sparse w=.3  pt-tea-party         #1 -> #4 [thematic_cross]
+             dense -> all sparse w=.3  pt-cheshire          #1 -> #7 [thematic_cross]
+             dense -> all sparse w=.3  pt-death             #1 -> #3 [thematic_cross]
+             dense -> all sparse w=.3  pt-2680-fama-postuma #1 -> #2 [thematic_cross]
+             dense -> all sparse w=.3  sd-opera             #1 -> #2 [spelling_drift]
+            sparse -> all sparse w=.3  ph-curiouser         #1 -> #3 [phrase]
+            sparse -> all sparse w=.3  st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+            sparse -> all sparse w=.3  rt-55201-allegory    #1 -> #2 [rare_term]
+            sparse -> all sparse w=.3  st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+            sparse -> all sparse w=.3  sd-seminario         #1 -> #3 [spelling_drift]
+           lexical -> all sparse w=.3  ph-curiouser         #1 -> #3 [phrase]
+           lexical -> all sparse w=.3  ph-pool-of-tears     #1 -> #2 [phrase]
+           lexical -> all sparse w=.3  st-sentence-first    #1 -> #5 [phrase_stopword]
+           lexical -> all sparse w=.3  ph-12-to-be-sure-i   #1 -> #2 [phrase]
+           lexical -> all sparse w=.3  st-1600-but-for-all-that #1 -> #2 [phrase_stopword]
+           lexical -> all sparse w=.3  ph-god-delphi        #1 -> #3 [phrase]
+           lexical -> all sparse w=.3  ph-1658-yes-that-is-quite #1 -> #4 [phrase]
+           lexical -> all sparse w=.3  st-1658-for-i-must-convince #1 -> #5 [phrase_stopword]
+           lexical -> all sparse w=.3  st-2000-para-mi-tengo-que #1 -> #2 [phrase_stopword]
+           lexical -> all sparse w=.3  st-2680-nothing-that-is-new #1 -> not found [phrase_stopword]
+           lexical -> all sparse w=.3  rt-4650-frottez      #1 -> #2 [rare_term]
+           lexical -> all sparse w=.3  rt-8698-afastam      #1 -> #5 [rare_term]
+           lexical -> all sparse w=.3  st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+           lexical -> all sparse w=.3  rt-16425-acontecera  #1 -> #6 [rare_term]
+           lexical -> all sparse w=.3  st-34901-i-am-not-complaining #1 -> #3 [phrase_stopword]
+           lexical -> all sparse w=.3  rt-54829-apiedei     #1 -> #2 [rare_term]
+           lexical -> all sparse w=.3  ph-55201-to-be-sure-we #1 -> not found [phrase]
+           lexical -> all sparse w=.3  st-55201-that-is-not-to #1 -> #7 [phrase_stopword]
+           lexical -> all sparse w=.3  rt-55201-asclepiads  #1 -> #2 [rare_term]
+           lexical -> all sparse w=.3  ph-55682-ja-tinham-ouvido-fallar #1 -> #6 [phrase]
+           lexical -> all sparse w=.3  ph-55682-com-a-senhora-note #1 -> #3 [phrase]
+           lexical -> all sparse w=.3  st-55682-como-e-mesmo-que #1 -> #3 [phrase_stopword]
+           lexical -> all sparse w=.3  rt-55682-arriscava   #1 -> #3 [rare_term]
+           lexical -> all sparse w=.3  st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+           lexical -> all sparse w=.3  rt-57001-cambraias   #1 -> #3 [rare_term]
+      dense+sparse -> all sparse w=.3  rt-55201-allegory    #1 -> #2 [rare_term]
+      dense+sparse -> all sparse w=.3  sd-seminario         #1 -> #3 [spelling_drift]
+     dense+lexical -> all sparse w=.3  pt-tea-party         #1 -> #4 [thematic_cross]
+     dense+lexical -> all sparse w=.3  pt-cheshire          #1 -> #7 [thematic_cross]
+     dense+lexical -> all sparse w=.3  ph-god-delphi        #1 -> #3 [phrase]
+     dense+lexical -> all sparse w=.3  pt-death             #1 -> #3 [thematic_cross]
+     dense+lexical -> all sparse w=.3  rt-4650-frottez      #1 -> #2 [rare_term]
+     dense+lexical -> all sparse w=.3  rt-54829-apiedei     #1 -> #2 [rare_term]
+    sparse+lexical -> all sparse w=.3  ph-curiouser         #1 -> #3 [phrase]
+    sparse+lexical -> all sparse w=.3  ph-pool-of-tears     #1 -> #2 [phrase]
+    sparse+lexical -> all sparse w=.3  st-sentence-first    #1 -> #5 [phrase_stopword]
+    sparse+lexical -> all sparse w=.3  ph-12-to-be-sure-i   #1 -> #2 [phrase]
+    sparse+lexical -> all sparse w=.3  st-1600-but-for-all-that #1 -> #2 [phrase_stopword]
+    sparse+lexical -> all sparse w=.3  ph-1658-yes-that-is-quite #1 -> #4 [phrase]
+    sparse+lexical -> all sparse w=.3  st-1658-for-i-must-convince #1 -> #5 [phrase_stopword]
+    sparse+lexical -> all sparse w=.3  st-2000-para-mi-tengo-que #1 -> #2 [phrase_stopword]
+    sparse+lexical -> all sparse w=.3  st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+    sparse+lexical -> all sparse w=.3  rt-55201-allegory    #1 -> #2 [rare_term]
+    sparse+lexical -> all sparse w=.3  rt-55201-asclepiads  #1 -> #2 [rare_term]
+    sparse+lexical -> all sparse w=.3  ph-55682-ja-tinham-ouvido-fallar #1 -> #6 [phrase]
+    sparse+lexical -> all sparse w=.3  st-55682-como-e-mesmo-que #1 -> #3 [phrase_stopword]
+    sparse+lexical -> all sparse w=.3  rt-55682-arriscava   #1 -> #3 [rare_term]
+    sparse+lexical -> all sparse w=.3  st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+    sparse+lexical -> all sparse w=.3  rt-57001-cambraias   #1 -> #3 [rare_term]
+    default+rerank -> all sparse w=.3  ph-curiouser         #1 -> #3 [phrase]
+    default+rerank -> all sparse w=.3  ph-pool-of-tears     #1 -> #2 [phrase]
+    default+rerank -> all sparse w=.3  st-sentence-first    #1 -> #5 [phrase_stopword]
+    default+rerank -> all sparse w=.3  pt-tea-party         #1 -> #4 [thematic_cross]
+    default+rerank -> all sparse w=.3  pt-cheshire          #1 -> #7 [thematic_cross]
+    default+rerank -> all sparse w=.3  ph-12-to-be-sure-i   #1 -> #2 [phrase]
+    default+rerank -> all sparse w=.3  st-1600-but-for-all-that #1 -> #2 [phrase_stopword]
+    default+rerank -> all sparse w=.3  th-no-begging        #1 -> not found [thematic_native]
+    default+rerank -> all sparse w=.3  ph-1658-yes-that-is-quite #1 -> #4 [phrase]
+    default+rerank -> all sparse w=.3  st-1658-for-i-must-convince #1 -> #5 [phrase_stopword]
+    default+rerank -> all sparse w=.3  st-2000-para-mi-tengo-que #1 -> #2 [phrase_stopword]
+    default+rerank -> all sparse w=.3  st-2000-esto-es-lo-que #1 -> #8 [phrase_stopword]
+    default+rerank -> all sparse w=.3  th-2680-beauty-in-decay #1 -> #3 [thematic_native]
+    default+rerank -> all sparse w=.3  rt-4650-frottez      #1 -> #2 [rare_term]
+    default+rerank -> all sparse w=.3  st-16425-que-tenho-eu-com #1 -> #2 [phrase_stopword]
+    default+rerank -> all sparse w=.3  rt-16425-acontecera  #1 -> #6 [rare_term]
+    default+rerank -> all sparse w=.3  st-34901-i-am-not-complaining #1 -> #3 [phrase_stopword]
+    default+rerank -> all sparse w=.3  rt-54829-apiedei     #1 -> #2 [rare_term]
+    default+rerank -> all sparse w=.3  ph-55201-to-be-sure-we #1 -> not found [phrase]
+    default+rerank -> all sparse w=.3  st-55201-that-is-not-to #1 -> #7 [phrase_stopword]
+    default+rerank -> all sparse w=.3  rt-55201-allegory    #1 -> #2 [rare_term]
+    default+rerank -> all sparse w=.3  rt-55201-asclepiads  #1 -> #2 [rare_term]
+    default+rerank -> all sparse w=.3  ph-55682-ja-tinham-ouvido-fallar #1 -> #6 [phrase]
+    default+rerank -> all sparse w=.3  ph-55682-com-a-senhora-note #1 -> #3 [phrase]
+    default+rerank -> all sparse w=.3  st-55682-como-e-mesmo-que #1 -> #3 [phrase_stopword]
+    default+rerank -> all sparse w=.3  rt-55682-arriscava   #1 -> #3 [rare_term]
+    default+rerank -> all sparse w=.3  st-que-e-que-voce-tem #1 -> #2 [phrase_stopword]
+    default+rerank -> all sparse w=.3  sd-agregado          #1 -> #4 [spelling_drift]
+    default+rerank -> all sparse w=.3  nt-promessa          #1 -> #2 [thematic_native]
+    default+rerank -> all sparse w=.3  rt-57001-cambraias   #1 -> #3 [rare_term]
+             dense -> default+rerank   ph-queen-tarts       #1 -> #3 [phrase]
+             dense -> default+rerank   th-trial-knave       #1 -> #2 [thematic_native]
+             dense -> default+rerank   th-own-penalty       #1 -> #2 [thematic_native]
+             dense -> default+rerank   pt-death             #1 -> #4 [thematic_cross]
+             dense -> default+rerank   th-2680-world-as-one-city #1 -> not found [thematic_native]
+             dense -> default+rerank   pt-2680-fama-postuma #1 -> #4 [thematic_cross]
+             dense -> default+rerank   rt-8698-andalucia    #1 -> #4 [rare_term]
+             dense -> default+rerank   ph-cigana            #1 -> #2 [phrase]
+             dense -> default+rerank   sd-opera             #1 -> #2 [spelling_drift]
+           lexical -> default+rerank   ph-queen-tarts       #1 -> #3 [phrase]
+           lexical -> default+rerank   rt-84-andrew         #1 -> not found [rare_term]
+           lexical -> default+rerank   rt-84-cologne        #1 -> #3 [rare_term]
+           lexical -> default+rerank   rt-1600-furthermore  #1 -> not found [rare_term]
+           lexical -> default+rerank   rt-1600-kronos       #1 -> #3 [rare_term]
+           lexical -> default+rerank   ph-god-delphi        #1 -> #3 [phrase]
+           lexical -> default+rerank   st-2680-nothing-that-is-new #1 -> #6 [phrase_stopword]
+           lexical -> default+rerank   rt-8698-afastam      #1 -> #2 [rare_term]
+           lexical -> default+rerank   rt-8698-andalucia    #1 -> #4 [rare_term]
+           lexical -> default+rerank   ph-34901-to-imagine-another-contingency #1 -> not found [phrase]
+           lexical -> default+rerank   ph-55201-certainly-he-said-what #1 -> #2 [phrase]
+           lexical -> default+rerank   ph-cigana            #1 -> #2 [phrase]
+     dense+lexical -> default+rerank   ph-queen-tarts       #1 -> #3 [phrase]
+     dense+lexical -> default+rerank   th-trial-knave       #1 -> #2 [thematic_native]
+     dense+lexical -> default+rerank   rt-84-andrew         #1 -> not found [rare_term]
+     dense+lexical -> default+rerank   rt-84-cologne        #1 -> #3 [rare_term]
+     dense+lexical -> default+rerank   rt-1600-furthermore  #1 -> not found [rare_term]
+     dense+lexical -> default+rerank   rt-1600-kronos       #1 -> #3 [rare_term]
+     dense+lexical -> default+rerank   ph-god-delphi        #1 -> #3 [phrase]
+     dense+lexical -> default+rerank   th-own-penalty       #1 -> #2 [thematic_native]
+     dense+lexical -> default+rerank   pt-death             #1 -> #4 [thematic_cross]
+     dense+lexical -> default+rerank   th-2680-world-as-one-city #1 -> not found [thematic_native]
+     dense+lexical -> default+rerank   rt-8698-andalucia    #1 -> #4 [rare_term]
+     dense+lexical -> default+rerank   ph-34901-to-imagine-another-contingency #1 -> not found [phrase]
+     dense+lexical -> default+rerank   ph-cigana            #1 -> #2 [phrase]
+             dense -> all+rerank       ph-queen-tarts       #1 -> #3 [phrase]
+             dense -> all+rerank       th-trial-knave       #1 -> #2 [thematic_native]
+             dense -> all+rerank       pt-tea-party         #1 -> not found [thematic_cross]
+             dense -> all+rerank       pt-trial             #1 -> #3 [thematic_cross]
+             dense -> all+rerank       pt-cheshire          #1 -> not found [thematic_cross]
+             dense -> all+rerank       th-own-penalty       #1 -> #2 [thematic_native]
+             dense -> all+rerank       pt-death             #1 -> #6 [thematic_cross]
+             dense -> all+rerank       th-2680-world-as-one-city #1 -> not found [thematic_native]
+             dense -> all+rerank       pt-2680-fama-postuma #1 -> not found [thematic_cross]
+             dense -> all+rerank       rt-8698-andalucia    #1 -> #4 [rare_term]
+             dense -> all+rerank       ph-cigana            #1 -> #2 [phrase]
+             dense -> all+rerank       sd-opera             #1 -> #2 [spelling_drift]
+            sparse -> all+rerank       ph-queen-tarts       #1 -> #3 [phrase]
+            sparse -> all+rerank       th-trial-knave       #1 -> #2 [thematic_native]
+            sparse -> all+rerank       rt-84-andrew         #1 -> not found [rare_term]
+            sparse -> all+rerank       rt-84-cologne        #1 -> #3 [rare_term]
+            sparse -> all+rerank       rt-1600-kronos       #1 -> #3 [rare_term]
+            sparse -> all+rerank       th-own-penalty       #1 -> #2 [thematic_native]
+            sparse -> all+rerank       ph-34901-to-imagine-another-contingency #1 -> not found [phrase]
+            sparse -> all+rerank       ph-55201-certainly-he-said-what #1 -> #2 [phrase]
+            sparse -> all+rerank       ph-cigana            #1 -> #2 [phrase]
+            sparse -> all+rerank       sd-seminario         #1 -> not found [spelling_drift]
+            sparse -> all+rerank       ph-57001-voava-o-tempo-e #1 -> #2 [phrase]
+           lexical -> all+rerank       ph-queen-tarts       #1 -> #3 [phrase]
+           lexical -> all+rerank       rt-84-andrew         #1 -> not found [rare_term]
+           lexical -> all+rerank       rt-84-cologne        #1 -> #3 [rare_term]
+           lexical -> all+rerank       rt-1600-furthermore  #1 -> not found [rare_term]
+           lexical -> all+rerank       rt-1600-kronos       #1 -> #3 [rare_term]
+           lexical -> all+rerank       ph-god-delphi        #1 -> #3 [phrase]
+           lexical -> all+rerank       st-2680-nothing-that-is-new #1 -> #4 [phrase_stopword]
+           lexical -> all+rerank       ph-4650-oui-repondit-un-des #1 -> #4 [phrase]
+           lexical -> all+rerank       rt-8698-afastam      #1 -> #2 [rare_term]
+           lexical -> all+rerank       rt-8698-andalucia    #1 -> #4 [rare_term]
+           lexical -> all+rerank       ph-34901-to-imagine-another-contingency #1 -> not found [phrase]
+           lexical -> all+rerank       ph-55201-certainly-he-said-what #1 -> #2 [phrase]
+           lexical -> all+rerank       ph-cigana            #1 -> #2 [phrase]
+           lexical -> all+rerank       ph-57001-voava-o-tempo-e #1 -> #2 [phrase]
+      dense+sparse -> all+rerank       ph-queen-tarts       #1 -> #3 [phrase]
+      dense+sparse -> all+rerank       th-trial-knave       #1 -> #2 [thematic_native]
+      dense+sparse -> all+rerank       rt-84-cologne        #1 -> #3 [rare_term]
+      dense+sparse -> all+rerank       rt-1600-kronos       #1 -> #3 [rare_term]
+      dense+sparse -> all+rerank       th-own-penalty       #1 -> #2 [thematic_native]
+      dense+sparse -> all+rerank       ph-55201-certainly-he-said-what #1 -> #2 [phrase]
+      dense+sparse -> all+rerank       ph-cigana            #1 -> #2 [phrase]
+      dense+sparse -> all+rerank       sd-seminario         #1 -> not found [spelling_drift]
+      dense+sparse -> all+rerank       ph-57001-voava-o-tempo-e #1 -> #2 [phrase]
+     dense+lexical -> all+rerank       ph-queen-tarts       #1 -> #3 [phrase]
+     dense+lexical -> all+rerank       th-trial-knave       #1 -> #2 [thematic_native]
+     dense+lexical -> all+rerank       pt-tea-party         #1 -> not found [thematic_cross]
+     dense+lexical -> all+rerank       pt-trial             #1 -> #3 [thematic_cross]
+     dense+lexical -> all+rerank       pt-cheshire          #1 -> not found [thematic_cross]
+     dense+lexical -> all+rerank       rt-84-andrew         #1 -> not found [rare_term]
+     dense+lexical -> all+rerank       rt-84-cologne        #1 -> #3 [rare_term]
+     dense+lexical -> all+rerank       rt-1600-furthermore  #1 -> not found [rare_term]
+     dense+lexical -> all+rerank       rt-1600-kronos       #1 -> #3 [rare_term]
+     dense+lexical -> all+rerank       ph-god-delphi        #1 -> #3 [phrase]
+     dense+lexical -> all+rerank       th-own-penalty       #1 -> #2 [thematic_native]
+     dense+lexical -> all+rerank       pt-death             #1 -> #6 [thematic_cross]
+     dense+lexical -> all+rerank       th-2680-world-as-one-city #1 -> not found [thematic_native]
+     dense+lexical -> all+rerank       ph-4650-oui-repondit-un-des #1 -> #4 [phrase]
+     dense+lexical -> all+rerank       rt-8698-andalucia    #1 -> #4 [rare_term]
+     dense+lexical -> all+rerank       ph-34901-to-imagine-another-contingency #1 -> not found [phrase]
+     dense+lexical -> all+rerank       ph-cigana            #1 -> #2 [phrase]
+     dense+lexical -> all+rerank       ph-57001-voava-o-tempo-e #1 -> #2 [phrase]
+    sparse+lexical -> all+rerank       ph-queen-tarts       #1 -> #3 [phrase]
+    sparse+lexical -> all+rerank       th-trial-knave       #1 -> #2 [thematic_native]
+    sparse+lexical -> all+rerank       rt-84-andrew         #1 -> not found [rare_term]
+    sparse+lexical -> all+rerank       rt-84-cologne        #1 -> #3 [rare_term]
+    sparse+lexical -> all+rerank       rt-1600-kronos       #1 -> #3 [rare_term]
+    sparse+lexical -> all+rerank       th-own-penalty       #1 -> #2 [thematic_native]
+    sparse+lexical -> all+rerank       ph-4650-oui-repondit-un-des #1 -> #4 [phrase]
+    sparse+lexical -> all+rerank       rt-8698-andalucia    #1 -> #4 [rare_term]
+    sparse+lexical -> all+rerank       ph-34901-to-imagine-another-contingency #1 -> not found [phrase]
+    sparse+lexical -> all+rerank       ph-55201-certainly-he-said-what #1 -> #2 [phrase]
+    sparse+lexical -> all+rerank       ph-cigana            #1 -> #2 [phrase]
+    sparse+lexical -> all+rerank       ph-57001-voava-o-tempo-e #1 -> #2 [phrase]
+    default+rerank -> all+rerank       pt-tea-party         #1 -> not found [thematic_cross]
+    default+rerank -> all+rerank       pt-trial             #1 -> #3 [thematic_cross]
+    default+rerank -> all+rerank       pt-cheshire          #1 -> not found [thematic_cross]
+    default+rerank -> all+rerank       th-no-begging        #1 -> not found [thematic_native]
+    default+rerank -> all+rerank       ph-4650-oui-repondit-un-des #1 -> #4 [phrase]
+    default+rerank -> all+rerank       ph-57001-voava-o-tempo-e #1 -> #2 [phrase]
+               all -> all+rerank       ph-queen-tarts       #1 -> #3 [phrase]
+               all -> all+rerank       th-trial-knave       #1 -> #2 [thematic_native]
+               all -> all+rerank       rt-84-andrew         #1 -> not found [rare_term]
+               all -> all+rerank       rt-84-cologne        #1 -> #3 [rare_term]
+               all -> all+rerank       rt-1600-kronos       #1 -> #3 [rare_term]
+               all -> all+rerank       th-own-penalty       #1 -> #2 [thematic_native]
+               all -> all+rerank       ph-4650-oui-repondit-un-des #1 -> #4 [phrase]
+               all -> all+rerank       rt-8698-andalucia    #1 -> #4 [rare_term]
+               all -> all+rerank       ph-34901-to-imagine-another-contingency #1 -> not found [phrase]
+               all -> all+rerank       ph-55201-certainly-he-said-what #1 -> #2 [phrase]
+               all -> all+rerank       ph-cigana            #1 -> #2 [phrase]
+               all -> all+rerank       ph-57001-voava-o-tempo-e #1 -> #2 [phrase]
+             dense -> all+rerank(nofl) ph-queen-tarts       #1 -> #3 [phrase]
+             dense -> all+rerank(nofl) th-trial-knave       #1 -> #2 [thematic_native]
+             dense -> all+rerank(nofl) pt-tea-party         #1 -> not found [thematic_cross]
+             dense -> all+rerank(nofl) pt-trial             #1 -> #3 [thematic_cross]
+             dense -> all+rerank(nofl) pt-cheshire          #1 -> not found [thematic_cross]
+             dense -> all+rerank(nofl) pt-rabbit-hole       #1 -> #2 [thematic_cross]
+             dense -> all+rerank(nofl) th-own-penalty       #1 -> #2 [thematic_native]
+             dense -> all+rerank(nofl) pt-death             #1 -> #6 [thematic_cross]
+             dense -> all+rerank(nofl) th-2680-world-as-one-city #1 -> not found [thematic_native]
+             dense -> all+rerank(nofl) pt-2680-fama-postuma #1 -> not found [thematic_cross]
+             dense -> all+rerank(nofl) rt-8698-andalucia    #1 -> #4 [rare_term]
+             dense -> all+rerank(nofl) ph-cigana            #1 -> #2 [phrase]
+             dense -> all+rerank(nofl) sd-opera             #1 -> #2 [spelling_drift]
+            sparse -> all+rerank(nofl) ph-queen-tarts       #1 -> #3 [phrase]
+            sparse -> all+rerank(nofl) th-trial-knave       #1 -> #2 [thematic_native]
+            sparse -> all+rerank(nofl) rt-84-andrew         #1 -> not found [rare_term]
+            sparse -> all+rerank(nofl) rt-84-cologne        #1 -> #3 [rare_term]
+            sparse -> all+rerank(nofl) rt-1600-kronos       #1 -> #3 [rare_term]
+            sparse -> all+rerank(nofl) th-own-penalty       #1 -> #2 [thematic_native]
+            sparse -> all+rerank(nofl) ph-34901-to-imagine-another-contingency #1 -> not found [phrase]
+            sparse -> all+rerank(nofl) ph-55201-certainly-he-said-what #1 -> #2 [phrase]
+            sparse -> all+rerank(nofl) ph-cigana            #1 -> #2 [phrase]
+            sparse -> all+rerank(nofl) sd-seminario         #1 -> not found [spelling_drift]
+            sparse -> all+rerank(nofl) ph-57001-voava-o-tempo-e #1 -> #2 [phrase]
+           lexical -> all+rerank(nofl) ph-queen-tarts       #1 -> #3 [phrase]
+           lexical -> all+rerank(nofl) rt-84-andrew         #1 -> not found [rare_term]
+           lexical -> all+rerank(nofl) rt-84-cologne        #1 -> #3 [rare_term]
+           lexical -> all+rerank(nofl) rt-1600-furthermore  #1 -> not found [rare_term]
+           lexical -> all+rerank(nofl) rt-1600-kronos       #1 -> #3 [rare_term]
+           lexical -> all+rerank(nofl) ph-god-delphi        #1 -> #3 [phrase]
+           lexical -> all+rerank(nofl) st-2680-nothing-that-is-new #1 -> #4 [phrase_stopword]
+           lexical -> all+rerank(nofl) ph-4650-oui-repondit-un-des #1 -> #4 [phrase]
+           lexical -> all+rerank(nofl) rt-8698-afastam      #1 -> #2 [rare_term]
+           lexical -> all+rerank(nofl) rt-8698-andalucia    #1 -> #4 [rare_term]
+           lexical -> all+rerank(nofl) ph-34901-to-imagine-another-contingency #1 -> not found [phrase]
+           lexical -> all+rerank(nofl) ph-55201-certainly-he-said-what #1 -> #2 [phrase]
+           lexical -> all+rerank(nofl) ph-cigana            #1 -> #2 [phrase]
+           lexical -> all+rerank(nofl) ph-57001-voava-o-tempo-e #1 -> #2 [phrase]
+      dense+sparse -> all+rerank(nofl) ph-queen-tarts       #1 -> #3 [phrase]
+      dense+sparse -> all+rerank(nofl) th-trial-knave       #1 -> #2 [thematic_native]
+      dense+sparse -> all+rerank(nofl) pt-rabbit-hole       #1 -> #2 [thematic_cross]
+      dense+sparse -> all+rerank(nofl) rt-84-cologne        #1 -> #3 [rare_term]
+      dense+sparse -> all+rerank(nofl) rt-1600-kronos       #1 -> #3 [rare_term]
+      dense+sparse -> all+rerank(nofl) th-own-penalty       #1 -> #2 [thematic_native]
+      dense+sparse -> all+rerank(nofl) ph-55201-certainly-he-said-what #1 -> #2 [phrase]
+      dense+sparse -> all+rerank(nofl) ph-cigana            #1 -> #2 [phrase]
+      dense+sparse -> all+rerank(nofl) sd-seminario         #1 -> not found [spelling_drift]
+      dense+sparse -> all+rerank(nofl) ph-57001-voava-o-tempo-e #1 -> #2 [phrase]
+     dense+lexical -> all+rerank(nofl) ph-queen-tarts       #1 -> #3 [phrase]
+     dense+lexical -> all+rerank(nofl) th-trial-knave       #1 -> #2 [thematic_native]
+     dense+lexical -> all+rerank(nofl) pt-tea-party         #1 -> not found [thematic_cross]
+     dense+lexical -> all+rerank(nofl) pt-trial             #1 -> #3 [thematic_cross]
+     dense+lexical -> all+rerank(nofl) pt-cheshire          #1 -> not found [thematic_cross]
+     dense+lexical -> all+rerank(nofl) pt-rabbit-hole       #1 -> #2 [thematic_cross]
+     dense+lexical -> all+rerank(nofl) rt-84-andrew         #1 -> not found [rare_term]
+     dense+lexical -> all+rerank(nofl) rt-84-cologne        #1 -> #3 [rare_term]
+     dense+lexical -> all+rerank(nofl) rt-1600-furthermore  #1 -> not found [rare_term]
+     dense+lexical -> all+rerank(nofl) rt-1600-kronos       #1 -> #3 [rare_term]
+     dense+lexical -> all+rerank(nofl) ph-god-delphi        #1 -> #3 [phrase]
+     dense+lexical -> all+rerank(nofl) th-own-penalty       #1 -> #2 [thematic_native]
+     dense+lexical -> all+rerank(nofl) pt-death             #1 -> #6 [thematic_cross]
+     dense+lexical -> all+rerank(nofl) th-2680-world-as-one-city #1 -> not found [thematic_native]
+     dense+lexical -> all+rerank(nofl) ph-4650-oui-repondit-un-des #1 -> #4 [phrase]
+     dense+lexical -> all+rerank(nofl) rt-8698-andalucia    #1 -> #4 [rare_term]
+     dense+lexical -> all+rerank(nofl) ph-34901-to-imagine-another-contingency #1 -> not found [phrase]
+     dense+lexical -> all+rerank(nofl) ph-cigana            #1 -> #2 [phrase]
+     dense+lexical -> all+rerank(nofl) ph-57001-voava-o-tempo-e #1 -> #2 [phrase]
+    sparse+lexical -> all+rerank(nofl) ph-queen-tarts       #1 -> #3 [phrase]
+    sparse+lexical -> all+rerank(nofl) th-trial-knave       #1 -> #2 [thematic_native]
+    sparse+lexical -> all+rerank(nofl) rt-84-andrew         #1 -> not found [rare_term]
+    sparse+lexical -> all+rerank(nofl) rt-84-cologne        #1 -> #3 [rare_term]
+    sparse+lexical -> all+rerank(nofl) rt-1600-kronos       #1 -> #3 [rare_term]
+    sparse+lexical -> all+rerank(nofl) th-own-penalty       #1 -> #2 [thematic_native]
+    sparse+lexical -> all+rerank(nofl) ph-4650-oui-repondit-un-des #1 -> #4 [phrase]
+    sparse+lexical -> all+rerank(nofl) rt-8698-andalucia    #1 -> #4 [rare_term]
+    sparse+lexical -> all+rerank(nofl) ph-34901-to-imagine-another-contingency #1 -> not found [phrase]
+    sparse+lexical -> all+rerank(nofl) ph-55201-certainly-he-said-what #1 -> #2 [phrase]
+    sparse+lexical -> all+rerank(nofl) ph-cigana            #1 -> #2 [phrase]
+    sparse+lexical -> all+rerank(nofl) ph-57001-voava-o-tempo-e #1 -> #2 [phrase]
+    default+rerank -> all+rerank(nofl) pt-tea-party         #1 -> not found [thematic_cross]
+    default+rerank -> all+rerank(nofl) pt-trial             #1 -> #3 [thematic_cross]
+    default+rerank -> all+rerank(nofl) pt-cheshire          #1 -> not found [thematic_cross]
+    default+rerank -> all+rerank(nofl) pt-rabbit-hole       #1 -> #2 [thematic_cross]
+    default+rerank -> all+rerank(nofl) th-no-begging        #1 -> not found [thematic_native]
+    default+rerank -> all+rerank(nofl) ph-4650-oui-repondit-un-des #1 -> #4 [phrase]
+    default+rerank -> all+rerank(nofl) ph-57001-voava-o-tempo-e #1 -> #2 [phrase]
+
+==============================================================================
+BY BOOK  (config: dense+lexical · 19 measured, 10 uncovered)
+==============================================================================
+book                       n      top-1      top-3      rec@8     MRR
+11 Alice's Adventures     30   25 (83%)   27 (90%)   29 (97%)   0.880
+12 Through the Looking    10    9 (90%)  10 (100%)  10 (100%)   0.933
+84 Frankenstein; or, t    10  10 (100%)  10 (100%)  10 (100%)   1.000
+1600 Symposium            10    9 (90%)    9 (90%)  10 (100%)   0.920
+1656 Apology              18   14 (78%)   14 (78%)   14 (78%)   0.778
+1658 Phaedo               10    7 (70%)    8 (80%)  10 (100%)   0.778
+2000 Don Quijote          10    8 (80%)    9 (90%)  10 (100%)   0.863
+2680 Meditations          15    9 (60%)   12 (80%)   13 (87%)   0.710
+4650 Candide, ou l'opt     7   7 (100%)   7 (100%)   7 (100%)   1.000
+8698 O Livro de Cesari     8    6 (75%)    7 (88%)   8 (100%)   0.844
+16425 Amor de Perdição     8    6 (75%)    7 (88%)   8 (100%)   0.833
+22622 Aves Migradoras     12    8 (67%)    9 (75%)   10 (83%)   0.720
+34901 On Liberty           9    8 (89%)   9 (100%)   9 (100%)   0.926
+54829 Memorias Posthum     8   8 (100%)   8 (100%)   8 (100%)   1.000
+55201 The Republic of      8    2 (25%)    7 (88%)    7 (88%)   0.542
+55682 Quincas Borba        9    5 (56%)    8 (89%)   9 (100%)   0.704
+55752 Dom Casmurro        25   16 (64%)   21 (84%)   23 (92%)   0.742
+57001 Papeis Avulsos       8    7 (88%)   8 (100%)   8 (100%)   0.917
+67740 Iracema              8   8 (100%)   8 (100%)   8 (100%)   1.000
+216 The Tao Teh King,      —   no gold coverage
+4280 The Critique of P     —   no gold coverage
+4363 Beyond Good and E     —   no gold coverage
+35958 A Review of Edwa     —   no gold coverage
+37358 Determinism or F     —   no gold coverage
+55761 The Philosophy o     —   no gold coverage
+56852 Time and Free Wi     —   no gold coverage
+57628 The Principles o     —   no gold coverage
+57634 The Principles o     —   no gold coverage
+60333 Selections from      —   no gold coverage
+24401 Viagens na Minha     —   orphaned gold — book not ingested
+
+==============================================================================
+BY BOOK x KIND  (top-1, config: dense+lexical)
+==============================================================================
+book                             phrase  phrase_stopwo      rare_term  spelling_drif  thematic_cros  thematic_nati
+11 Alice's Adventures               4/6            5/6            2/2              —            5/6           9/10
+12 Through the Looking              3/4            3/3            3/3              —              —              —
+84 Frankenstein; or, t              4/4            3/3            3/3              —              —              —
+1600 Symposium                      4/4            2/3            3/3              —              —              —
+1656 Apology                        4/4              —            4/5              —            2/3            4/6
+1658 Phaedo                         3/4            1/3            3/3              —              —              —
+2000 Don Quijote                    4/4            1/3            3/3              —              —              —
+2680 Meditations                    3/3            1/2            2/2              —            0/3            3/5
+4650 Candide, ou l'opt              4/4              —            3/3              —              —              —
+8698 O Livro de Cesari              4/4            0/1            2/3              —              —              —
+16425 Amor de Perdição              4/4            0/1            2/3              —              —              —
+22622 Aves Migradoras               2/2            1/1            3/4              —            0/2            2/3
+34901 On Liberty                    3/3            2/3            3/3              —              —              —
+54829 Memorias Posthum              4/4            1/1            3/3              —              —              —
+55201 The Republic of               0/2            1/3            1/3              —              —              —
+55682 Quincas Borba                 2/4            1/2            2/3              —              —              —
+55752 Dom Casmurro                  6/6            3/4            2/2            1/5            1/3            3/5
+57001 Papeis Avulsos                4/4            1/1            2/3              —              —              —
+67740 Iracema                       4/4            1/1            3/3              —              —              —
+
+==============================================================================
+ABLATION BY BOOK
+==============================================================================
+
+11 Alice's Adventures in Wonderland  n=30
+  config               top-1   top-3   rec@8     MRR
+  dense                 80%     87%     90%   0.834
+  sparse                70%     77%     80%   0.739
+  lexical               57%     57%     57%   0.567
+  dense+sparse          73%     83%     83%   0.778
+  dense+lexical         83%     90%     97%   0.880
+  sparse+lexical        77%     80%     83%   0.789
+  all (no floor)        73%     87%     90%   0.801
+  all                   73%     87%     90%   0.801
+  all sparse w=.5       73%     87%     93%   0.806
+  all sparse w=.3       77%     87%     97%   0.831
+  default+rerank        87%     97%     97%   0.911
+  all+rerank            77%     90%     90%   0.822
+  all+rerank(nofl)      73%     90%     90%   0.806
+
+12 Through the Looking-Glass  n=10
+  config               top-1   top-3   rec@8     MRR
+  dense                 50%     50%     60%   0.512
+  sparse                80%     80%     90%   0.820
+  lexical              100%    100%    100%   1.000
+  dense+sparse          70%     80%     80%   0.733
+  dense+lexical         90%    100%    100%   0.933
+  sparse+lexical       100%    100%    100%   1.000
+  all (no floor)        90%    100%    100%   0.950
+  all                   90%    100%    100%   0.950
+  all sparse w=.5       90%    100%    100%   0.950
+  all sparse w=.3       90%    100%    100%   0.950
+  default+rerank       100%    100%    100%   1.000
+  all+rerank           100%    100%    100%   1.000
+  all+rerank(nofl)     100%    100%    100%   1.000
+
+84 Frankenstein; or, the modern promethe  n=10
+  config               top-1   top-3   rec@8     MRR
+  dense                 30%     60%     90%   0.477
+  sparse                90%    100%    100%   0.950
+  lexical              100%    100%    100%   1.000
+  dense+sparse          70%     90%    100%   0.812
+  dense+lexical        100%    100%    100%   1.000
+  sparse+lexical       100%    100%    100%   1.000
+  all (no floor)       100%    100%    100%   1.000
+  all                  100%    100%    100%   1.000
+  all sparse w=.5      100%    100%    100%   1.000
+  all sparse w=.3      100%    100%    100%   1.000
+  default+rerank        80%     90%     90%   0.833
+  all+rerank            80%     90%     90%   0.833
+  all+rerank(nofl)      80%     90%     90%   0.833
+
+1600 Symposium  n=10
+  config               top-1   top-3   rec@8     MRR
+  dense                 40%     70%     80%   0.567
+  sparse                70%     70%     90%   0.733
+  lexical              100%    100%    100%   1.000
+  dense+sparse          70%     70%     80%   0.713
+  dense+lexical         90%     90%    100%   0.920
+  sparse+lexical        90%    100%    100%   0.950
+  all (no floor)        90%    100%    100%   0.933
+  all                   90%    100%    100%   0.933
+  all sparse w=.5       80%    100%    100%   0.900
+  all sparse w=.3       90%    100%    100%   0.950
+  default+rerank        80%     90%     90%   0.833
+  all+rerank            80%     90%     90%   0.833
+  all+rerank(nofl)      80%     90%     90%   0.833
+
+1656 Apology  n=18
+  config               top-1   top-3   rec@8     MRR
+  dense                 56%     61%     61%   0.574
+  sparse                39%     56%     61%   0.477
+  lexical               50%     50%     50%   0.500
+  dense+sparse          50%     56%     61%   0.530
+  dense+lexical         78%     78%     78%   0.778
+  sparse+lexical        56%     67%     67%   0.593
+  all (no floor)        67%     72%     72%   0.685
+  all                   67%     72%     72%   0.685
+  all sparse w=.5       67%     72%     78%   0.699
+  all sparse w=.3       67%     78%     78%   0.704
+  default+rerank        67%     78%     83%   0.727
+  all+rerank            61%     72%     78%   0.667
+  all+rerank(nofl)      61%     72%     78%   0.667
+
+1658 Phaedo  n=10
+  config               top-1   top-3   rec@8     MRR
+  dense                 50%     50%     80%   0.575
+  sparse                70%    100%    100%   0.817
+  lexical               90%    100%    100%   0.933
+  dense+sparse          70%     80%     80%   0.733
+  dense+lexical         70%     80%    100%   0.778
+  sparse+lexical        90%    100%    100%   0.950
+  all (no floor)        70%    100%    100%   0.817
+  all                   70%    100%    100%   0.817
+  all sparse w=.5       70%     80%    100%   0.783
+  all sparse w=.3       70%     80%    100%   0.778
+  default+rerank        90%    100%    100%   0.950
+  all+rerank            90%    100%    100%   0.950
+  all+rerank(nofl)      90%    100%    100%   0.950
+
+2000 Don Quijote  n=10
+  config               top-1   top-3   rec@8     MRR
+  dense                 10%     10%     10%   0.100
+  sparse                50%     70%     70%   0.583
+  lexical               80%     80%     90%   0.820
+  dense+sparse          20%     30%     40%   0.250
+  dense+lexical         80%     90%    100%   0.863
+  sparse+lexical        90%     90%    100%   0.917
+  all (no floor)        70%     90%    100%   0.812
+  all                   70%     90%    100%   0.812
+  all sparse w=.5       80%     90%    100%   0.863
+  all sparse w=.3       80%     90%    100%   0.863
+  default+rerank       100%    100%    100%   1.000
+  all+rerank           100%    100%    100%   1.000
+  all+rerank(nofl)     100%    100%    100%   1.000
+
+2680 Meditations  n=15
+  config               top-1   top-3   rec@8     MRR
+  dense                 60%     73%     73%   0.667
+  sparse                40%     40%     47%   0.413
+  lexical               47%     47%     47%   0.467
+  dense+sparse          47%     53%     73%   0.526
+  dense+lexical         60%     80%     87%   0.710
+  sparse+lexical        40%     40%     47%   0.413
+  all (no floor)        53%     60%     73%   0.580
+  all                   53%     60%     73%   0.580
+  all sparse w=.5       53%     73%     80%   0.636
+  all sparse w=.3       60%     80%     80%   0.678
+  default+rerank        60%     60%     80%   0.636
+  all+rerank            60%     60%     67%   0.617
+  all+rerank(nofl)      60%     60%     67%   0.617
+
+4650 Candide, ou l'optimisme  n=7
+  config               top-1   top-3   rec@8     MRR
+  dense                 14%     14%     29%   0.171
+  sparse                43%     71%     86%   0.552
+  lexical              100%    100%    100%   1.000
+  dense+sparse          29%     57%     57%   0.429
+  dense+lexical        100%    100%    100%   1.000
+  sparse+lexical        86%    100%    100%   0.929
+  all (no floor)        86%    100%    100%   0.929
+  all                   86%    100%    100%   0.929
+  all sparse w=.5       86%    100%    100%   0.929
+  all sparse w=.3       86%    100%    100%   0.929
+  default+rerank       100%    100%    100%   1.000
+  all+rerank            86%     86%    100%   0.893
+  all+rerank(nofl)      86%     86%    100%   0.893
+
+8698 O Livro de Cesario Verde  n=8
+  config               top-1   top-3   rec@8     MRR
+  dense                 38%     50%     75%   0.469
+  sparse                62%     75%     75%   0.688
+  lexical               88%     88%     88%   0.875
+  dense+sparse          62%     62%     88%   0.675
+  dense+lexical         75%     88%    100%   0.844
+  sparse+lexical        88%     88%    100%   0.893
+  all (no floor)        88%     88%     88%   0.875
+  all                   88%     88%     88%   0.875
+  all sparse w=.5       88%     88%    100%   0.896
+  all sparse w=.3       88%     88%    100%   0.900
+  default+rerank        75%     88%    100%   0.844
+  all+rerank            75%     88%    100%   0.844
+  all+rerank(nofl)      75%     88%    100%   0.844
+
+16425 Amor de Perdição  n=8
+  config               top-1   top-3   rec@8     MRR
+  dense                 38%     38%     38%   0.375
+  sparse                88%     88%     88%   0.875
+  lexical              100%    100%    100%   1.000
+  dense+sparse          50%     50%     75%   0.541
+  dense+lexical         75%     88%    100%   0.833
+  sparse+lexical        88%    100%    100%   0.938
+  all (no floor)        75%     88%    100%   0.828
+  all                   75%     88%    100%   0.828
+  all sparse w=.5       75%     88%    100%   0.833
+  all sparse w=.3       75%     88%    100%   0.833
+  default+rerank       100%    100%    100%   1.000
+  all+rerank           100%    100%    100%   1.000
+  all+rerank(nofl)     100%    100%    100%   1.000
+
+22622 Aves Migradoras  n=12
+  config               top-1   top-3   rec@8     MRR
+  dense                 33%     42%     50%   0.387
+  sparse                50%     50%     67%   0.528
+  lexical               50%     58%     58%   0.542
+  dense+sparse          50%     58%     58%   0.542
+  dense+lexical         67%     75%     83%   0.720
+  sparse+lexical        67%     67%     83%   0.694
+  all (no floor)        67%     75%     75%   0.708
+  all                   67%     75%     75%   0.708
+  all sparse w=.5       67%     75%     75%   0.708
+  all sparse w=.3       75%     75%     75%   0.750
+  default+rerank        75%     75%     83%   0.767
+  all+rerank            83%     83%     83%   0.833
+  all+rerank(nofl)      83%     83%     83%   0.833
+
+34901 On Liberty  n=9
+  config               top-1   top-3   rec@8     MRR
+  dense                 44%     44%     44%   0.444
+  sparse                89%     89%     89%   0.889
+  lexical              100%    100%    100%   1.000
+  dense+sparse          44%     56%     78%   0.544
+  dense+lexical         89%    100%    100%   0.926
+  sparse+lexical        89%     89%    100%   0.903
+  all (no floor)        89%    100%    100%   0.926
+  all                   89%    100%    100%   0.926
+  all sparse w=.5       89%    100%    100%   0.926
+  all sparse w=.3       89%    100%    100%   0.926
+  default+rerank        89%     89%     89%   0.889
+  all+rerank            89%     89%     89%   0.889
+  all+rerank(nofl)      89%     89%     89%   0.889
+
+54829 Memorias Posthumas de Braz Cubas  n=8
+  config               top-1   top-3   rec@8     MRR
+  dense                 38%     50%     50%   0.417
+  sparse                75%     75%     88%   0.781
+  lexical              100%    100%    100%   1.000
+  dense+sparse          50%     62%     62%   0.542
+  dense+lexical        100%    100%    100%   1.000
+  sparse+lexical        88%    100%    100%   0.938
+  all (no floor)        88%    100%    100%   0.938
+  all                   88%    100%    100%   0.938
+  all sparse w=.5       88%    100%    100%   0.938
+  all sparse w=.3       88%    100%    100%   0.938
+  default+rerank       100%    100%    100%   1.000
+  all+rerank           100%    100%    100%   1.000
+  all+rerank(nofl)     100%    100%    100%   1.000
+
+55201 The Republic of Plato  n=8
+  config               top-1   top-3   rec@8     MRR
+  dense                 12%     25%     50%   0.228
+  sparse                38%     62%     75%   0.504
+  lexical               75%    100%    100%   0.875
+  dense+sparse          38%     75%     75%   0.542
+  dense+lexical         25%     88%     88%   0.542
+  sparse+lexical        62%     75%     88%   0.705
+  all (no floor)        62%     75%     75%   0.688
+  all                   62%     75%     75%   0.688
+  all sparse w=.5       50%     75%     88%   0.641
+  all sparse w=.3       50%     75%     88%   0.643
+  default+rerank        88%    100%    100%   0.938
+  all+rerank            88%    100%    100%   0.938
+  all+rerank(nofl)      88%    100%    100%   0.938
+
+55682 Quincas Borba  n=9
+  config               top-1   top-3   rec@8     MRR
+  dense                 11%     22%     22%   0.167
+  sparse                22%     44%     56%   0.343
+  lexical              100%    100%    100%   1.000
+  dense+sparse          22%     33%     33%   0.259
+  dense+lexical         56%     89%    100%   0.704
+  sparse+lexical        89%     89%    100%   0.917
+  all (no floor)        56%     78%     89%   0.657
+  all                   56%     78%     89%   0.657
+  all sparse w=.5       56%     89%    100%   0.685
+  all sparse w=.3       56%     89%    100%   0.685
+  default+rerank       100%    100%    100%   1.000
+  all+rerank           100%    100%    100%   1.000
+  all+rerank(nofl)     100%    100%    100%   1.000
+
+55752 Dom Casmurro  n=25
+  config               top-1   top-3   rec@8     MRR
+  dense                 48%     64%     72%   0.569
+  sparse                68%     76%     80%   0.730
+  lexical               48%     48%     48%   0.480
+  dense+sparse          56%     76%     84%   0.669
+  dense+lexical         64%     84%     92%   0.742
+  sparse+lexical        68%     80%     84%   0.750
+  all (no floor)        68%     84%     84%   0.760
+  all                   68%     84%     84%   0.760
+  all sparse w=.5       68%     84%     88%   0.760
+  all sparse w=.3       68%     84%     92%   0.768
+  default+rerank        76%     84%     84%   0.800
+  all+rerank            80%     88%     88%   0.840
+  all+rerank(nofl)      80%     88%     88%   0.840
+
+57001 Papeis Avulsos  n=8
+  config               top-1   top-3   rec@8     MRR
+  dense                 12%     38%     50%   0.247
+  sparse                75%     75%     75%   0.750
+  lexical              100%    100%    100%   1.000
+  dense+sparse          50%     62%     62%   0.562
+  dense+lexical         88%    100%    100%   0.917
+  sparse+lexical       100%    100%    100%   1.000
+  all (no floor)        75%    100%    100%   0.854
+  all                   75%    100%    100%   0.854
+  all sparse w=.5       88%    100%    100%   0.917
+  all sparse w=.3       88%    100%    100%   0.917
+  default+rerank       100%    100%    100%   1.000
+  all+rerank            88%    100%    100%   0.938
+  all+rerank(nofl)      88%    100%    100%   0.938
+
+67740 Iracema  n=8
+  config               top-1   top-3   rec@8     MRR
+  dense                 38%     38%     62%   0.431
+  sparse                62%     75%     88%   0.688
+  lexical               88%     88%     88%   0.875
+  dense+sparse          75%     75%     88%   0.768
+  dense+lexical        100%    100%    100%   1.000
+  sparse+lexical        88%     88%    100%   0.900
+  all (no floor)       100%    100%    100%   1.000
+  all                  100%    100%    100%   1.000
+  all sparse w=.5      100%    100%    100%   1.000
+  all sparse w=.3      100%    100%    100%   1.000
+  default+rerank       100%    100%    100%   1.000
+  all+rerank           100%    100%    100%   1.000
+  all+rerank(nofl)     100%    100%    100%   1.000
+
+## Variantes, uma variável por vez (Step 6) — tools/measure_rerank.py, 20 temas (en), score() dentro do processo
+
+variant  spec                                                         p50 s  p95 s  trecho@1 @8   MRR  top1=V0
+V0       precision=fp32,max_length=1024,batch=8,candidates=40,sort_by_length=False,threads=0 70.98  77.56     75%   90%  0.80   100%
+V4       precision=int8,max_length=1024,batch=8,candidates=40,sort_by_length=False,threads=0 40.44  47.63     75%   90%  0.81    85%
+V2       precision=fp32,max_length=512,batch=8,candidates=40,sort_by_length=False,threads=0 33.09  35.24     65%   90%  0.73    65%
+V5       precision=fp32,max_length=1024,batch=8,candidates=40,sort_by_length=True,threads=0 52.83  56.49     75%   90%  0.80   100%
+V1       precision=fp32,max_length=1024,batch=8,candidates=16,sort_by_length=False,threads=0 26.48  30.37     75%   85%  0.79    95%
+V6       precision=fp32,max_length=1024,batch=8,candidates=40,sort_by_length=False,threads=16 63.81  69.93     75%   90%  0.80   100%
+V3       precision=bf16 (o resto = V0): interrompida depois de >30 min sem terminar os 20 temas — o Zen 3 não tem bf16 nativo, e bf16 sai mais lento que fp32 aqui. Descartada.
+
+V0 dentro do processo (71 s) = /search?rerank=true pela HTTP na linha de base dos temas (p50 70 s): o tempo está no modelo, não no caminho da API.
+
+## Combinações (Step 6, segunda rodada) — referência de concordância: V5 (fp32, ordenado, 40 candidatos; 100% igual a V0 na primeira rodada)
+
+V5       precision=fp32,max_length=1024,batch=8,candidates=40,sort_by_length=True,threads=0 55.00  86.50     75%   90%  0.80   100%
+C1       precision=int8,max_length=1024,batch=8,candidates=16,sort_by_length=True,threads=16 13.51  14.65     75%   85%  0.79    90%
+C2       precision=int8,max_length=768,batch=8,candidates=16,sort_by_length=True,threads=16 11.67  12.04     75%   85%  0.79    80%
+C3       precision=int8,max_length=1024,batch=8,candidates=12,sort_by_length=True,threads=16 11.32  11.67     75%   85%  0.80    95%
+C4       precision=int8,max_length=1024,batch=8,candidates=8,sort_by_length=True,threads=16  8.85   9.00     75%   85%  0.79    85%
+C5       precision=fp32,max_length=1024,batch=8,candidates=16,sort_by_length=True,threads=16 22.13  23.59     75%   85%  0.79    95%
+
+(Durante esta rodada outro agente exportava um modelo ONNX na mesma máquina: os tempos absolutos podem estar
+um pouco inflados; V5 saiu 55,0 s contra 52,8 s na primeira rodada. O escolhido é re-cronometrado pela HTTP no Step 8.)
+
+## Escolha (Step 7)
+
+Regra: a variante mais rápida cujo trecho@1 e MRR ficam a ≤ 1 tema de V0 (75%, 0,80) e cuja concordância de
+top-1 com V0 é ≥ 90%.
+
+- C4 (8 candidatos, 8,85 s): concordância 85% — reprovada.
+- C2 (768 tokens, 11,67 s): concordância 80% — reprovada.
+- **C3 (int8, lotes ordenados, 12 candidatos, 16 threads, 1024 tokens, lote 8): 11,32 s, 75%/85%/0,80,
+  concordância 95% — escolhida.** Vira o padrão: RERANK_PRECISION=int8, RERANK_CANDIDATES=12, RERANK_THREADS=16
+  (RERANK_MAX_LENGTH=1024 e RERANK_BATCH=8 não mudam; a ordenação por tamanho já é o padrão do BgeReranker).
+- C1 (16 candidatos, 13,51 s) também passa, mais lenta.
+
+**Meta de 5 s não alcançada na CPU.** O custo é por par: ~0,9–1,1 s por (pergunta, fragmento de até ~1000 tokens)
+em int8 com 16 threads, então 5 s pede ≤ 4–5 candidatos, e já com 8 a concordância cai a 85%. Opções medidas
+para o usuário decidir (regra do Step 8: não embarcar perda de qualidade):
+1. C3 (embarcada): ~11 s, sem perda nos temas — dentro do timeout de 30 s do forge, não dos 5 s.
+2. C4, 8 candidatos: ~9 s, mesma acurácia nos temas mas top-1 diferente de V0 em 15% dos temas.
+3. 512 tokens (V2): perde 2 temas no trecho@1 — descartado.
+4. GPU (RX 580 via DirectML/ONNX) ou outro RERANKER_MODEL menor: troca de dependência, fora deste plano
+   (um experimento de GPU separado corre noutro agente: docs/medicoes/2026-11-26-rerank-gpu-rx580.txt).
