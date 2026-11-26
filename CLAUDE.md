@@ -863,8 +863,12 @@ para o forge.
   pura sobre a contagem de `speaker_name` (forma de leitura) mais os autores
   de catálogo: mesma chave; nomes do meio (mesma primeira e última palavra);
   iniciais ("G. T. Fechner") e sobrenome sozinho ("Edwards") só quando há um
-  único grupo possível; nome de duas pessoas ("Volkmann e Fechner", `&`,
-  `;`) e sobrenome ambíguo ("Mill") ficam como estão. Canônico: o nome de
+  único grupo possível — o sobrenome, só num grupo com autor de catálogo ou
+  com ao menos metade das afirmações dele; nome de duas pessoas ("Volkmann e
+  Fechner", `&`, `;`), sobrenome ambíguo ("Mill"), descrição de gente
+  ("Primeiros discípulos de Platão": palavra minúscula que não é partícula)
+  e nome curto dentro de dois nomes que não se contêm ("Johann Bach" entre
+  Johann Sebastian e Johann Christian) não se juntam a nada. Canônico: o nome de
   catálogo, senão o nome de 2+ palavras mais curto. Vale no grafo
   (`ProjectMind` → `spoken_by(..., aliases)`) e no `author` de `/positions` e
   `/debate` (`NameAliases`, `infrastructure/persistence/postgres/repositories/
