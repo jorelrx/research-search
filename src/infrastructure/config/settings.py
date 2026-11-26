@@ -39,6 +39,7 @@ ROOT = Path(__file__).resolve().parents[3]
 #             Same shape as 1.0.1.
 ACERVO_VERSION = "1.1.0"
 LEGACY_VERSION = "1.0"
+RERANK_PRECISIONS = ("fp32", "bf16", "int8")
 _VERSION = re.compile(r"\d+\.\d+(?:\.\d+)?")
 
 # The model each RESEARCH_LLM_PROVIDER uses when RESEARCH_LLM_MODEL is unset.
@@ -199,6 +200,19 @@ class Settings:
     # See docs/medicoes/2026-08-03-ablacao-19-livros.txt §6.
     rerank_candidates: int = field(
         default_factory=lambda: _integer("RERANK_CANDIDATES", 40))
+    # How the cross-encoder runs (Fase 4a, Task 4). `rerank_max_length`: tokens
+    # per (question, passage) pair; `rerank_batch`: pairs per forward pass;
+    # `rerank_precision`: fp32 | bf16 | int8 (dynamic quantisation of the
+    # Linear layers); `rerank_threads`: torch threads, 0 = torch's default
+    # (process-wide: it also applies to BGE-M3). Fragments run to ~700 words
+    # at the ceiling; 1024 tokens covered that plus the question without paying
+    # for the model's 8192 context on every pair.
+    rerank_max_length: int = field(
+        default_factory=lambda: _integer("RERANK_MAX_LENGTH", 1024))
+    rerank_batch: int = field(default_factory=lambda: _integer("RERANK_BATCH", 8))
+    rerank_precision: str = field(
+        default_factory=lambda: _text("RERANK_PRECISION", "fp32"))
+    rerank_threads: int = field(default_factory=lambda: _integer("RERANK_THREADS", 0))
     # Measured 2026-07-31: a question in a language the corpus does not share
     # scored ~0.0004 across every candidate, while every answerable question
     # peaked above 0.71. The gap is wide enough for a blunt floor.
@@ -248,6 +262,10 @@ class Settings:
         "ACERVO_VERSION", ACERVO_VERSION))
 
     def __post_init__(self) -> None:
+        if self.rerank_precision not in RERANK_PRECISIONS:
+            raise ValueError(
+                f"RERANK_PRECISION must be one of {', '.join(RERANK_PRECISIONS)}, "
+                f"got {self.rerank_precision!r}")
         if not _VERSION.fullmatch(self.acervo_version or ""):
             raise ValueError(
                 f"ACERVO_VERSION must look like 1.0 or 1.0.1, got "
