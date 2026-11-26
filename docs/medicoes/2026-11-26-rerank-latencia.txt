@@ -1142,3 +1142,11 @@ para o usuário decidir (regra do Step 8: não embarcar perda de qualidade):
 3. 512 tokens (V2): perde 2 temas no trecho@1 — descartado.
 4. GPU (RX 580 via DirectML/ONNX) ou outro RERANKER_MODEL menor: troca de dependência, fora deste plano
    (um experimento de GPU separado corre noutro agente: docs/medicoes/2026-11-26-rerank-gpu-rx580.txt).
+
+## Aquecimento no lifespan (Task 5)
+
+Subidas da 8001 com o código novo (2026-11-26): pronta (/health com worker running) em 14–24 s, já com o
+BGE-M3 carregado; primeira busca depois da subida (`/search?q=what+is+virtue&top=3`, relógio do cliente):
+0,49 s e 0,47 s (medido frio em 2026-11-25: 11,4 s na dev, 31,9 s na prod). `/health`:
+`"embedder":"loaded"`, `"reranker":"deferred"` (o cross-encoder só carrega no 1º rerank=true, ou no boot
+com PRELOAD_RERANKER=true). tests/test_api_live.py com a 8001 parada: 8 passed.
