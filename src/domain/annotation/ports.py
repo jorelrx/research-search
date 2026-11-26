@@ -5,6 +5,7 @@ from typing import Protocol
 from domain.annotation.drafts import (
     AnnotationInput, ClaimDraft, ConceptDraft, FragmentDraft,
 )
+from domain.annotation.concept_search import ConceptHit
 from domain.annotation.resolution import ConceptLabel, ConceptPair, ConceptVerdict
 
 
@@ -92,3 +93,33 @@ class ConceptStore(Protocol):
 
     def record_verdict(self, a_key: str, b_key: str, verdict: str,
                        prompt_version: str) -> None: ...
+
+
+class ConceptLexicon(Protocol):
+    """The literal side of `/concepts/search` (Postgres)."""
+
+    def lexical(self, key: str, limit: int) -> list[ConceptHit]:
+        """`key` is `concept_key` of the query. Equal to a concept's key, its
+        `label_pt_key` or a key merged into it is a `label` hit; equal to an
+        alias, an `alias` hit; prefixes of the same score lower. Best hit per
+        concept, at most `limit`."""
+        ...
+
+    def canonical_many(self, ids: list[int]) -> dict[int, int]:
+        """Live id -> itself; id merged away (`concept_merge.from_id`) -> its
+        survivor; anything else is absent."""
+        ...
+
+    def concepts(self, ids: list[int]) -> dict[int, dict]:
+        """The `ConceptOut` fields of each live id."""
+        ...
+
+
+class ConceptVectorIndex(Protocol):
+    """Nearest concept labels to a query vector (Qdrant)."""
+
+    def nearest(self, vector: list[float], limit: int, min_score: float,
+                offset: int = 0) -> list[tuple[int, float]]:
+        """(point id, cosine) best first, from `offset`; ids may name concepts
+        that no longer exist."""
+        ...

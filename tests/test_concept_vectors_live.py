@@ -55,3 +55,12 @@ def test_neighbours_find_the_variant(repo) -> None:
     assert 1 not in found
     assert found.get(2, 0.0) >= 0.80
     assert 3 not in found
+
+
+def test_nearest_finds_a_label_from_a_query(repo, embedder) -> None:
+    repo.sync([DURATION, HABIT])
+    dense, _sparse = embedder.encode_query("duração vivida")
+    found = repo.nearest(dense, 3, 0.5)
+    assert found[0][0] == DURATION.id
+    assert all(score >= 0.5 for _, score in found)
+    assert repo.nearest(dense, 3, 0.5, offset=1) == found[1:]

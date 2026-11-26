@@ -76,3 +76,18 @@ def clean_book():
     wipe()
     yield 999999
     wipe()
+
+
+TEST_VERSION = "0.0.98"
+
+
+@pytest.fixture
+def isolated_instance():
+    """Skips unless this process points at the throwaway acervo
+    (`ACERVO_VERSION=0.0.98`, created by `tools/test_instance.py up`): the live
+    tests that write never run against a real one."""
+    from infrastructure.config.settings import settings
+
+    if settings().acervo_version != TEST_VERSION:
+        pytest.skip(f"needs ACERVO_VERSION={TEST_VERSION} (tools/test_instance.py up)")
+    return TEST_VERSION

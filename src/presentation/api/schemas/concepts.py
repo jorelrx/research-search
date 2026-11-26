@@ -13,8 +13,20 @@ class ConceptOut(BaseModel):
     claims: int = 0
 
 
+class ConceptMatchOut(ConceptOut):
+    match: str
+    """Which layer found it: `label` (English or Portuguese label, or a label
+    merged into it), `alias`, or `vector` (the label's dense vector)."""
+    score: float
+    """1.0 exact label, 0.9 exact alias, 0.5 label prefix, 0.4 alias prefix;
+    for `vector`, the cosine of the label vector to the query."""
+
+
 class ConceptSearchOut(BaseModel):
-    concepts: list[ConceptOut]
+    concepts: list[ConceptMatchOut]
+    warnings: list[str] = []
+    """Non-empty when a layer failed (the vector search, say) and the answer
+    comes from the others."""
 
 
 class PositionClaimOut(BaseModel):

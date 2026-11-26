@@ -19,6 +19,9 @@ from infrastructure.persistence.postgres.connection import (
     server_available as postgres_server_available,
 )
 from infrastructure.persistence.qdrant.client import available as qdrant_available
+from infrastructure.persistence.postgres.repositories.annotation_repository import (
+    AnnotationRepository,
+)
 from infrastructure.persistence.qdrant.collections import create_collections
 from shared.contracts.progress import NullProgress, ProgressReporter
 from . import schema
@@ -166,6 +169,9 @@ def provision(progress: ProgressReporter | None = None) -> None:
         schema.apply_postgres_schema()
     finally:
         progress.end_stage()
+    filled = AnnotationRepository().backfill_label_pt_keys()
+    if filled:
+        progress.note(f"computed label_pt_key for {filled} concepts")
 
     progress.begin_stage("creating the Qdrant collections")
     try:

@@ -5,24 +5,14 @@ when it is down. No model is called anywhere here.
 """
 from __future__ import annotations
 
+from domain.annotation.concept_search import (
+    EXACT_ALIAS, EXACT_LABEL, PREFIX_ALIAS, PREFIX_LABEL, ConceptHit,
+)
 from domain.thoughts.mind import author_name, holder
 from infrastructure.persistence.postgres.connection import connect
 
-_CONCEPT_SELECT = """
-SELECT c.id, c.label_en, c.label_pt,
-       coalesce((SELECT array_agg(alias ORDER BY alias) FROM concept_alias
-                  WHERE concept_id = c.id), '{}'),
-       (SELECT count(DISTINCT book_id) FROM fragment_concept WHERE concept_id = c.id),
-       (SELECT count(*) FROM claim_concept WHERE concept_id = c.id)
-"""
 _CLAIM_COLUMNS = "cl.id, cl.book_id, cl.path, cl.text_pt, cl.stance, cl.speaker, " \
                  "cl.speaker_name, cl.quote"
-
-
-def _concept(row) -> dict:
-    cid, en, pt, aliases, books, claims = row[:6]
-    return {"id": cid, "label_en": en, "label_pt": pt or "",
-            "aliases": list(aliases), "books": books, "claims": claims}
 
 
 def _claim(row) -> dict:
@@ -33,49 +23,110 @@ def _claim(row) -> dict:
 
 
 class ConceptReader:
-    def search(self, key: str, limit: int = 20) -> list[dict]:
-        """`key` is `concept_key` of the query. Matches the concept's own key,
-        its aliases and the keys merged into it: equal first, then prefix;
-        within each, most books, then most claims."""
+    """Implements `domain.annotation.ports.ConceptLexicon`, plus the
+    positions and debate reads."""
+
+    def lexical(self, key: str, limit: int) -> list[ConceptHit]:
+        """`key` is `concept_key` of the query. Equal to the concept's key,
+        its `label_pt_key` or a key merged into it is a `label` hit, equal to
+        an alias an `alias` hit, and the same as prefixes score lower. Best
+        hit per concept; books and claims counted by one GROUP BY over the
+        candidates; most books, then most claims, break ties."""
+        prefix = (key.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                  + "%")
         with connect() as connection:
             rows = connection.execute(
-                f"""
+                """
                 WITH hits AS (
-                  SELECT id AS cid, 0 AS rank FROM concept WHERE key = %(k)s
-                  UNION ALL SELECT concept_id, 0 FROM concept_alias WHERE key = %(k)s
-                  UNION ALL SELECT into_id, 0 FROM concept_merge WHERE key = %(k)s
-                  UNION ALL SELECT id, 1 FROM concept WHERE key LIKE %(p)s
-                  UNION ALL SELECT concept_id, 1 FROM concept_alias WHERE key LIKE %(p)s
-                  UNION ALL SELECT into_id, 1 FROM concept_merge WHERE key LIKE %(p)s
-                ), best AS (SELECT cid, min(rank) AS rank FROM hits GROUP BY cid),
-                ranked AS (
-                  {_CONCEPT_SELECT}, best.rank
-                  FROM best JOIN concept c ON c.id = best.cid
+                  SELECT id AS cid, 'label' AS match, %(el)s::float8 AS score
+                    FROM concept WHERE key = %(k)s
+                  UNION ALL SELECT id, 'label', %(el)s FROM concept
+                   WHERE coalesce(label_pt_key, '') = %(k)s
+                  UNION ALL SELECT into_id, 'label', %(el)s FROM concept_merge
+                   WHERE key = %(k)s
+                  UNION ALL SELECT concept_id, 'alias', %(ea)s FROM concept_alias
+                   WHERE key = %(k)s
+                  UNION ALL SELECT id, 'label', %(pl)s FROM concept
+                   WHERE key LIKE %(p)s
+                  UNION ALL SELECT id, 'label', %(pl)s FROM concept
+                   WHERE label_pt_key LIKE %(p)s
+                  UNION ALL SELECT into_id, 'label', %(pl)s FROM concept_merge
+                   WHERE key LIKE %(p)s
+                  UNION ALL SELECT concept_id, 'alias', %(pa)s FROM concept_alias
+                   WHERE key LIKE %(p)s
+                ), best AS (
+                  SELECT DISTINCT ON (cid) cid, match, score FROM hits
+                   ORDER BY cid, score DESC, (match = 'label') DESC
+                ), books AS (
+                  SELECT concept_id, count(DISTINCT book_id) AS n FROM fragment_concept
+                   WHERE concept_id IN (SELECT cid FROM best) GROUP BY concept_id
+                ), claims AS (
+                  SELECT concept_id, count(*) AS n FROM claim_concept
+                   WHERE concept_id IN (SELECT cid FROM best) GROUP BY concept_id
                 )
-                SELECT * FROM ranked
-                ORDER BY rank, 5 DESC, 6 DESC, 1 LIMIT %(limit)s
-                """, {"k": key, "p": key.replace("%", "").replace("_", "") + "%",
-                      "limit": limit}).fetchall()
-        return [_concept(row) for row in rows]
+                SELECT best.cid, best.match, best.score FROM best
+                  LEFT JOIN books ON books.concept_id = best.cid
+                  LEFT JOIN claims ON claims.concept_id = best.cid
+                 ORDER BY best.score DESC, coalesce(books.n, 0) DESC,
+                          coalesce(claims.n, 0) DESC, best.cid
+                 LIMIT %(limit)s
+                """, {"k": key, "p": prefix, "limit": limit, "el": EXACT_LABEL,
+                      "ea": EXACT_ALIAS, "pl": PREFIX_LABEL,
+                      "pa": PREFIX_ALIAS}).fetchall()
+        return [ConceptHit(int(cid), match, float(score)) for cid, match, score in rows]
+
+    def canonical_many(self, ids: list[int]) -> dict[int, int]:
+        """Live id -> itself; merged id -> its survivor; anything else absent
+        (a merge recorded before `from_id` existed says nothing of its id)."""
+        if not ids:
+            return {}
+        wanted = sorted({int(i) for i in ids})
+        with connect() as connection:
+            live = {r[0] for r in connection.execute(
+                "SELECT id FROM concept WHERE id = ANY(%s)", (wanted,)).fetchall()}
+            missing = [i for i in wanted if i not in live]
+            merged = dict(connection.execute(
+                "SELECT from_id, into_id FROM concept_merge WHERE from_id = ANY(%s)",
+                (missing,)).fetchall()) if missing else {}
+        return {**merged, **{i: i for i in live}}
+
+    def concepts(self, ids: list[int]) -> dict[int, dict]:
+        """The `ConceptOut` fields of each live id."""
+        if not ids:
+            return {}
+        wanted = sorted({int(i) for i in ids})
+        with connect() as connection:
+            rows = connection.execute(
+                """
+                WITH aliases AS (
+                  SELECT concept_id, array_agg(alias ORDER BY alias) AS a
+                    FROM concept_alias WHERE concept_id = ANY(%(ids)s) GROUP BY concept_id
+                ), books AS (
+                  SELECT concept_id, count(DISTINCT book_id) AS n FROM fragment_concept
+                   WHERE concept_id = ANY(%(ids)s) GROUP BY concept_id
+                ), claims AS (
+                  SELECT concept_id, count(*) AS n FROM claim_concept
+                   WHERE concept_id = ANY(%(ids)s) GROUP BY concept_id
+                )
+                SELECT c.id, c.label_en, c.label_pt, coalesce(aliases.a, '{}'),
+                       coalesce(books.n, 0), coalesce(claims.n, 0)
+                  FROM concept c
+                  LEFT JOIN aliases ON aliases.concept_id = c.id
+                  LEFT JOIN books ON books.concept_id = c.id
+                  LEFT JOIN claims ON claims.concept_id = c.id
+                 WHERE c.id = ANY(%(ids)s)
+                """, {"ids": wanted}).fetchall()
+        return {cid: {"id": cid, "label_en": en, "label_pt": pt or "",
+                      "aliases": list(aliases), "books": books, "claims": claims}
+                for cid, en, pt, aliases, books, claims in rows}
 
     def canonical(self, concept_id: int) -> int | None:
         """The id itself when it exists, the survivor when it was merged
         away, None otherwise."""
-        with connect() as connection:
-            if connection.execute("SELECT 1 FROM concept WHERE id = %s",
-                                  (concept_id,)).fetchone():
-                return concept_id
-            row = connection.execute(
-                "SELECT into_id FROM concept_merge WHERE from_id = %s",
-                (concept_id,)).fetchone()
-        return row[0] if row else None
+        return self.canonical_many([concept_id]).get(concept_id)
 
     def concept(self, concept_id: int) -> dict | None:
-        with connect() as connection:
-            row = connection.execute(
-                f"{_CONCEPT_SELECT} FROM concept c WHERE c.id = %s",
-                (concept_id,)).fetchone()
-        return _concept(row) if row else None
+        return self.concepts([concept_id]).get(concept_id)
 
     def positions(self, concept_id: int, limit: int = 100) -> list[dict]:
         """The concept's claims grouped by who holds them (`holder`), per

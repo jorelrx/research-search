@@ -45,7 +45,8 @@ def create_concepts_collection(name: str) -> bool:
 
 
 class ConceptVectorRepository:
-    """Implements domain.annotation.ports.ConceptNeighbours."""
+    """Implements domain.annotation.ports.ConceptNeighbours and
+    domain.annotation.ports.ConceptVectorIndex."""
 
     def __init__(self, embedder: EmbeddingModel, collection: str | None = None) -> None:
         self.embedder = embedder
@@ -100,3 +101,11 @@ class ConceptVectorRepository:
             limit=k + 1, score_threshold=min_score, with_payload=False).points
         return [(int(p.id), float(p.score)) for p in found
                 if int(p.id) != concept_id][:k]
+
+    def nearest(self, vector: list[float], limit: int, min_score: float,
+                offset: int = 0) -> list[tuple[int, float]]:
+        found = client().query_points(
+            collection_name=self.collection, query=list(vector), using="dense",
+            limit=limit, offset=offset, score_threshold=min_score,
+            with_payload=False).points
+        return [(int(p.id), float(p.score)) for p in found]

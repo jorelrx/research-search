@@ -391,6 +391,16 @@ CREATE TABLE IF NOT EXISTS concept_alias (
   PRIMARY KEY (concept_id, key)
 );
 CREATE INDEX IF NOT EXISTS concept_alias_key ON concept_alias (key);
+-- `/concepts/search` (Fase 4a). `label_pt_key` is `concept_key(label_pt)`,
+-- computed in Python and stored: Postgres' lower(unaccent(...)) disagrees with
+-- it on ligatures (æ, œ) and ß. NULL = not computed yet (`provision()` runs
+-- `backfill_label_pt_keys`). The prefix indexes serve `LIKE 'x%'` under any
+-- collation; the two `concept_id` indexes serve the counts of search,
+-- positions, debate and `claims_for` (the primary keys start elsewhere).
+ALTER TABLE concept ADD COLUMN IF NOT EXISTS label_pt_key TEXT;
+CREATE INDEX IF NOT EXISTS concept_label_pt_key ON concept (label_pt_key text_pattern_ops);
+CREATE INDEX IF NOT EXISTS concept_key_prefix ON concept (key text_pattern_ops);
+CREATE INDEX IF NOT EXISTS concept_alias_key_prefix ON concept_alias (key text_pattern_ops);
 
 CREATE TABLE IF NOT EXISTS fragment_concept (
   book_id     INTEGER NOT NULL REFERENCES book(id) ON DELETE CASCADE,
@@ -418,6 +428,8 @@ CREATE TABLE IF NOT EXISTS claim_concept (
   concept_id  BIGINT NOT NULL REFERENCES concept(id) ON DELETE CASCADE,
   PRIMARY KEY (claim_id, concept_id)
 );
+CREATE INDEX IF NOT EXISTS claim_concept_concept ON claim_concept (concept_id);
+CREATE INDEX IF NOT EXISTS fragment_concept_concept ON fragment_concept (concept_id, book_id);
 
 -- Concept resolution (Fase 3, Task 1). A merged concept is deleted, but its
 -- key stays here: `save_fragment` reads this table first, so a later
@@ -437,6 +449,7 @@ CREATE INDEX IF NOT EXISTS concept_merge_into ON concept_merge (into_id);
 -- before it; rows merged earlier have none and answer 404.
 ALTER TABLE concept_merge ADD COLUMN IF NOT EXISTS from_id BIGINT;
 CREATE INDEX IF NOT EXISTS concept_merge_from ON concept_merge (from_id);
+CREATE INDEX IF NOT EXISTS concept_merge_key_prefix ON concept_merge (key text_pattern_ops);
 
 -- Concepts that stay apart but are related; `broader`: a is the more general.
 CREATE TABLE IF NOT EXISTS concept_link (

@@ -202,22 +202,45 @@ class AnnotationRepository:
         was merged away, otherwise the concept with that key (created if new)."""
         cursor.execute("SELECT into_id FROM concept_merge WHERE key = %s", (key,))
         merged = cursor.fetchone()
+        pt_key = concept_key(draft.label_pt)
         if merged is not None:
             cursor.execute(
-                "UPDATE concept SET label_pt = %s WHERE id = %s AND label_pt = ''",
-                (draft.label_pt, merged[0]))
+                "UPDATE concept SET label_pt = %s, label_pt_key = %s"
+                " WHERE id = %s AND label_pt = ''",
+                (draft.label_pt, pt_key, merged[0]))
             return merged[0]
+        # `label_pt_key` follows whichever `label_pt` the row ends up with.
         cursor.execute(
             """
-            INSERT INTO concept (key, label_en, label_pt)
-            VALUES (%s,%s,%s)
-            ON CONFLICT (key) DO UPDATE SET label_pt =
-              COALESCE(NULLIF(concept.label_pt, ''), EXCLUDED.label_pt)
+            INSERT INTO concept (key, label_en, label_pt, label_pt_key)
+            VALUES (%s,%s,%s,%s)
+            ON CONFLICT (key) DO UPDATE SET
+              label_pt = COALESCE(NULLIF(concept.label_pt, ''), EXCLUDED.label_pt),
+              label_pt_key = CASE WHEN concept.label_pt = ''
+                                  THEN EXCLUDED.label_pt_key
+                                  ELSE concept.label_pt_key END
             RETURNING id
             """,
-            (key, draft.label_en, draft.label_pt),
+            (key, draft.label_en, draft.label_pt, pt_key),
         )
         return cursor.fetchone()[0]
+
+    def backfill_label_pt_keys(self, batch: int = 1000) -> int:
+        """Fills `concept.label_pt_key` where it is NULL (rows written before
+        the column existed); returns how many rows it filled."""
+        filled = 0
+        while True:
+            with connect() as connection:
+                rows = connection.execute(
+                    "SELECT id, label_pt FROM concept WHERE label_pt_key IS NULL"
+                    " ORDER BY id LIMIT %s", (batch,)).fetchall()
+                if not rows:
+                    return filled
+                with connection.cursor() as cursor:
+                    cursor.executemany(
+                        "UPDATE concept SET label_pt_key = %s WHERE id = %s",
+                        [(concept_key(pt or ""), cid) for cid, pt in rows])
+            filled += len(rows)
 
     # -- concept resolution ------------------------------------------------
 

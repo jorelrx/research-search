@@ -6,6 +6,7 @@ from typing import Callable
 
 from application.annotation.annotate_book import AnnotateBook
 from application.annotation.resolve_concepts import ResolveConcepts
+from application.annotation.search_concepts import SearchConcepts
 from application.relations.relate_book import RelateBook
 from application.chunking.chunk_book import ChunkBook
 from application.chunking.slice_windows import SliceWindows
@@ -115,6 +116,9 @@ class Container:
     project_mind_inline: ProjectMind
     # Read-only, Postgres only: `/concepts/*` never touches Neo4j or a model.
     concepts: ConceptReader
+    # `/concepts/search`: label, alias and label vectors. Encodes the query
+    # with the embedding model; never Neo4j, never a generative model.
+    search_concepts: SearchConcepts
 
 
 def build(progress: ProgressReporter | None = None,
@@ -177,6 +181,7 @@ def build(progress: ProgressReporter | None = None,
         k=s.concept_neighbours_k, judge_min=s.concept_judge_min,
         merge_score=s.concept_merge_score, progress=progress)
     annotate_book_inline = annotator_use_case(own_stages=False)
+    concept_reader = ConceptReader()
 
     relations = RelationRepository()
     relation_judge = LLMRelationJudge(factory=chat_model, provider=s.llm_provider,
@@ -286,5 +291,9 @@ def build(progress: ProgressReporter | None = None,
         relations=relations,
         project_mind=project_mind,
         project_mind_inline=project_mind_inline,
-        concepts=ConceptReader(),
+        concepts=concept_reader,
+        search_concepts=SearchConcepts(
+            lexicon=concept_reader, vectors=ConceptVectorRepository(embedding_model),
+            embedder=embedding_model, min_score=s.concept_search_min_score,
+            vector_limit=s.concept_search_vector_limit),
     )

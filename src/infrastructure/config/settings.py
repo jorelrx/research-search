@@ -107,6 +107,14 @@ class Settings:
     concept_merge_score: float = field(default_factory=lambda: _real(
         "CONCEPT_MERGE_SCORE", 0.94))
 
+    # `/concepts/search` (Fase 4a): the cosine from which a label vector counts
+    # as a match of the query, and how many live concepts the vector layer
+    # gathers before the literal and vector hits are merged.
+    concept_search_min_score: float = field(default_factory=lambda: _real(
+        "CONCEPT_SEARCH_MIN_SCORE", 0.60))
+    concept_search_vector_limit: int = field(default_factory=lambda: _integer(
+        "CONCEPT_SEARCH_VECTOR_LIMIT", 20))
+
     # Relations between claims (Fase 3): the echo score from which a fragment
     # pair is judged (a starting point, measured before the backfill), and
     # the batch limits of the relation judge (pairs, words of both sides).

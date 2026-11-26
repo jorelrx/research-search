@@ -24,6 +24,7 @@ from domain.documents.ports import (
     IngestionStateWriter,
     NoteReader,
 )
+from domain.annotation.ports import ConceptLexicon, ConceptVectorIndex
 from domain.jobs.ports import JobStore
 from domain.vector_store.ports import BookVectorWriter, VectorInventory, VectorWriter
 from infrastructure.persistence.postgres.repositories.book_repository import (
@@ -40,6 +41,10 @@ from infrastructure.persistence.postgres.repositories.job_repository import (
 )
 from infrastructure.persistence.postgres.repositories.note_repository import (
     NoteRepository,
+)
+from infrastructure.persistence.postgres.repositories.concept_reader import ConceptReader
+from infrastructure.persistence.qdrant.repositories.concept_vector_repository import (
+    ConceptVectorRepository,
 )
 from infrastructure.persistence.qdrant.repositories.book_vector_repository import (
     BookVectorRepository,
@@ -60,6 +65,8 @@ PAIRS = [
     (BookVectorWriter, BookVectorRepository),
     (JobStore, JobRepository),
     (BookMetadataReader, BookRepository),
+    (ConceptLexicon, ConceptReader),
+    (ConceptVectorIndex, ConceptVectorRepository),
 ]
 
 

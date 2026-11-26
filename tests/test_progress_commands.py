@@ -70,8 +70,38 @@ def test_postgres_and_qdrant_stay_hard_requirements(monkeypatch, down) -> None:
         lifecycle._wait_ready(progress=SpyProgress())
 
 
+class _NoBackfill:
+    def backfill_label_pt_keys(self):
+        return 0
+
+
+def test_provision_backfills_label_pt_keys_after_the_schema(monkeypatch) -> None:
+    applied: list[str] = []
+
+    class Repo:
+        def backfill_label_pt_keys(self):
+            applied.append("backfill")
+            return 3
+
+    monkeypatch.setattr(lifecycle.schema, "ensure_database", lambda: False)
+    monkeypatch.setattr(lifecycle.schema, "apply_postgres_schema",
+                        lambda: applied.append("postgres"))
+    monkeypatch.setattr(lifecycle, "AnnotationRepository", Repo)
+    monkeypatch.setattr(lifecycle, "create_collections",
+                        lambda: applied.append("qdrant") or [])
+    monkeypatch.setattr(lifecycle, "neo4j_available", lambda: (False, "refused"))
+    progress = SpyProgress()
+
+    lifecycle.provision(progress=progress)
+
+    assert applied == ["postgres", "backfill", "qdrant"]
+    notes = [c[1] for c in progress.calls if c[0] == "note"]
+    assert any("label_pt_key" in n and "3" in n for n in notes)
+
+
 def test_provision_skips_the_constraints_when_neo4j_is_down(monkeypatch) -> None:
     applied: list[str] = []
+    monkeypatch.setattr(lifecycle, "AnnotationRepository", _NoBackfill, raising=False)
     monkeypatch.setattr(lifecycle.schema, "ensure_database", lambda: False)
     monkeypatch.setattr(lifecycle.schema, "apply_postgres_schema",
                         lambda: applied.append("postgres"))
@@ -91,6 +121,7 @@ def test_provision_skips_the_constraints_when_neo4j_is_down(monkeypatch) -> None
 
 def test_provision_applies_the_constraints_when_neo4j_is_up(monkeypatch) -> None:
     applied: list[str] = []
+    monkeypatch.setattr(lifecycle, "AnnotationRepository", _NoBackfill, raising=False)
     monkeypatch.setattr(lifecycle.schema, "ensure_database", lambda: False)
     monkeypatch.setattr(lifecycle.schema, "apply_postgres_schema", lambda: None)
     monkeypatch.setattr(lifecycle, "create_collections", lambda: [])
