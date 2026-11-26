@@ -39,9 +39,15 @@ class Store:
 
 
 class Neighbours:
-    def __init__(self, pairs):
+    def __init__(self, pairs, similarities=None):
         self.pairs = pairs  # {(a, b): score}
+        self.similarities = similarities or {}  # {(a, b): cosine}
         self.synced = None
+        self.asked: list = []
+
+    def similarity(self, pairs):
+        self.asked.append(list(pairs))
+        return {pair: self.similarities.get(pair, 0.0) for pair in pairs}
 
     def sync(self, labels):
         self.synced = [l.id for l in labels]
@@ -213,3 +219,55 @@ def test_judge_batches_are_reported_as_detail() -> None:
              batch_max=1, progress=spy)()
     assert [d for d in spy.details if d.startswith("judge")] == [
         "judge batch 1/2 (2 pairs)", "judge batch 2/2 (2 pairs)"]
+
+
+def _pt(id: int, pt: str, books: int = 1) -> ConceptLabel:
+    return ConceptLabel(id=id, key=f"k{id}", label_en=f"L{id}", label_pt=pt,
+                        books=books, fragments=1, quotes=())
+
+
+def test_same_label_pt_pairs_go_to_the_judge_below_the_band() -> None:
+    will, volition = _pt(1, "Vontade", books=3), _pt(2, "vontade")
+    store = Store([will, volition])
+    judge = Judge()
+    neighbours = Neighbours({}, similarities={(1, 2): 0.70})
+    result = ResolveConcepts(store=store, neighbours=neighbours, judge=judge, k=8,
+                             judge_min=0.84, merge_score=0.94)()
+    assert judge.calls == [[(1, 2)]]
+    assert neighbours.asked == [[(1, 2)]]
+    assert store.merges == []
+    assert result["label_pt_pairs"] == 1
+
+
+def test_same_label_pt_pair_above_merge_score_merges_by_vector() -> None:
+    store = Store([_pt(1, "Vontade", books=3), _pt(2, "vontade")])
+    judge = Judge()
+    result = ResolveConcepts(store=store, neighbours=Neighbours({}, {(1, 2): 0.96}),
+                             judge=judge, k=8, judge_min=0.84, merge_score=0.94)()
+    assert store.merges == [(2, 1, "vector")]
+    assert judge.calls == []
+    assert result["merged_vector"] == 1
+
+
+def test_no_judge_counts_pending_pairs_and_records_nothing() -> None:
+    labels = [_pt(1, "Vontade"), _pt(2, "vontade"), _pt(3, ""), _pt(4, ""),
+              _pt(5, "x"), _pt(6, "y")]
+    store = Store(labels)
+
+    class NeverJudge(Judge):
+        def judge(self, pairs):
+            raise AssertionError("the judge was called")
+
+    def no_record(*args):
+        raise AssertionError("a verdict was recorded")
+
+    store.record_verdict = no_record
+    neighbours = Neighbours({(3, 4): 0.86, (5, 6): 0.97}, similarities={(1, 2): 0.7})
+    result = ResolveConcepts(store=store, neighbours=neighbours, judge=NeverJudge(),
+                             k=8, judge_min=0.84, merge_score=0.94)(
+        dry_run=True, ask_judge=False)
+    # (3, 4) is in the band, (1, 2) shares its label_pt; (5, 6) merges by vector
+    assert result["pending_judge"] == 2
+    assert result["label_pt_pairs"] == 1
+    assert result["merged_vector"] == 1
+    assert result["judged_pairs"] == 0

@@ -23,3 +23,15 @@ def test_canonical_prefers_wider_concept() -> None:
 
 def test_verdict_vocabulary() -> None:
     assert CONCEPT_VERDICTS == ("same", "broader", "narrower", "related", "distinct")
+
+
+def test_same_label_pt_pairs_ignore_blank_and_accents() -> None:
+    from domain.annotation.resolution import ConceptLabel, same_label_pt_pairs
+
+    def label(id, pt):
+        return ConceptLabel(id=id, key=f"k{id}", label_en=f"L{id}", label_pt=pt,
+                            books=1, fragments=1, quotes=())
+
+    labels = [label(5, "Vontade"), label(2, "vontade "), label(9, "Vontáde"),
+              label(1, ""), label(3, ""), label(4, "hábito"), label(7, "   ")]
+    assert same_label_pt_pairs(labels) == [(2, 5), (2, 9), (5, 9)]

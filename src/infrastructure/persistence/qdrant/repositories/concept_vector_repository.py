@@ -8,6 +8,7 @@ fingerprint of that text, so `sync` re-encodes only what changed.
 from __future__ import annotations
 
 import hashlib
+import math
 
 from qdrant_client import models
 
@@ -24,6 +25,12 @@ _ENCODE_BATCH = 64
 def label_text(label: ConceptLabel) -> str:
     return " — ".join(part for part in (label.label_en.strip(), label.label_pt.strip())
                       if part)
+
+
+def _cosine(a: list[float], b: list[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
+    return dot / norm if norm else 0.0
 
 
 def _fingerprint(text: str) -> str:
@@ -101,6 +108,21 @@ class ConceptVectorRepository:
             limit=k + 1, score_threshold=min_score, with_payload=False).points
         return [(int(p.id), float(p.score)) for p in found
                 if int(p.id) != concept_id][:k]
+
+    def similarity(self, pairs: list[tuple[int, int]]) -> dict[tuple[int, int], float]:
+        if not pairs:
+            return {}
+        ids = sorted({i for pair in pairs for i in pair})
+        vectors: dict[int, list[float]] = {}
+        for start in range(0, len(ids), _SCROLL_PAGE):
+            points = client().retrieve(
+                collection_name=self.collection, ids=ids[start:start + _SCROLL_PAGE],
+                with_vectors=["dense"], with_payload=False)
+            for p in points:
+                vector = p.vector["dense"] if isinstance(p.vector, dict) else p.vector
+                vectors[int(p.id)] = list(vector)
+        return {(a, b): _cosine(vectors[a], vectors[b])
+                if a in vectors and b in vectors else 0.0 for a, b in pairs}
 
     def nearest(self, vector: list[float], limit: int, min_score: float,
                 offset: int = 0) -> list[tuple[int, float]]:

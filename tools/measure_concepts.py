@@ -46,7 +46,14 @@ def _show(label: ConceptLabel) -> str:
 
 
 class _NoJudge:
-    provider, model, prompt_version = "none", "none", "none"
+    """Never called (`ask_judge=False`); carries the real judge's prompt
+    version so the verdicts already recorded under it still apply."""
+    provider, model = "none", "none"
+
+    @property
+    def prompt_version(self) -> str:
+        from infrastructure.annotation.llm_concept_judge import PROMPT_VERSION
+        return PROMPT_VERSION
 
     def judge(self, pairs):
         return []
@@ -57,7 +64,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true",
                         help="the only mode: this tool never merges or links concepts")
     parser.add_argument("--no-judge", action="store_true",
-                        help="vector merges only: nothing goes to the LLM")
+                        help="vector merges only: nothing goes to the LLM, and the "
+                             "pairs that would go to it are counted (pending_judge)")
     parser.add_argument("--merge-score", type=float, default=None)
     parser.add_argument("--judge-min", type=float, default=None)
     parser.add_argument("--sample", type=int, default=30)
@@ -81,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     merge_score = args.merge_score if args.merge_score is not None else s.concept_merge_score
     judge_min = args.judge_min if args.judge_min is not None else s.concept_judge_min
     if args.no_judge:
-        judge, judge_min = _NoJudge(), merge_score
+        judge = _NoJudge()
     else:
         judge = LLMConceptJudge(factory=chat_model, provider=s.llm_provider,
                                 model=s.llm_resolved_model)
@@ -95,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         store=AnnotationRepository(), neighbours=ConceptVectorRepository(BgeM3()),
         judge=judge, k=s.concept_neighbours_k, judge_min=judge_min,
         merge_score=merge_score)
-    counters = resolve(dry_run=True, on_merge=record)
+    counters = resolve(dry_run=True, on_merge=record, ask_judge=not args.no_judge)
     sampled = sample_merges(merges, args.sample, args.seed)
 
     if args.json:

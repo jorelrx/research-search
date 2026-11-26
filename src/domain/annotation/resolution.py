@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from domain.annotation.anchor import concept_key
+
 #: What the judge may say about two labels. `broader`/`narrower` are read
 #: from the first concept's point of view: "a is broader than b".
 CONCEPT_VERDICTS = ("same", "broader", "narrower", "related", "distinct")
@@ -60,3 +62,22 @@ def canonical(a: ConceptLabel, b: ConceptLabel) -> tuple[ConceptLabel, ConceptLa
     the same labels merge the same way."""
     first, second = sorted((a, b), key=lambda c: (-c.books, -c.fragments, c.id))
     return first, second
+
+
+def same_label_pt_pairs(labels: list[ConceptLabel]) -> list[tuple[int, int]]:
+    """(smaller id, larger id) of every two concepts whose Portuguese labels
+    have the same non-empty `concept_key` ("vontade": Will and Volition),
+    sorted. Resolution judges these even below the vector band: two labels
+    the annotator translated the same are worth one question."""
+    groups: dict[str, list[int]] = {}
+    for label in labels:
+        key = concept_key(label.label_pt or "")
+        if key:
+            groups.setdefault(key, []).append(label.id)
+    pairs = set()
+    for ids in groups.values():
+        ids = sorted(ids)
+        for i, a in enumerate(ids):
+            for b in ids[i + 1:]:
+                pairs.add((a, b))
+    return sorted(pairs)

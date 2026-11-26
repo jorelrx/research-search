@@ -68,6 +68,11 @@ class ConceptNeighbours(Protocol):
         """Up to `k` other concepts scoring at least `min_score`, best first."""
         ...
 
+    def similarity(self, pairs: list[tuple[int, int]]) -> dict[tuple[int, int], float]:
+        """Cosine of the two label points of each pair; 0.0 when a point is
+        missing."""
+        ...
+
 
 class ConceptStore(Protocol):
     """Where concept merges and links are recorded (Postgres)."""

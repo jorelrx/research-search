@@ -64,3 +64,11 @@ def test_nearest_finds_a_label_from_a_query(repo, embedder) -> None:
     assert found[0][0] == DURATION.id
     assert all(score >= 0.5 for _, score in found)
     assert repo.nearest(dense, 3, 0.5, offset=1) == found[1:]
+
+
+def test_similarity_of_two_labels(repo) -> None:
+    repo.sync([DURATION, REAL, HABIT])
+    scores = repo.similarity([(1, 2), (1, 3), (1, 404)])
+    assert scores[(1, 2)] > scores[(1, 3)]
+    assert scores[(1, 404)] == 0.0
+    assert repo.similarity([]) == {}
