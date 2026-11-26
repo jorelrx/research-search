@@ -1,0 +1,194 @@
+# Qualidade final da Fase 4 — 2026-11-26, acervo 1.1.0 (8001), código de 5741a33
+
+## 1. Resumo
+
+Busca de trecho: igual à linha de base da manhã (pt 10%/45%, en 55%/85% em
+trecho@1/@8), como esperado: a consolidação e o project_mind não tocam o
+índice de fragmentos.
+
+Rota por conceito: pt 11/20, en 12/20 (eram 6 e 12 antes da Fase 4a; 12 e 13
+na medição de busca-de-conceitos). As 7 fusões do juiz (resolve c902bc7ba289)
+mexeram no desempate do prefixo: esforco-atencao saiu dos dois idiomas
+("Attentional Effort" continua vivo, id 90, mas perdeu a vaga de limit=3 para
+"Attention to means"/"Intellectual attention"); retiro-interior entrou em en
+("Inner retreat"). Um tema = 5 pp, margem ±11 pp: é ruído de desempate, mas
+mostra que limit=3 por chave é estreito.
+
+Comparação no forge (coorte 20261126-054344, ver
+forge-videos docs/2026-11-26-mente-fase-4-comparacao.md): critério não medido.
+Nenhuma das 10 runs aprovada com FORGE_MAX_PASSOS=6. Descritivo: F2 4 × 4,
+F3 e F4 zero nos dois caminhos; o defeito dominante é referência excessiva (18)
+ou ausente (14) entre 49 notas.
+
+## 2. Alvos da spec não alcançados
+
+- Rerank: 11,8 s p50 pela HTTP (era 70 s); meta 5 s não cabe na CPU.
+  GPU RX 580 (experimento pausado): ~22 s para 40 candidatos em fp32, sem
+  medida para 12 candidatos/int8.
+- Consolidação multi-livro: multi_book 818 → 818; a meta ×3 da Task 3 não
+  andou. O juiz fundiu 7 pares; a fusão por vetor ≥ 0,94 não achou nenhum novo.
+- Debate esparso: 268 relações em 711 pares; a maior parte dos conceitos não
+  tem debate algum para o forge usar.
+
+## 3. O que melhorar, em ordem de retorno esperado
+
+1. forge: refazer a coorte com FORGE_MAX_PASSOS=20 (cota) — sem isso a Fase 4
+   não tem veredito.
+2. forge: /discover que estoura o timeout (gutendex.com) vira lacuna, não falha
+   da run. Derrubou 1 das 5 runs da mente.
+3. forge: verificador de bloco antes do review — a frase cabe no que a passagem
+   e a claim dizem? É o grupo "referência excessiva", o maior da coorte.
+4. forge: passar a stance como regra ao escritor (hypothesis não é fato
+   narrado; rejects não é tese do autor). As 3 F2 distintas da mente eram isso.
+5. research: rota por conceito com limit maior por chave (5) e desempate do
+   prefixo por afirmações do livro, não só contagem global.
+6. research: consolidação multi-livro — o gargalo é o juiz só ver pares ≥ 0,84;
+   rótulos em idiomas/épocas diferentes ficam abaixo. Medir uma faixa 0,78–0,84
+   com --no-judge antes de gastar cota.
+7. research: rerank — decidir entre GPU (precisa de ONNX/DirectML estável) e
+   ficar opt-in na CPU com 12 candidatos.
+
+## 4. Minors adiados (do review final do branch)
+
+- rota de citação devolve 500 se só a leitura de claims falha;
+- checagem de duas pessoas não pega "/", ",", "et", "y";
+- coalesce(label_pt_key, '') esconde o índice;
+- cache de NameAliases ignora mudança de catálogo;
+- RERANK_THREADS=16 só serve nesta máquina;
+- RERANK_PRECISION inválido derruba o startup.
+
+## 5. Saída bruta de tools/evaluate_themes.py
+  pt         morte-sono         rank=5 0.41s
+  pt         morte-pratica      rank=1 0.29s
+  pt         saber-nao-saber    rank=None 0.32s
+  pt         raiva-outros       rank=None 0.31s
+  pt         presente           rank=None 0.50s
+  pt         retiro-interior    rank=2 0.30s
+  pt         opiniao-vizinho    rank=None 0.39s
+  pt         controle-estoico   rank=3 0.39s
+  pt         habito             rank=None 0.39s
+  pt         procrastinar       rank=None 0.36s
+  pt         esforco-atencao    rank=None 0.31s
+  pt         fe-abraao          rank=1 0.29s
+  pt         amor-escada        rank=3 0.32s
+  pt         metade-perdida     rank=4 0.40s
+  pt         anel-giges         rank=None 0.41s
+  pt         caverna            rank=None 0.36s
+  pt         individualidade    rank=2 0.34s
+  pt         liberdade-opiniao  rank=None 0.36s
+  pt         tempo-vivido       rank=None 0.35s
+  pt         livre-escolha      rank=3 0.39s
+  en         morte-sono         rank=1 0.41s
+  en         morte-pratica      rank=4 0.33s
+  en         saber-nao-saber    rank=None 0.31s
+  en         raiva-outros       rank=1 0.36s
+  en         presente           rank=2 0.39s
+  en         retiro-interior    rank=1 0.39s
+  en         opiniao-vizinho    rank=None 0.43s
+  en         controle-estoico   rank=3 0.36s
+  en         habito             rank=1 0.39s
+  en         procrastinar       rank=None 0.39s
+  en         esforco-atencao    rank=1 0.41s
+  en         fe-abraao          rank=1 0.42s
+  en         amor-escada        rank=7 0.37s
+  en         metade-perdida     rank=1 0.46s
+  en         anel-giges         rank=1 0.46s
+  en         caverna            rank=1 0.39s
+  en         individualidade    rank=5 0.38s
+  en         liberdade-opiniao  rank=1 0.38s
+  en         tempo-vivido       rank=4 0.39s
+  en         livre-escolha      rank=1 0.34s
+  pt+book    morte-sono         rank=2 0.23s
+  pt+book    morte-pratica      rank=1 0.25s
+  pt+book    saber-nao-saber    rank=5 0.28s
+  pt+book    raiva-outros       rank=None 0.26s
+  pt+book    presente           rank=2 0.22s
+  pt+book    retiro-interior    rank=2 0.25s
+  pt+book    opiniao-vizinho    rank=None 0.24s
+  pt+book    controle-estoico   rank=1 0.22s
+  pt+book    habito             rank=8 0.24s
+  pt+book    procrastinar       rank=None 0.26s
+  pt+book    esforco-atencao    rank=3 0.26s
+  pt+book    fe-abraao          rank=1 0.24s
+  pt+book    amor-escada        rank=2 0.22s
+  pt+book    metade-perdida     rank=1 0.23s
+  pt+book    anel-giges         rank=6 0.28s
+  pt+book    caverna            rank=4 0.26s
+  pt+book    individualidade    rank=1 0.22s
+  pt+book    liberdade-opiniao  rank=8 0.24s
+  pt+book    tempo-vivido       rank=6 0.29s
+  pt+book    livre-escolha      rank=1 0.20s
+  en+book    morte-sono         rank=1 0.27s
+  en+book    morte-pratica      rank=3 0.26s
+  en+book    saber-nao-saber    rank=4 0.22s
+  en+book    raiva-outros       rank=1 0.24s
+  en+book    presente           rank=2 0.74s
+  en+book    retiro-interior    rank=1 0.31s
+  en+book    opiniao-vizinho    rank=None 0.25s
+  en+book    controle-estoico   rank=1 0.25s
+  en+book    habito             rank=1 0.36s
+  en+book    procrastinar       rank=None 0.31s
+  en+book    esforco-atencao    rank=1 0.25s
+  en+book    fe-abraao          rank=1 0.29s
+  en+book    amor-escada        rank=7 0.27s
+  en+book    metade-perdida     rank=1 0.25s
+  en+book    anel-giges         rank=1 0.31s
+  en+book    caverna            rank=1 0.28s
+  en+book    individualidade    rank=3 0.24s
+  en+book    liberdade-opiniao  rank=1 0.27s
+  en+book    tempo-vivido       rank=4 0.27s
+  en+book    livre-escolha      rank=1 0.27s
+# Temas do canal pela HTTP — 2026-11-26 07:12, acervo 1.1.0, commit e8aa274, API http://127.0.0.1:8001
+# n = 20 temas: um tema vale 5 pp, e a margem de amostragem é ±11 pp.
+# trecho = o fragmento da âncora; capítulo = a divisão dela; livro@1 = o 1º resultado é do livro-alvo; segundos = relógio do cliente.
+config         trecho@1  @3   @8   MRR  | capítulo@8 | livro@1 | p50 s  p95 s
+pt                10%  35%  45%  0.22 |      80%   |   45%   |   0.36   0.41
+en                55%  65%  85%  0.63 |      90%   |   85%   |   0.39   0.46
+pt+book           30%  55%  85%  0.47 |      95%   |  100%   |   0.24   0.28
+en+book           60%  75%  90%  0.69 |      95%   |  100%   |   0.27   0.36
+
+por tema (posição do trecho no top-8):
+  morte-sono         pt=5 en=1 pt+book=2 en+book=1
+  morte-pratica      pt=1 en=4 pt+book=1 en+book=3
+  saber-nao-saber    pt=None en=None pt+book=5 en+book=4
+  raiva-outros       pt=None en=1 pt+book=None en+book=1
+  presente           pt=None en=2 pt+book=2 en+book=2
+  retiro-interior    pt=2 en=1 pt+book=2 en+book=1
+  opiniao-vizinho    pt=None en=None pt+book=None en+book=None
+  controle-estoico   pt=3 en=3 pt+book=1 en+book=1
+  habito             pt=None en=1 pt+book=8 en+book=1
+  procrastinar       pt=None en=None pt+book=None en+book=None
+  esforco-atencao    pt=None en=1 pt+book=3 en+book=1
+  fe-abraao          pt=1 en=1 pt+book=1 en+book=1
+  amor-escada        pt=3 en=7 pt+book=2 en+book=7
+  metade-perdida     pt=4 en=1 pt+book=1 en+book=1
+  anel-giges         pt=None en=1 pt+book=6 en+book=1
+  caverna            pt=None en=1 pt+book=4 en+book=1
+  individualidade    pt=2 en=5 pt+book=1 en+book=3
+  liberdade-opiniao  pt=None en=1 pt+book=8 en+book=1
+  tempo-vivido       pt=None en=4 pt+book=6 en+book=4
+  livre-escolha      pt=3 en=1 pt+book=1 en+book=1
+
+rota por conceito (chaves pt): 11/20
+rota por conceito (chaves en): 12/20
+por tema (pt / en): conceitos visitados
+  morte-sono         miss / miss | pt: Death, Death as Cessation, Death as a Natural Process, Fear of Death, Mortality, Fear of fear | en: Death, Mortality, Suicide, Fear of Death, Fear of Cruelty, Fear of fear
+  morte-pratica      HIT  / HIT  | pt: Death, Death as Cessation, Death as a Natural Process, Philosophy, Love of Wisdom, Philosophizing | en: Death, Mortality, Suicide, Philosophy, Philosophizing, Philosophy as a way of life
+  saber-nao-saber    miss / miss | pt: Ignorance, Involuntary falsehood, Involuntary ignorance, Wisdom, Divine wisdom, Love of Wisdom | en: Ignorance, Involuntary ignorance, Consciousness of ignorance, Wisdom, Transmission of wisdom, Divine wisdom
+  raiva-outros       miss / miss | pt: Anger, Restrained Rage, Pathological rage, Caution, Perseverance in hope, Prudence | en: Anger, Judgment and anger, Resentment, Caution, Steadfastness, Perseverance in hope
+  presente           HIT  / HIT  | pt: Present Moment, Present Thought, Opportune moment, Present possession, Specious Present | en: Present Moment, Relation to the present self, Present possession, Authorship and the present, Present Thought
+  retiro-interior    miss / HIT  | pt: Tranquillity, Stillness, Opinion and tranquility, Renunciation, Rest, Withdrawal after Achievement | en: Tranquillity, Stillness, Opinion and tranquility, Renunciation, Inner retreat, Rest
+  opiniao-vizinho    miss / miss | pt: Social approval, Opinion, Public opinion | en: Consideration for others, Perception of Another’s Thinking, Appreciation of others' virtues, Outdoing Others
+  controle-estoico   miss / miss | pt: Self-control, Control of Judgement, Experimental Control, Power, Faculty, Political power | en: Self-control, Control of Judgement, Spirit Control, Power, Will to power, Power to act
+  habito             miss / miss | pt: Habit, Custom, Factors of Associative Recall | en: Habit, Custom, Elementary habit
+  procrastinar       HIT  / HIT  | pt: Procrastination, Finitude, Moral Procrastination, Obstructed will, Impulsive and Obstructed Will, Resistance of the will | en: Procrastination, Moral Procrastination, Distraction, Obstructed will, Impulsive and Obstructed Will, Perverse will
+  esforco-atencao    miss / miss | pt: Attention, Attention to the Present, Attention to means, Feeling of effort, Indeterminate effort, Mental effort | en: Attention, Attention to the Present, Intellectual attention, Feeling of effort, Mental effort, Muscular effort
+  fe-abraao          HIT  / HIT  | pt: Faith, Belief, Happiness | en: Faith, Belief, Decision of faith, Abraham's Trial, Abrahamic Paradox
+  amor-escada        HIT  / HIT  | pt: Love, Eros, Spiritual Love, Beauty, Beauty Itself, Bodily Beauty | en: Love, Love of Learning, Loving intuition, Beauty, Natural Beauty, Knowledge of Beauty
+  metade-perdida     HIT  / HIT  | pt: Love, Eros, Spiritual Love | en: Love, Love of Learning, Loving intuition
+  anel-giges         HIT  / HIT  | pt: Justice, Fairness in Adjudication, Justice and Happiness, Ring of Gyges | en: Justice, Justice and Happiness, Justice as convention, Ring of Gyges
+  caverna            HIT  / HIT  | pt: Allegory of the Cave | en: Allegory of the Cave, Philosophical allegory
+  individualidade    HIT  / HIT  | pt: Individuality, Individual originality, Free Individuality | en: Individuality, Individual originality, Free Individuality
+  liberdade-opiniao  miss / miss | pt: Freedom of opinion, Freedom of Expression, Freedom of conscience, Liberty of Thought, Intellectual Autonomy, Free Spirit | en: Freedom of opinion, Freedom of Expression, Preservation of opinion, Liberty of Thought, Freedom of Thought and Action
+  tempo-vivido       HIT  / HIT  | pt: Duration, Real duration, Pure duration, Time, Pure Time, Objective time | en: Duration, Real duration, Pure duration, Time, Pure Time, Abstract Time
+  livre-escolha      HIT  / HIT  | pt: Free will, Freedom, Freedom of the Will, Liberty, Freedom of leisure | en: Free will, Freedom of the Will, Individual Will, Freedom, Liberty, Human freedom
