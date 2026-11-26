@@ -47,6 +47,9 @@ class FakeDivisions:
         return [{"book_id": 2680, "path": "2", "title": "Book II",
                  "book_title": "Meditations", "rank": 0.6}]
 
+    def stopword_configs(self, query, book_id=None):
+        return []
+
 
 @pytest.fixture
 def client(monkeypatch):
