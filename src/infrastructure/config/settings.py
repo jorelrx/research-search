@@ -110,7 +110,13 @@ class Settings:
 
     # `/concepts/search` (Fase 4a): the cosine from which a label vector counts
     # as a match of the query, and how many live concepts the vector layer
-    # gathers before the literal and vector hits are merged.
+    # gathers before the literal and vector hits are merged. 0.60 since
+    # 2026-11-26: over the 20 themes' keys, 0.55, 0.60 and 0.65 found the same
+    # anchors with the pt keys (12/20) and 0.65 lost one with the en keys
+    # (13 -> 12); 0.60 drops the one off-topic first that 0.55 had ("os
+    # outros" -> Outdoing Others, 0.58). The off-topic firsts left score 0.65+
+    # and no floor in that range removes them
+    # (docs/medicoes/2026-11-26-busca-de-conceitos.txt).
     concept_search_min_score: float = field(default_factory=lambda: _real(
         "CONCEPT_SEARCH_MIN_SCORE", 0.60))
     concept_search_vector_limit: int = field(default_factory=lambda: _integer(

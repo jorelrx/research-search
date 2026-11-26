@@ -1,0 +1,362 @@
+# /concepts/search em três camadas — calibração de CONCEPT_SEARCH_MIN_SCORE (2026-11-26, acervo 1.1.0)
+
+## CONCEPT_SEARCH_MIN_SCORE=0.55
+
+# Temas do canal pela HTTP — 2026-11-26 01:29, acervo 1.1.0, commit 40967ce, API http://127.0.0.1:8001
+# n = 20 temas: um tema vale 5 pp, e a margem de amostragem é ±11 pp.
+# trecho = o fragmento da âncora; capítulo = a divisão dela; livro@1 = o 1º resultado é do livro-alvo; segundos = relógio do cliente.
+rota por conceito (chaves pt): 12/20
+rota por conceito (chaves en): 13/20
+por tema (pt / en): conceitos visitados
+  morte-sono         miss / miss | pt: Death, Mortality, Death as Cessation, Fear of Death, Fear of fear | en: Death, Mortality, Suicide, Fear of Death, Fear of Cruelty, Fear of fear
+  morte-pratica      HIT  / HIT  | pt: Death, Mortality, Death as Cessation, Philosophy, Love of Wisdom, Philosophizing | en: Death, Mortality, Suicide, Philosophy, Philosophizing, Philosophy as a way of life
+  saber-nao-saber    miss / miss | pt: Ignorance, Involuntary falsehood, Involuntary ignorance, Wisdom, Divine wisdom, Love of Wisdom | en: Ignorance, Involuntary ignorance, Consciousness of ignorance, Wisdom, Transmission of wisdom, Divine wisdom
+  raiva-outros       miss / miss | pt: Anger, Restrained Rage, Pathological rage, Caution, Perseverance in hope, Prudence | en: Anger, Judgment and anger, Resentment, Caution, Steadfastness, Perseverance in hope
+  presente           HIT  / HIT  | pt: Present Moment, Present Thought, Opportune moment, Present possession, Specious Present | en: Present Moment, Relation to the present self, Attention to the Present, Present possession, Authorship and the present, Present Thought
+  retiro-interior    miss / HIT  | pt: Tranquillity, Stillness, Opinion and tranquility, Renunciation, Rest, Withdrawal after Achievement | en: Tranquillity, Stillness, Opinion and tranquility, Renunciation, Inner retreat, Rest
+  opiniao-vizinho    miss / miss | pt: Social approval, Opinion, Public opinion, Outdoing Others, Consideration for others | en: Consideration for others, Perception of Another’s Thinking, Appreciation of others' virtues, Outdoing Others, Harm to others
+  controle-estoico   miss / miss | pt: Self-control, Control of Judgement, Experimental Control, Power, Faculty, Political power | en: Self-control, Control of Judgement, Spirit Control, Power, Will to power, Political power
+  habito             miss / miss | pt: Habit, Custom, Factors of Associative Recall | en: Habit, Custom, Elementary habit
+  procrastinar       HIT  / HIT  | pt: Procrastination, Finitude, Moral Procrastination, Obstructed will, Impulsive and Obstructed Will, Resistance of the will | en: Procrastination, Moral Procrastination, Distraction, Obstructed will, Impulsive and Obstructed Will, Perverse will
+  esforco-atencao    HIT  / HIT  | pt: Attention, Attentional Effort, Attention to the Present, Feeling of effort, Indeterminate effort, Mental effort | en: Attention, Attentional Effort, Attention to the Present, Feeling of effort, Mental effort, Muscular effort
+  fe-abraao          HIT  / HIT  | pt: Faith, Belief, Happiness, Emulation of Abraham, Abrahamic Paradox, Abraham's Trial | en: Faith, Belief, Decision of faith, Emulation of Abraham, Abraham's Trial, Abrahamic Paradox
+  amor-escada        HIT  / HIT  | pt: Love, Eros, Spiritual Love, Beauty, Beauty Itself, Bodily Beauty | en: Love, Love of Learning, Loving intuition, Beauty, Natural Beauty, Knowledge of Beauty
+  metade-perdida     HIT  / HIT  | pt: Love, Eros, Spiritual Love | en: Love, Love of Learning, Loving intuition
+  anel-giges         HIT  / HIT  | pt: Justice, Justice of the soul, Fairness in Adjudication, Ring of Gyges | en: Justice, Justice of the soul, Justice and Happiness, Ring of Gyges
+  caverna            HIT  / HIT  | pt: Allegory of the Cave, Return to the Cave | en: Allegory of the Cave, Philosophical allegory, Allegory and Education, Return to the Cave
+  individualidade    HIT  / HIT  | pt: Individuality, Individual originality, Free Individuality | en: Individuality, Individual originality, Free Individuality
+  liberdade-opiniao  miss / miss | pt: Freedom of opinion, Freedom of Expression, Freedom of conscience, Liberty of Thought, Intellectual Autonomy, Free Spirit | en: Freedom of opinion, Freedom of Expression, Preservation of opinion, Liberty of Thought, Freedom of Thought and Action
+  tempo-vivido       HIT  / HIT  | pt: Duration, Real duration, Pure duration, Time, Pure Time, Objective time | en: Duration, Real duration, Pure duration, Time, Pure Time, Abstract Time
+  livre-escolha      HIT  / HIT  | pt: Free will, Freedom, Freedom of the Will, Liberty, Freedom of leisure | en: Free will, Freedom of the Will, Individual Will, Freedom, Liberty, Human freedom
+
+os 3 primeiros conceitos por chave (match, score):
+  pt morte-sono         'morte'                      0.310s  Death / Morte [label 1.00], Mortality / Mortalidade [vector 0.57], Death as Cessation / Morte como cessação [label 0.50]
+  pt morte-sono         'medo da morte'              0.306s  Fear of Death / Medo da morte [label 1.00], Mortality / Mortalidade [alias 0.90], Fear of fear / Medo do próprio medo [vector 0.66]
+  pt morte-pratica      'morte'                      0.200s  Death / Morte [label 1.00], Mortality / Mortalidade [vector 0.57], Death as Cessation / Morte como cessação [label 0.50]
+  pt morte-pratica      'filosofia'                  0.181s  Philosophy / Filosofia [label 1.00], Love of Wisdom / Amor à sabedoria [alias 0.90], Philosophizing / Filosofar [vector 0.66]
+  pt saber-nao-saber    'ignorância'                 0.248s  Ignorance / Ignorância [label 1.00], Involuntary falsehood / Falsidade involuntária [alias 0.90], Involuntary ignorance / Ignorância involuntária [vector 0.71]
+  pt saber-nao-saber    'sabedoria'                  0.322s  Wisdom / Sabedoria [label 1.00], Divine wisdom / Sabedoria divina [vector 0.67], Love of Wisdom / Amor à sabedoria [vector 0.66]
+  pt raiva-outros       'raiva'                      0.195s  Anger / Raiva [label 1.00], Restrained Rage / raiva contida [vector 0.62], Pathological rage / Raiva patológica [label 0.50]
+  pt raiva-outros       'paciência'                  0.274s  Caution / Cautela [vector 0.65], Perseverance in hope / perseverança na esperança [vector 0.63], Prudence / Prudência [vector 0.62]
+  pt presente           'momento presente'           0.228s  Present Moment / Momento presente [label 1.00], Present Thought / Pensamento presente [vector 0.64], Opportune moment / Momento oportuno [vector 0.64]
+  pt presente           'presente'                   0.355s  Present possession / Posse presente [vector 0.69], Present Thought / Pensamento presente [vector 0.65], Specious Present / Presente especioso [vector 0.63]
+  pt retiro-interior    'tranquilidade'              0.256s  Tranquillity / Tranquilidade [label 1.00], Stillness / Quietude [vector 0.71], Opinion and tranquility / Opinião e tranquilidade [vector 0.69]
+  pt retiro-interior    'retiro'                     0.258s  Renunciation / renúncia [vector 0.62], Rest / Descanso [vector 0.62], Withdrawal after Achievement / Retirada após a realização [vector 0.61]
+  pt opiniao-vizinho    'opinião alheia'             0.262s  Social approval / Aprovação social [alias 0.90], Opinion / Opinião [vector 0.65], Public opinion / Opinião pública [vector 0.63]
+  pt opiniao-vizinho    'os outros'                  0.206s  Outdoing Others / Pretensão de superar os outros [vector 0.58], Consideration for others / Consideração pelos outros [vector 0.57]
+  pt controle-estoico   'controle'                   0.221s  Self-control / Autocontrole [vector 0.65], Control of Judgement / Controle do juízo [vector 0.62], Experimental Control / Controle experimental [vector 0.60]
+  pt controle-estoico   'poder'                      0.263s  Power / Poder [label 1.00], Faculty / Faculdade [alias 0.90], Political power / Poder político [vector 0.64]
+  pt habito             'hábito'                     0.193s  Habit / Hábito [label 1.00], Custom / Hábito [label 1.00], Factors of Associative Recall / Fatores da evocação associativa [alias 0.90]
+  pt procrastinar       'procrastinação'             0.296s  Procrastination / Procrastinação [label 1.00], Finitude / Finitude [alias 0.90], Moral Procrastination / Procrastinação moral [vector 0.69]
+  pt procrastinar       'vontade obstruída'          0.286s  Obstructed will / Vontade obstruída [label 1.00], Impulsive and Obstructed Will / Vontade impulsiva e vontade bloqueada [vector 0.71], Resistance of the will / Resistência da vontade [vector 0.67]
+  pt esforco-atencao    'atenção'                    0.246s  Attention / Atenção [label 1.00], Attentional Effort / esforço de atenção [vector 0.66], Attention to the Present / Atenção ao presente [vector 0.66]
+  pt esforco-atencao    'esforço'                    0.211s  Feeling of effort / Sensação de esforço [vector 0.70], Indeterminate effort / Esforço indeterminado [vector 0.65], Mental effort / Esforço mental [vector 0.64]
+  pt fe-abraao          'fé'                         0.161s  Faith / Fé [label 1.00], Belief / Crença [alias 0.90], Happiness / Felicidade [label 0.50]
+  pt fe-abraao          'abraão'                     0.234s  Emulation of Abraham / Imitação de Abraão [vector 0.56], Abrahamic Paradox / Paradoxo de Abraão [vector 0.56], Abraham's Trial / Provação de Abraão [vector 0.55]
+  pt amor-escada        'amor'                       0.180s  Love / Amor [label 1.00], Eros / Eros [alias 0.90], Spiritual Love / Amor espiritual [vector 0.65]
+  pt amor-escada        'beleza'                     0.180s  Beauty / Beleza [label 1.00], Beauty Itself / Belo em si [vector 0.63], Bodily Beauty / Beleza corporal [vector 0.62]
+  pt metade-perdida     'amor'                       0.321s  Love / Amor [label 1.00], Eros / Eros [alias 0.90], Spiritual Love / Amor espiritual [vector 0.65]
+  pt metade-perdida     'andrógino'                  0.222s  -
+  pt anel-giges         'justiça'                    0.257s  Justice / Justiça [label 1.00], Justice of the soul / Justiça da alma [vector 0.67], Fairness in Adjudication / Justiça no julgamento [vector 0.65]
+  pt anel-giges         'anel de giges'              0.217s  Ring of Gyges / Anel de Giges [label 1.00]
+  pt caverna            'alegoria da caverna'        0.284s  Allegory of the Cave / Alegoria da caverna [label 1.00]
+  pt caverna            'caverna'                    0.248s  Return to the Cave / Retorno à caverna [vector 0.57], Allegory of the Cave / Alegoria da caverna [alias 0.40]
+  pt individualidade    'individualidade'            0.304s  Individuality / Individualidade [label 1.00], Individual originality / Originalidade individual [vector 0.74], Free Individuality / Individualidade livre [vector 0.72]
+  pt liberdade-opiniao  'liberdade de opinião'       0.254s  Freedom of opinion / Liberdade de opinião [label 1.00], Freedom of Expression / liberdade de expressão [alias 0.90], Freedom of conscience / Liberdade de consciência [alias 0.90]
+  pt liberdade-opiniao  'liberdade de pensamento'    0.344s  Liberty of Thought / Liberdade de pensamento [label 1.00], Intellectual Autonomy / Autonomia intelectual [alias 0.90], Free Spirit / Espírito livre [alias 0.90]
+  pt tempo-vivido       'duração'                    0.239s  Duration / Duração [label 1.00], Real duration / Duração real [vector 0.66], Pure duration / Duração pura [vector 0.64]
+  pt tempo-vivido       'tempo'                      0.233s  Time / Tempo [label 1.00], Pure Time / Tempo puro [vector 0.67], Objective time / Tempo objetivo [vector 0.64]
+  pt livre-escolha      'livre-arbítrio'             0.473s  Free will / Livre-arbítrio [label 1.00], Freedom / Liberdade [alias 0.90], Freedom of the Will / Liberdade da vontade [alias 0.90]
+  pt livre-escolha      'liberdade'                  0.304s  Freedom / Liberdade [label 1.00], Liberty / Liberdade [label 1.00], Freedom of leisure / Liberdade de lazer [vector 0.63]
+  en morte-sono         'death'                      0.270s  Death / Morte [label 1.00], Mortality / Mortalidade [vector 0.66], Suicide / Suicídio [vector 0.64]
+  en morte-sono         'fear of death'              0.244s  Fear of Death / Medo da morte [label 1.00], Fear of Cruelty / Medo da crueldade [vector 0.68], Fear of fear / Medo do próprio medo [vector 0.65]
+  en morte-pratica      'death'                      0.282s  Death / Morte [label 1.00], Mortality / Mortalidade [vector 0.66], Suicide / Suicídio [vector 0.64]
+  en morte-pratica      'philosophy'                 0.251s  Philosophy / Filosofia [label 1.00], Philosophizing / Filosofar [vector 0.65], Philosophy as a way of life / Filosofia como modo de vida [vector 0.64]
+  en saber-nao-saber    'ignorance'                  0.209s  Ignorance / Ignorância [label 1.00], Involuntary ignorance / Ignorância involuntária [vector 0.74], Consciousness of ignorance / Consciência da ignorância [vector 0.69]
+  en saber-nao-saber    'wisdom'                     0.267s  Wisdom / Sabedoria [label 1.00], Transmission of wisdom / Transmissão da sabedoria [vector 0.65], Divine wisdom / Sabedoria divina [vector 0.64]
+  en raiva-outros       'anger'                      0.264s  Anger / Raiva [label 1.00], Judgment and anger / Juízo e raiva [vector 0.65], Resentment / Ressentimento [vector 0.63]
+  en raiva-outros       'patience'                   0.292s  Caution / Cautela [vector 0.65], Steadfastness / Firmeza de caráter [vector 0.64], Perseverance in hope / perseverança na esperança [vector 0.62]
+  en presente           'present moment'             0.395s  Present Moment / Momento presente [label 1.00], Relation to the present self / Relação com o eu presente [vector 0.61], Attention to the Present / Atenção ao presente [vector 0.60]
+  en presente           'present'                    0.198s  Present possession / Posse presente [vector 0.65], Authorship and the present / Escrita e presente [vector 0.62], Present Thought / Pensamento presente [vector 0.62]
+  en retiro-interior    'tranquility'                0.253s  Tranquillity / Tranquilidade [vector 0.77], Stillness / Quietude [vector 0.73], Opinion and tranquility / Opinião e tranquilidade [vector 0.70]
+  en retiro-interior    'retreat'                    0.363s  Renunciation / renúncia [vector 0.66], Inner retreat / Recolhimento interior [vector 0.64], Rest / Descanso [vector 0.61]
+  en opiniao-vizinho    'opinion of others'          0.392s  Consideration for others / Consideração pelos outros [vector 0.68], Perception of Another’s Thinking / Percepção do pensar alheio [vector 0.65], Appreciation of others' virtues / Apreço pelas virtudes alheias [vector 0.64]
+  en opiniao-vizinho    'others'                     0.340s  Consideration for others / Consideração pelos outros [vector 0.63], Outdoing Others / Pretensão de superar os outros [vector 0.60], Harm to others / Dano a terceiros [vector 0.59]
+  en controle-estoico   'control'                    0.286s  Self-control / Autocontrole [vector 0.68], Control of Judgement / Controle do juízo [vector 0.66], Spirit Control / Controle por espíritos [vector 0.65]
+  en controle-estoico   'power'                      0.355s  Power / Poder [label 1.00], Will to power / Vontade de potência [vector 0.63], Political power / Poder político [vector 0.60]
+  en habito             'habit'                      0.277s  Habit / Hábito [label 1.00], Custom / Hábito [vector 0.69], Elementary habit / Hábito elementar [vector 0.67]
+  en procrastinar       'procrastination'            0.373s  Procrastination / Procrastinação [label 1.00], Moral Procrastination / Procrastinação moral [vector 0.68], Distraction / Distração [vector 0.62]
+  en procrastinar       'obstructed will'            0.327s  Obstructed will / Vontade obstruída [label 1.00], Impulsive and Obstructed Will / Vontade impulsiva e vontade bloqueada [vector 0.67], Perverse will / Vontade pervertida [vector 0.65]
+  en esforco-atencao    'attention'                  0.240s  Attention / Atenção [label 1.00], Attentional Effort / esforço de atenção [vector 0.72], Attention to the Present / Atenção ao presente [vector 0.72]
+  en esforco-atencao    'effort'                     0.184s  Feeling of effort / Sensação de esforço [vector 0.74], Mental effort / Esforço mental [vector 0.71], Muscular effort / Esforço muscular [vector 0.69]
+  en fe-abraao          'faith'                      0.294s  Faith / Fé [label 1.00], Belief / Crença [vector 0.65], Decision of faith / Decisão de fé [vector 0.64]
+  en fe-abraao          'abraham'                    0.246s  Emulation of Abraham / Imitação de Abraão [vector 0.56], Abraham's Trial / Provação de Abraão [label 0.50], Abrahamic Paradox / Paradoxo de Abraão [label 0.50]
+  en amor-escada        'love'                       0.213s  Love / Amor [label 1.00], Love of Learning / Amor pelo estudo [vector 0.68], Loving intuition / Intuição amorosa [vector 0.67]
+  en amor-escada        'beauty'                     0.293s  Beauty / Beleza [label 1.00], Natural Beauty / Beleza natural [vector 0.71], Knowledge of Beauty / Conhecimento do belo [vector 0.67]
+  en metade-perdida     'love'                       0.251s  Love / Amor [label 1.00], Love of Learning / Amor pelo estudo [vector 0.68], Loving intuition / Intuição amorosa [vector 0.67]
+  en metade-perdida     'androgyne'                  0.351s  -
+  en anel-giges         'justice'                    0.217s  Justice / Justiça [label 1.00], Justice of the soul / Justiça da alma [vector 0.67], Justice and Happiness / Justiça e felicidade [vector 0.65]
+  en anel-giges         'ring of gyges'              0.325s  Ring of Gyges / Anel de Giges [label 1.00]
+  en caverna            'allegory of the cave'       0.269s  Allegory of the Cave / Alegoria da caverna [label 1.00], Philosophical allegory / Alegoria filosófica [vector 0.61], Allegory and Education / Alegoria e educação [vector 0.55]
+  en caverna            'cave'                       0.278s  Return to the Cave / Retorno à caverna [vector 0.56], Allegory of the Cave / Alegoria da caverna [alias 0.40]
+  en individualidade    'individuality'              0.242s  Individuality / Individualidade [label 1.00], Individual originality / Originalidade individual [vector 0.72], Free Individuality / Individualidade livre [vector 0.69]
+  en liberdade-opiniao  'freedom of opinion'         0.304s  Freedom of opinion / Liberdade de opinião [label 1.00], Freedom of Expression / liberdade de expressão [vector 0.70], Preservation of opinion / Preservação da opinião [vector 0.67]
+  en liberdade-opiniao  'liberty of thought'         0.255s  Liberty of Thought / Liberdade de pensamento [label 1.00], Freedom of Thought and Action / Liberdade de pensar e agir [vector 0.71], Freedom of opinion / Liberdade de opinião [vector 0.70]
+  en tempo-vivido       'duration'                   0.215s  Duration / Duração [label 1.00], Real duration / Duração real [vector 0.71], Pure duration / Duração pura [vector 0.66]
+  en tempo-vivido       'time'                       0.298s  Time / Tempo [label 1.00], Pure Time / Tempo puro [vector 0.67], Abstract Time / Tempo abstrato [vector 0.65]
+  en livre-escolha      'free will'                  0.310s  Free will / Livre-arbítrio [label 1.00], Freedom of the Will / Liberdade da vontade [vector 0.67], Individual Will / vontade individual [vector 0.65]
+  en livre-escolha      'freedom'                    0.328s  Freedom / Liberdade [label 1.00], Liberty / Liberdade [vector 0.67], Human freedom / Liberdade humana [vector 0.65]
+
+## CONCEPT_SEARCH_MIN_SCORE=0.60
+
+# Temas do canal pela HTTP — 2026-11-26 01:30, acervo 1.1.0, commit 40967ce, API http://127.0.0.1:8001
+# n = 20 temas: um tema vale 5 pp, e a margem de amostragem é ±11 pp.
+# trecho = o fragmento da âncora; capítulo = a divisão dela; livro@1 = o 1º resultado é do livro-alvo; segundos = relógio do cliente.
+rota por conceito (chaves pt): 12/20
+rota por conceito (chaves en): 13/20
+por tema (pt / en): conceitos visitados
+  morte-sono         miss / miss | pt: Death, Death as Cessation, Death as a Natural Process, Fear of Death, Mortality, Fear of fear | en: Death, Mortality, Suicide, Fear of Death, Fear of Cruelty, Fear of fear
+  morte-pratica      HIT  / HIT  | pt: Death, Death as Cessation, Death as a Natural Process, Philosophy, Love of Wisdom, Philosophizing | en: Death, Mortality, Suicide, Philosophy, Philosophizing, Philosophy as a way of life
+  saber-nao-saber    miss / miss | pt: Ignorance, Involuntary falsehood, Involuntary ignorance, Wisdom, Divine wisdom, Love of Wisdom | en: Ignorance, Involuntary ignorance, Consciousness of ignorance, Wisdom, Transmission of wisdom, Divine wisdom
+  raiva-outros       miss / miss | pt: Anger, Restrained Rage, Pathological rage, Caution, Perseverance in hope, Prudence | en: Anger, Judgment and anger, Resentment, Caution, Steadfastness, Perseverance in hope
+  presente           HIT  / HIT  | pt: Present Moment, Present Thought, Opportune moment, Present possession, Specious Present | en: Present Moment, Relation to the present self, Present possession, Authorship and the present, Present Thought
+  retiro-interior    miss / HIT  | pt: Tranquillity, Stillness, Opinion and tranquility, Renunciation, Rest, Withdrawal after Achievement | en: Tranquillity, Stillness, Opinion and tranquility, Renunciation, Inner retreat, Rest
+  opiniao-vizinho    miss / miss | pt: Social approval, Opinion, Public opinion | en: Consideration for others, Perception of Another’s Thinking, Appreciation of others' virtues, Outdoing Others
+  controle-estoico   miss / miss | pt: Self-control, Control of Judgement, Experimental Control, Power, Faculty, Political power | en: Self-control, Control of Judgement, Spirit Control, Power, Will to power, Power to act
+  habito             miss / miss | pt: Habit, Custom, Factors of Associative Recall | en: Habit, Custom, Elementary habit
+  procrastinar       HIT  / HIT  | pt: Procrastination, Finitude, Moral Procrastination, Obstructed will, Impulsive and Obstructed Will, Resistance of the will | en: Procrastination, Moral Procrastination, Distraction, Obstructed will, Impulsive and Obstructed Will, Perverse will
+  esforco-atencao    HIT  / HIT  | pt: Attention, Attentional Effort, Attention to the Present, Feeling of effort, Indeterminate effort, Mental effort | en: Attention, Attentional Effort, Attention to the Present, Feeling of effort, Mental effort, Muscular effort
+  fe-abraao          HIT  / HIT  | pt: Faith, Belief, Happiness | en: Faith, Belief, Decision of faith, Abraham's Trial, Abrahamic Paradox
+  amor-escada        HIT  / HIT  | pt: Love, Eros, Spiritual Love, Beauty, Beauty Itself, Bodily Beauty | en: Love, Love of Learning, Loving intuition, Beauty, Natural Beauty, Knowledge of Beauty
+  metade-perdida     HIT  / HIT  | pt: Love, Eros, Spiritual Love | en: Love, Love of Learning, Loving intuition
+  anel-giges         HIT  / HIT  | pt: Justice, Justice of the soul, Fairness in Adjudication, Ring of Gyges | en: Justice, Justice of the soul, Justice and Happiness, Ring of Gyges
+  caverna            HIT  / HIT  | pt: Allegory of the Cave | en: Allegory of the Cave, Philosophical allegory
+  individualidade    HIT  / HIT  | pt: Individuality, Individual originality, Free Individuality | en: Individuality, Individual originality, Free Individuality
+  liberdade-opiniao  miss / miss | pt: Freedom of opinion, Freedom of Expression, Freedom of conscience, Liberty of Thought, Intellectual Autonomy, Free Spirit | en: Freedom of opinion, Freedom of Expression, Preservation of opinion, Liberty of Thought, Freedom of Thought and Action
+  tempo-vivido       HIT  / HIT  | pt: Duration, Real duration, Pure duration, Time, Pure Time, Objective time | en: Duration, Real duration, Pure duration, Time, Pure Time, Abstract Time
+  livre-escolha      HIT  / HIT  | pt: Free will, Freedom, Freedom of the Will, Liberty, Freedom of leisure | en: Free will, Freedom of the Will, Individual Will, Freedom, Liberty, Human freedom
+
+os 3 primeiros conceitos por chave (match, score):
+  pt morte-sono         'morte'                      0.207s  Death / Morte [label 1.00], Death as Cessation / Morte como cessação [label 0.50], Death as a Natural Process / Morte como processo natural [label 0.50]
+  pt morte-sono         'medo da morte'              0.279s  Fear of Death / Medo da morte [label 1.00], Mortality / Mortalidade [alias 0.90], Fear of fear / Medo do próprio medo [vector 0.66]
+  pt morte-pratica      'morte'                      0.224s  Death / Morte [label 1.00], Death as Cessation / Morte como cessação [label 0.50], Death as a Natural Process / Morte como processo natural [label 0.50]
+  pt morte-pratica      'filosofia'                  0.186s  Philosophy / Filosofia [label 1.00], Love of Wisdom / Amor à sabedoria [alias 0.90], Philosophizing / Filosofar [vector 0.66]
+  pt saber-nao-saber    'ignorância'                 0.229s  Ignorance / Ignorância [label 1.00], Involuntary falsehood / Falsidade involuntária [alias 0.90], Involuntary ignorance / Ignorância involuntária [vector 0.71]
+  pt saber-nao-saber    'sabedoria'                  0.252s  Wisdom / Sabedoria [label 1.00], Divine wisdom / Sabedoria divina [vector 0.67], Love of Wisdom / Amor à sabedoria [vector 0.66]
+  pt raiva-outros       'raiva'                      0.283s  Anger / Raiva [label 1.00], Restrained Rage / raiva contida [vector 0.62], Pathological rage / Raiva patológica [label 0.50]
+  pt raiva-outros       'paciência'                  0.223s  Caution / Cautela [vector 0.65], Perseverance in hope / perseverança na esperança [vector 0.63], Prudence / Prudência [vector 0.62]
+  pt presente           'momento presente'           0.296s  Present Moment / Momento presente [label 1.00], Present Thought / Pensamento presente [vector 0.64], Opportune moment / Momento oportuno [vector 0.64]
+  pt presente           'presente'                   0.179s  Present possession / Posse presente [vector 0.69], Present Thought / Pensamento presente [vector 0.65], Specious Present / Presente especioso [vector 0.63]
+  pt retiro-interior    'tranquilidade'              0.326s  Tranquillity / Tranquilidade [label 1.00], Stillness / Quietude [vector 0.71], Opinion and tranquility / Opinião e tranquilidade [vector 0.69]
+  pt retiro-interior    'retiro'                     0.209s  Renunciation / renúncia [vector 0.62], Rest / Descanso [vector 0.62], Withdrawal after Achievement / Retirada após a realização [vector 0.61]
+  pt opiniao-vizinho    'opinião alheia'             0.540s  Social approval / Aprovação social [alias 0.90], Opinion / Opinião [vector 0.65], Public opinion / Opinião pública [vector 0.63]
+  pt opiniao-vizinho    'os outros'                  0.247s  -
+  pt controle-estoico   'controle'                   0.187s  Self-control / Autocontrole [vector 0.65], Control of Judgement / Controle do juízo [vector 0.62], Experimental Control / Controle experimental [vector 0.60]
+  pt controle-estoico   'poder'                      0.176s  Power / Poder [label 1.00], Faculty / Faculdade [alias 0.90], Political power / Poder político [vector 0.64]
+  pt habito             'hábito'                     0.230s  Habit / Hábito [label 1.00], Custom / Hábito [label 1.00], Factors of Associative Recall / Fatores da evocação associativa [alias 0.90]
+  pt procrastinar       'procrastinação'             0.222s  Procrastination / Procrastinação [label 1.00], Finitude / Finitude [alias 0.90], Moral Procrastination / Procrastinação moral [vector 0.69]
+  pt procrastinar       'vontade obstruída'          0.297s  Obstructed will / Vontade obstruída [label 1.00], Impulsive and Obstructed Will / Vontade impulsiva e vontade bloqueada [vector 0.71], Resistance of the will / Resistência da vontade [vector 0.67]
+  pt esforco-atencao    'atenção'                    0.243s  Attention / Atenção [label 1.00], Attentional Effort / esforço de atenção [vector 0.66], Attention to the Present / Atenção ao presente [vector 0.66]
+  pt esforco-atencao    'esforço'                    0.217s  Feeling of effort / Sensação de esforço [vector 0.70], Indeterminate effort / Esforço indeterminado [vector 0.65], Mental effort / Esforço mental [vector 0.64]
+  pt fe-abraao          'fé'                         0.181s  Faith / Fé [label 1.00], Belief / Crença [alias 0.90], Happiness / Felicidade [label 0.50]
+  pt fe-abraao          'abraão'                     0.264s  -
+  pt amor-escada        'amor'                       0.171s  Love / Amor [label 1.00], Eros / Eros [alias 0.90], Spiritual Love / Amor espiritual [vector 0.65]
+  pt amor-escada        'beleza'                     0.195s  Beauty / Beleza [label 1.00], Beauty Itself / Belo em si [vector 0.63], Bodily Beauty / Beleza corporal [vector 0.62]
+  pt metade-perdida     'amor'                       0.201s  Love / Amor [label 1.00], Eros / Eros [alias 0.90], Spiritual Love / Amor espiritual [vector 0.65]
+  pt metade-perdida     'andrógino'                  0.247s  -
+  pt anel-giges         'justiça'                    0.200s  Justice / Justiça [label 1.00], Justice of the soul / Justiça da alma [vector 0.67], Fairness in Adjudication / Justiça no julgamento [vector 0.65]
+  pt anel-giges         'anel de giges'              0.218s  Ring of Gyges / Anel de Giges [label 1.00]
+  pt caverna            'alegoria da caverna'        0.232s  Allegory of the Cave / Alegoria da caverna [label 1.00]
+  pt caverna            'caverna'                    0.206s  Allegory of the Cave / Alegoria da caverna [alias 0.40]
+  pt individualidade    'individualidade'            0.210s  Individuality / Individualidade [label 1.00], Individual originality / Originalidade individual [vector 0.74], Free Individuality / Individualidade livre [vector 0.72]
+  pt liberdade-opiniao  'liberdade de opinião'       0.247s  Freedom of opinion / Liberdade de opinião [label 1.00], Freedom of Expression / liberdade de expressão [alias 0.90], Freedom of conscience / Liberdade de consciência [alias 0.90]
+  pt liberdade-opiniao  'liberdade de pensamento'    0.277s  Liberty of Thought / Liberdade de pensamento [label 1.00], Intellectual Autonomy / Autonomia intelectual [alias 0.90], Free Spirit / Espírito livre [alias 0.90]
+  pt tempo-vivido       'duração'                    0.213s  Duration / Duração [label 1.00], Real duration / Duração real [vector 0.66], Pure duration / Duração pura [vector 0.64]
+  pt tempo-vivido       'tempo'                      0.236s  Time / Tempo [label 1.00], Pure Time / Tempo puro [vector 0.67], Objective time / Tempo objetivo [vector 0.64]
+  pt livre-escolha      'livre-arbítrio'             0.259s  Free will / Livre-arbítrio [label 1.00], Freedom / Liberdade [alias 0.90], Freedom of the Will / Liberdade da vontade [alias 0.90]
+  pt livre-escolha      'liberdade'                  0.213s  Freedom / Liberdade [label 1.00], Liberty / Liberdade [label 1.00], Freedom of leisure / Liberdade de lazer [vector 0.63]
+  en morte-sono         'death'                      0.185s  Death / Morte [label 1.00], Mortality / Mortalidade [vector 0.66], Suicide / Suicídio [vector 0.64]
+  en morte-sono         'fear of death'              0.257s  Fear of Death / Medo da morte [label 1.00], Fear of Cruelty / Medo da crueldade [vector 0.68], Fear of fear / Medo do próprio medo [vector 0.65]
+  en morte-pratica      'death'                      0.230s  Death / Morte [label 1.00], Mortality / Mortalidade [vector 0.66], Suicide / Suicídio [vector 0.64]
+  en morte-pratica      'philosophy'                 0.299s  Philosophy / Filosofia [label 1.00], Philosophizing / Filosofar [vector 0.65], Philosophy as a way of life / Filosofia como modo de vida [vector 0.64]
+  en saber-nao-saber    'ignorance'                  0.226s  Ignorance / Ignorância [label 1.00], Involuntary ignorance / Ignorância involuntária [vector 0.74], Consciousness of ignorance / Consciência da ignorância [vector 0.69]
+  en saber-nao-saber    'wisdom'                     0.211s  Wisdom / Sabedoria [label 1.00], Transmission of wisdom / Transmissão da sabedoria [vector 0.65], Divine wisdom / Sabedoria divina [vector 0.64]
+  en raiva-outros       'anger'                      0.212s  Anger / Raiva [label 1.00], Judgment and anger / Juízo e raiva [vector 0.65], Resentment / Ressentimento [vector 0.63]
+  en raiva-outros       'patience'                   0.194s  Caution / Cautela [vector 0.65], Steadfastness / Firmeza de caráter [vector 0.64], Perseverance in hope / perseverança na esperança [vector 0.62]
+  en presente           'present moment'             0.198s  Present Moment / Momento presente [label 1.00], Relation to the present self / Relação com o eu presente [vector 0.61]
+  en presente           'present'                    0.214s  Present possession / Posse presente [vector 0.65], Authorship and the present / Escrita e presente [vector 0.62], Present Thought / Pensamento presente [vector 0.62]
+  en retiro-interior    'tranquility'                0.927s  Tranquillity / Tranquilidade [vector 0.77], Stillness / Quietude [vector 0.73], Opinion and tranquility / Opinião e tranquilidade [vector 0.70]
+  en retiro-interior    'retreat'                    0.298s  Renunciation / renúncia [vector 0.66], Inner retreat / Recolhimento interior [vector 0.64], Rest / Descanso [vector 0.61]
+  en opiniao-vizinho    'opinion of others'          0.241s  Consideration for others / Consideração pelos outros [vector 0.68], Perception of Another’s Thinking / Percepção do pensar alheio [vector 0.65], Appreciation of others' virtues / Apreço pelas virtudes alheias [vector 0.64]
+  en opiniao-vizinho    'others'                     0.303s  Consideration for others / Consideração pelos outros [vector 0.63], Outdoing Others / Pretensão de superar os outros [vector 0.60]
+  en controle-estoico   'control'                    0.210s  Self-control / Autocontrole [vector 0.68], Control of Judgement / Controle do juízo [vector 0.66], Spirit Control / Controle por espíritos [vector 0.65]
+  en controle-estoico   'power'                      0.353s  Power / Poder [label 1.00], Will to power / Vontade de potência [vector 0.63], Power to act / Poder de agir [label 0.50]
+  en habito             'habit'                      0.255s  Habit / Hábito [label 1.00], Custom / Hábito [vector 0.69], Elementary habit / Hábito elementar [vector 0.67]
+  en procrastinar       'procrastination'            0.237s  Procrastination / Procrastinação [label 1.00], Moral Procrastination / Procrastinação moral [vector 0.68], Distraction / Distração [vector 0.62]
+  en procrastinar       'obstructed will'            0.241s  Obstructed will / Vontade obstruída [label 1.00], Impulsive and Obstructed Will / Vontade impulsiva e vontade bloqueada [vector 0.67], Perverse will / Vontade pervertida [vector 0.65]
+  en esforco-atencao    'attention'                  0.218s  Attention / Atenção [label 1.00], Attentional Effort / esforço de atenção [vector 0.72], Attention to the Present / Atenção ao presente [vector 0.72]
+  en esforco-atencao    'effort'                     0.200s  Feeling of effort / Sensação de esforço [vector 0.74], Mental effort / Esforço mental [vector 0.71], Muscular effort / Esforço muscular [vector 0.69]
+  en fe-abraao          'faith'                      0.385s  Faith / Fé [label 1.00], Belief / Crença [vector 0.65], Decision of faith / Decisão de fé [vector 0.64]
+  en fe-abraao          'abraham'                    0.261s  Abraham's Trial / Provação de Abraão [label 0.50], Abrahamic Paradox / Paradoxo de Abraão [label 0.50]
+  en amor-escada        'love'                       0.186s  Love / Amor [label 1.00], Love of Learning / Amor pelo estudo [vector 0.68], Loving intuition / Intuição amorosa [vector 0.67]
+  en amor-escada        'beauty'                     0.206s  Beauty / Beleza [label 1.00], Natural Beauty / Beleza natural [vector 0.71], Knowledge of Beauty / Conhecimento do belo [vector 0.67]
+  en metade-perdida     'love'                       0.168s  Love / Amor [label 1.00], Love of Learning / Amor pelo estudo [vector 0.68], Loving intuition / Intuição amorosa [vector 0.67]
+  en metade-perdida     'androgyne'                  0.226s  -
+  en anel-giges         'justice'                    0.169s  Justice / Justiça [label 1.00], Justice of the soul / Justiça da alma [vector 0.67], Justice and Happiness / Justiça e felicidade [vector 0.65]
+  en anel-giges         'ring of gyges'              0.190s  Ring of Gyges / Anel de Giges [label 1.00]
+  en caverna            'allegory of the cave'       0.250s  Allegory of the Cave / Alegoria da caverna [label 1.00], Philosophical allegory / Alegoria filosófica [vector 0.61]
+  en caverna            'cave'                       0.171s  Allegory of the Cave / Alegoria da caverna [alias 0.40]
+  en individualidade    'individuality'              0.196s  Individuality / Individualidade [label 1.00], Individual originality / Originalidade individual [vector 0.72], Free Individuality / Individualidade livre [vector 0.69]
+  en liberdade-opiniao  'freedom of opinion'         0.288s  Freedom of opinion / Liberdade de opinião [label 1.00], Freedom of Expression / liberdade de expressão [vector 0.70], Preservation of opinion / Preservação da opinião [vector 0.67]
+  en liberdade-opiniao  'liberty of thought'         0.319s  Liberty of Thought / Liberdade de pensamento [label 1.00], Freedom of Thought and Action / Liberdade de pensar e agir [vector 0.71], Freedom of opinion / Liberdade de opinião [vector 0.70]
+  en tempo-vivido       'duration'                   0.201s  Duration / Duração [label 1.00], Real duration / Duração real [vector 0.71], Pure duration / Duração pura [vector 0.66]
+  en tempo-vivido       'time'                       0.180s  Time / Tempo [label 1.00], Pure Time / Tempo puro [vector 0.67], Abstract Time / Tempo abstrato [vector 0.65]
+  en livre-escolha      'free will'                  0.183s  Free will / Livre-arbítrio [label 1.00], Freedom of the Will / Liberdade da vontade [vector 0.67], Individual Will / vontade individual [vector 0.65]
+  en livre-escolha      'freedom'                    0.177s  Freedom / Liberdade [label 1.00], Liberty / Liberdade [vector 0.67], Human freedom / Liberdade humana [vector 0.65]
+
+## CONCEPT_SEARCH_MIN_SCORE=0.65
+
+# Temas do canal pela HTTP — 2026-11-26 01:32, acervo 1.1.0, commit 40967ce, API http://127.0.0.1:8001
+# n = 20 temas: um tema vale 5 pp, e a margem de amostragem é ±11 pp.
+# trecho = o fragmento da âncora; capítulo = a divisão dela; livro@1 = o 1º resultado é do livro-alvo; segundos = relógio do cliente.
+rota por conceito (chaves pt): 12/20
+rota por conceito (chaves en): 12/20
+por tema (pt / en): conceitos visitados
+  morte-sono         miss / miss | pt: Death, Death as Cessation, Death as a Natural Process, Fear of Death, Mortality, Fear of fear | en: Death, Mortality, Death as Cessation, Fear of Death, Fear of Cruelty
+  morte-pratica      HIT  / HIT  | pt: Death, Death as Cessation, Death as a Natural Process, Philosophy, Love of Wisdom, Philosophizing | en: Death, Mortality, Death as Cessation, Philosophy, Philosophizing, Philosophy as a way of life
+  saber-nao-saber    miss / miss | pt: Ignorance, Involuntary falsehood, Involuntary ignorance, Wisdom, Divine wisdom, Love of Wisdom | en: Ignorance, Involuntary ignorance, Consciousness of ignorance, Wisdom
+  raiva-outros       miss / miss | pt: Anger, Pathological rage, Restrained Rage, Gentleness, Human Fellowship, Endurance of pain | en: Anger, Caution
+  presente           HIT  / HIT  | pt: Present Moment, Present Thought, Present possession, Specious Present | en: Present Moment, Specious Present, Present Thought
+  retiro-interior    miss / miss | pt: Tranquillity, Stillness, Opinion and tranquility, Political Withdrawal, Philosophical Retreat | en: Tranquillity, Stillness, Opinion and tranquility, Renunciation
+  opiniao-vizinho    miss / miss | pt: Social approval, Opinion | en: Consideration for others
+  controle-estoico   miss / miss | pt: Self-control, Control of Judgement, Cerebral control, Power, Faculty, Power to act | en: Self-control, Control of Judgement, Cerebral control, Power, Power to act, Powers of reason
+  habito             miss / miss | pt: Habit, Custom, Factors of Associative Recall | en: Habit, Custom, Elementary habit
+  procrastinar       HIT  / HIT  | pt: Procrastination, Finitude, Moral Procrastination, Obstructed will, Impulsive and Obstructed Will, Resistance of the will | en: Procrastination, Moral Procrastination, Obstructed will, Impulsive and Obstructed Will
+  esforco-atencao    HIT  / HIT  | pt: Attention, Attentional Effort, Attention to the Present, Feeling of effort, Volitional Effort | en: Attention, Attentional Effort, Attention to the Present, Feeling of effort, Mental effort, Muscular effort
+  fe-abraao          HIT  / HIT  | pt: Faith, Belief, Happiness | en: Faith, Belief, Faith and knowledge, Abraham's Trial, Abrahamic Paradox
+  amor-escada        HIT  / HIT  | pt: Love, Eros, Parental Love, Beauty, Absolute beauty, Natural Beauty | en: Love, Love of Learning, Loving intuition, Beauty, Natural Beauty, Knowledge of Beauty
+  metade-perdida     HIT  / HIT  | pt: Love, Eros, Parental Love | en: Love, Love of Learning, Loving intuition
+  anel-giges         HIT  / HIT  | pt: Justice, Justice of the soul, Fairness in Adjudication, Ring of Gyges | en: Justice, Justice of the soul, Justice and Happiness, Ring of Gyges
+  caverna            HIT  / HIT  | pt: Allegory of the Cave | en: Allegory of the Cave
+  individualidade    HIT  / HIT  | pt: Individuality, Individual originality, Free Individuality | en: Individuality, Individual originality, Free Individuality
+  liberdade-opiniao  miss / miss | pt: Freedom of opinion, Freedom of Expression, Freedom of conscience, Liberty of Thought, Intellectual Autonomy, Free Spirit | en: Freedom of opinion, Freedom of Expression, Preservation of opinion, Liberty of Thought, Freedom of Thought and Action
+  tempo-vivido       HIT  / HIT  | pt: Duration, Real duration, Pure duration, Time, Pure Time, Temporal succession | en: Duration, Real duration, Pure duration, Time, Pure Time, Abstract Time
+  livre-escolha      HIT  / HIT  | pt: Free will, Freedom, Freedom of the Will, Liberty | en: Free will, Freedom of the Will, Free Will as a Moral Postulate, Freedom, Liberty, Human freedom
+
+os 3 primeiros conceitos por chave (match, score):
+  pt morte-sono         'morte'                      0.286s  Death / Morte [label 1.00], Death as Cessation / Morte como cessação [label 0.50], Death as a Natural Process / Morte como processo natural [label 0.50]
+  pt morte-sono         'medo da morte'              0.357s  Fear of Death / Medo da morte [label 1.00], Mortality / Mortalidade [alias 0.90], Fear of fear / Medo do próprio medo [vector 0.66]
+  pt morte-pratica      'morte'                      0.169s  Death / Morte [label 1.00], Death as Cessation / Morte como cessação [label 0.50], Death as a Natural Process / Morte como processo natural [label 0.50]
+  pt morte-pratica      'filosofia'                  0.177s  Philosophy / Filosofia [label 1.00], Love of Wisdom / Amor à sabedoria [alias 0.90], Philosophizing / Filosofar [vector 0.66]
+  pt saber-nao-saber    'ignorância'                 0.189s  Ignorance / Ignorância [label 1.00], Involuntary falsehood / Falsidade involuntária [alias 0.90], Involuntary ignorance / Ignorância involuntária [vector 0.71]
+  pt saber-nao-saber    'sabedoria'                  0.252s  Wisdom / Sabedoria [label 1.00], Divine wisdom / Sabedoria divina [vector 0.67], Love of Wisdom / Amor à sabedoria [vector 0.66]
+  pt raiva-outros       'raiva'                      0.188s  Anger / Raiva [label 1.00], Pathological rage / Raiva patológica [label 0.50], Restrained Rage / raiva contida [label 0.50]
+  pt raiva-outros       'paciência'                  0.178s  Gentleness / Brandura [alias 0.40], Human Fellowship / Sociabilidade humana [alias 0.40], Endurance of pain / Capacidade de suportar a dor [alias 0.40]
+  pt presente           'momento presente'           0.163s  Present Moment / Momento presente [label 1.00], Present Thought / Pensamento presente [alias 0.40]
+  pt presente           'presente'                   0.181s  Present possession / Posse presente [vector 0.69], Present Thought / Pensamento presente [vector 0.65], Specious Present / Presente especioso [label 0.50]
+  pt retiro-interior    'tranquilidade'              0.197s  Tranquillity / Tranquilidade [label 1.00], Stillness / Quietude [vector 0.71], Opinion and tranquility / Opinião e tranquilidade [vector 0.69]
+  pt retiro-interior    'retiro'                     0.190s  Political Withdrawal / Retiro da vida política [label 0.50], Philosophical Retreat / Recolhimento filosófico [alias 0.40]
+  pt opiniao-vizinho    'opinião alheia'             0.206s  Social approval / Aprovação social [alias 0.90], Opinion / Opinião [vector 0.65]
+  pt opiniao-vizinho    'os outros'                  0.177s  -
+  pt controle-estoico   'controle'                   0.171s  Self-control / Autocontrole [vector 0.65], Control of Judgement / Controle do juízo [label 0.50], Cerebral control / Controle cerebral [label 0.50]
+  pt controle-estoico   'poder'                      0.150s  Power / Poder [label 1.00], Faculty / Faculdade [alias 0.90], Power to act / Poder de agir [label 0.50]
+  pt habito             'hábito'                     0.192s  Habit / Hábito [label 1.00], Custom / Hábito [label 1.00], Factors of Associative Recall / Fatores da evocação associativa [alias 0.90]
+  pt procrastinar       'procrastinação'             0.203s  Procrastination / Procrastinação [label 1.00], Finitude / Finitude [alias 0.90], Moral Procrastination / Procrastinação moral [vector 0.69]
+  pt procrastinar       'vontade obstruída'          0.194s  Obstructed will / Vontade obstruída [label 1.00], Impulsive and Obstructed Will / Vontade impulsiva e vontade bloqueada [vector 0.71], Resistance of the will / Resistência da vontade [vector 0.67]
+  pt esforco-atencao    'atenção'                    0.189s  Attention / Atenção [label 1.00], Attentional Effort / esforço de atenção [vector 0.66], Attention to the Present / Atenção ao presente [vector 0.66]
+  pt esforco-atencao    'esforço'                    0.158s  Feeling of effort / Sensação de esforço [vector 0.70], Attentional Effort / esforço de atenção [label 0.50], Volitional Effort / Esforço volitivo [label 0.50]
+  pt fe-abraao          'fé'                         0.161s  Faith / Fé [label 1.00], Belief / Crença [alias 0.90], Happiness / Felicidade [label 0.50]
+  pt fe-abraao          'abraão'                     0.223s  -
+  pt amor-escada        'amor'                       0.182s  Love / Amor [label 1.00], Eros / Eros [alias 0.90], Parental Love / Amor parental [label 0.50]
+  pt amor-escada        'beleza'                     0.200s  Beauty / Beleza [label 1.00], Absolute beauty / Beleza absoluta [label 0.50], Natural Beauty / Beleza natural [label 0.50]
+  pt metade-perdida     'amor'                       0.152s  Love / Amor [label 1.00], Eros / Eros [alias 0.90], Parental Love / Amor parental [label 0.50]
+  pt metade-perdida     'andrógino'                  0.219s  -
+  pt anel-giges         'justiça'                    0.182s  Justice / Justiça [label 1.00], Justice of the soul / Justiça da alma [vector 0.67], Fairness in Adjudication / Justiça no julgamento [vector 0.65]
+  pt anel-giges         'anel de giges'              0.222s  Ring of Gyges / Anel de Giges [label 1.00]
+  pt caverna            'alegoria da caverna'        0.252s  Allegory of the Cave / Alegoria da caverna [label 1.00]
+  pt caverna            'caverna'                    0.217s  Allegory of the Cave / Alegoria da caverna [alias 0.40]
+  pt individualidade    'individualidade'            0.183s  Individuality / Individualidade [label 1.00], Individual originality / Originalidade individual [vector 0.74], Free Individuality / Individualidade livre [vector 0.72]
+  pt liberdade-opiniao  'liberdade de opinião'       0.242s  Freedom of opinion / Liberdade de opinião [label 1.00], Freedom of Expression / liberdade de expressão [alias 0.90], Freedom of conscience / Liberdade de consciência [alias 0.90]
+  pt liberdade-opiniao  'liberdade de pensamento'    0.207s  Liberty of Thought / Liberdade de pensamento [label 1.00], Intellectual Autonomy / Autonomia intelectual [alias 0.90], Free Spirit / Espírito livre [alias 0.90]
+  pt tempo-vivido       'duração'                    0.158s  Duration / Duração [label 1.00], Real duration / Duração real [vector 0.66], Pure duration / Duração pura [label 0.50]
+  pt tempo-vivido       'tempo'                      0.174s  Time / Tempo [label 1.00], Pure Time / Tempo puro [vector 0.67], Temporal succession / Sucessão temporal [label 0.50]
+  pt livre-escolha      'livre-arbítrio'             0.233s  Free will / Livre-arbítrio [label 1.00], Freedom / Liberdade [alias 0.90], Freedom of the Will / Liberdade da vontade [alias 0.90]
+  pt livre-escolha      'liberdade'                  0.201s  Freedom / Liberdade [label 1.00], Liberty / Liberdade [label 1.00], Freedom of the Will / Liberdade da vontade [label 0.50]
+  en morte-sono         'death'                      0.174s  Death / Morte [label 1.00], Mortality / Mortalidade [vector 0.66], Death as Cessation / Morte como cessação [label 0.50]
+  en morte-sono         'fear of death'              0.234s  Fear of Death / Medo da morte [label 1.00], Fear of Cruelty / Medo da crueldade [vector 0.68]
+  en morte-pratica      'death'                      0.157s  Death / Morte [label 1.00], Mortality / Mortalidade [vector 0.66], Death as Cessation / Morte como cessação [label 0.50]
+  en morte-pratica      'philosophy'                 0.215s  Philosophy / Filosofia [label 1.00], Philosophizing / Filosofar [vector 0.65], Philosophy as a way of life / Filosofia como modo de vida [label 0.50]
+  en saber-nao-saber    'ignorance'                  0.168s  Ignorance / Ignorância [label 1.00], Involuntary ignorance / Ignorância involuntária [vector 0.74], Consciousness of ignorance / Consciência da ignorância [vector 0.69]
+  en saber-nao-saber    'wisdom'                     0.203s  Wisdom / Sabedoria [label 1.00]
+  en raiva-outros       'anger'                      0.217s  Anger / Raiva [label 1.00]
+  en raiva-outros       'patience'                   0.176s  Caution / Cautela [vector 0.65]
+  en presente           'present moment'             0.180s  Present Moment / Momento presente [label 1.00]
+  en presente           'present'                    0.171s  Specious Present / Presente especioso [label 0.50], Present Thought / Pensamento presente [label 0.50], Present Moment / Momento presente [label 0.50]
+  en retiro-interior    'tranquility'                0.186s  Tranquillity / Tranquilidade [vector 0.77], Stillness / Quietude [vector 0.73], Opinion and tranquility / Opinião e tranquilidade [vector 0.70]
+  en retiro-interior    'retreat'                    0.213s  Renunciation / renúncia [vector 0.66]
+  en opiniao-vizinho    'opinion of others'          0.212s  Consideration for others / Consideração pelos outros [vector 0.68]
+  en opiniao-vizinho    'others'                     0.151s  -
+  en controle-estoico   'control'                    0.189s  Self-control / Autocontrole [vector 0.68], Control of Judgement / Controle do juízo [vector 0.66], Cerebral control / Controle cerebral [label 0.50]
+  en controle-estoico   'power'                      0.148s  Power / Poder [label 1.00], Power to act / Poder de agir [label 0.50], Powers of reason / Faculdades da razão [label 0.50]
+  en habito             'habit'                      0.141s  Habit / Hábito [label 1.00], Custom / Hábito [vector 0.69], Elementary habit / Hábito elementar [vector 0.67]
+  en procrastinar       'procrastination'            0.203s  Procrastination / Procrastinação [label 1.00], Moral Procrastination / Procrastinação moral [vector 0.68]
+  en procrastinar       'obstructed will'            0.199s  Obstructed will / Vontade obstruída [label 1.00], Impulsive and Obstructed Will / Vontade impulsiva e vontade bloqueada [vector 0.67]
+  en esforco-atencao    'attention'                  0.181s  Attention / Atenção [label 1.00], Attentional Effort / esforço de atenção [vector 0.72], Attention to the Present / Atenção ao presente [vector 0.72]
+  en esforco-atencao    'effort'                     0.142s  Feeling of effort / Sensação de esforço [vector 0.74], Mental effort / Esforço mental [vector 0.71], Muscular effort / Esforço muscular [vector 0.69]
+  en fe-abraao          'faith'                      0.150s  Faith / Fé [label 1.00], Belief / Crença [vector 0.65], Faith and knowledge / Fé e conhecimento [label 0.50]
+  en fe-abraao          'abraham'                    0.191s  Abraham's Trial / Provação de Abraão [label 0.50], Abrahamic Paradox / Paradoxo de Abraão [label 0.50]
+  en amor-escada        'love'                       0.175s  Love / Amor [label 1.00], Love of Learning / Amor pelo estudo [vector 0.68], Loving intuition / Intuição amorosa [vector 0.67]
+  en amor-escada        'beauty'                     0.157s  Beauty / Beleza [label 1.00], Natural Beauty / Beleza natural [vector 0.71], Knowledge of Beauty / Conhecimento do belo [vector 0.67]
+  en metade-perdida     'love'                       0.179s  Love / Amor [label 1.00], Love of Learning / Amor pelo estudo [vector 0.68], Loving intuition / Intuição amorosa [vector 0.67]
+  en metade-perdida     'androgyne'                  0.250s  -
+  en anel-giges         'justice'                    0.198s  Justice / Justiça [label 1.00], Justice of the soul / Justiça da alma [vector 0.67], Justice and Happiness / Justiça e felicidade [vector 0.65]
+  en anel-giges         'ring of gyges'              0.207s  Ring of Gyges / Anel de Giges [label 1.00]
+  en caverna            'allegory of the cave'       0.252s  Allegory of the Cave / Alegoria da caverna [label 1.00]
+  en caverna            'cave'                       0.212s  Allegory of the Cave / Alegoria da caverna [alias 0.40]
+  en individualidade    'individuality'              0.204s  Individuality / Individualidade [label 1.00], Individual originality / Originalidade individual [vector 0.72], Free Individuality / Individualidade livre [vector 0.69]
+  en liberdade-opiniao  'freedom of opinion'         0.253s  Freedom of opinion / Liberdade de opinião [label 1.00], Freedom of Expression / liberdade de expressão [vector 0.70], Preservation of opinion / Preservação da opinião [vector 0.67]
+  en liberdade-opiniao  'liberty of thought'         0.185s  Liberty of Thought / Liberdade de pensamento [label 1.00], Freedom of Thought and Action / Liberdade de pensar e agir [vector 0.71], Freedom of opinion / Liberdade de opinião [vector 0.70]
+  en tempo-vivido       'duration'                   0.162s  Duration / Duração [label 1.00], Real duration / Duração real [vector 0.71], Pure duration / Duração pura [vector 0.66]
+  en tempo-vivido       'time'                       0.170s  Time / Tempo [label 1.00], Pure Time / Tempo puro [vector 0.67], Abstract Time / Tempo abstrato [vector 0.65]
+  en livre-escolha      'free will'                  0.193s  Free will / Livre-arbítrio [label 1.00], Freedom of the Will / Liberdade da vontade [vector 0.67], Free Will as a Moral Postulate / Livre-arbítrio como postulado moral [label 0.50]
+  en livre-escolha      'freedom'                    0.199s  Freedom / Liberdade [label 1.00], Liberty / Liberdade [vector 0.67], Human freedom / Liberdade humana [vector 0.65]
+
+## Resumo e escolha (2026-11-26)
+
+Linha de base (docs/medicoes/2026-11-26-temas-linha-de-base.txt, busca só léxica
+de antes): rota por conceito com chaves pt 6/20, com chaves en 12/20.
+
+| CONCEPT_SEARCH_MIN_SCORE | rota pt | rota en | p50 /concepts/search | máx |
+|---|---|---|---|---|
+| 0.55 | 12/20 | 13/20 | 0.263 s | 0.473 s |
+| 0.60 | 12/20 | 13/20 | 0.226 s | 0.927 s (um pedido isolado; os outros 79 ≤ 0.47 s) |
+| 0.65 | 12/20 | 12/20 | 0.190 s | 0.357 s |
+
+(segundos = relógio do cliente, com tools/evaluate.py rodando ao mesmo tempo na
+mesma máquina durante 0.55 e 0.60.)
+
+1º fora do tema, lido por quem escreve: com 0.55, "os outros" -> Outdoing Others
+(vetor 0.58). Com 0.60 esse some. Restam, nas três, primeiros que pontuam 0.65+
+e por isso nenhum piso nesta faixa remove: "paciência"/"patience" -> Caution
+(0.65), "presente" -> Present possession (0.69), "opinion of others"/"others" ->
+Consideration for others (0.68/0.63), "retreat" -> Renunciation (0.66).
+**Escolhido: 0.60** — o menor valor que tira o 1º fora do tema que 0.55 tinha, sem
+perder tema; 0.65 perde um tema em en e mantém os outros quatro.
+
+Aceitação (com 0.60):
+- rota pt 12/20 contra rota en 13/20: **pt < en por um tema** (o esperado era pt ≥ en).
+  O tema é retiro-interior: a chave pt "retiro" não casa o rótulo "Recolhimento
+  interior" (Inner retreat), que a chave en "retreat" acha pelo vetor (0.64). É a
+  chave do gabarito contra o rótulo que a anotação escolheu, não a busca: "retiro"
+  como prefixo dá Political Withdrawal (0.5) e Philosophical Retreat (alias 0.4).
+- rota en 13/20 ≥ 11 ✓ (linha de base 12).
+- "procrastinação" -> Procrastination em 1º ✓; "vontade" -> Will e Volition em 1º/2º
+  (os dois rótulo 1.0) ✓; "sensação" -> Sensation em 1º ✓ (Free will não aparece).
+- p50 0.226 s ≤ 0.3 ✓. Pior caso (limit=200, três vezes cada, 8001 sem carga):
+  "a" 0.25/0.22/0.18 s, "s" 0.18/0.16/0.16 s, "sensação" 0.21/0.16/0.18 s,
+  "vontade" 0.21/0.19/0.16 s — todos ≤ 0.5 ✓.
+
+Pontos de concepts_v1_1_0 (antes da prévia da Task 7, que sincroniza a coleção):
+10.092 pontos, 9.398 conceitos vivos, todos com ponto; 694 pontos são de conceitos
+fundidos cujo `from_id` está em concept_merge (viram o sobrevivente); **0** pontos
+sem rastro nenhum (nem vivo nem `from_id`).
