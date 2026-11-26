@@ -75,3 +75,28 @@ class DivisionRepository:
                 params).fetchall()
         return [{"book_id": r[0], "path": r[1], "title": r[2],
                  "book_title": r[3], "rank": float(r[4])} for r in rows]
+
+    def stopword_configs(self, query: str, book_id: int | None = None) -> list[str]:
+        """The text-search configurations of the books in scope (their main
+        language, as `search_titles` reads it) under which `query` is only
+        stopwords: it parses to an empty tsquery and can match no title."""
+        clause, params = "", {"query": query}
+        if book_id is not None:
+            clause, params["book_id"] = " WHERE b.id = %(book_id)s", book_id
+        with connect() as connection:
+            rows = connection.execute(
+                f"""
+                WITH main_language AS (
+                    SELECT DISTINCT ON (bl.book_id) bl.book_id, l.fts_config
+                      FROM book_language bl
+                      JOIN language l ON l.code = bl.code
+                     ORDER BY bl.book_id, bl.position
+                ), configs AS (
+                    SELECT DISTINCT coalesce(m.fts_config, 'simple') AS cfg
+                      FROM book b LEFT JOIN main_language m ON m.book_id = b.id{clause}
+                )
+                SELECT cfg FROM configs
+                 WHERE numnode(websearch_to_tsquery(cfg::regconfig, unaccent(%(query)s))) = 0
+                 ORDER BY cfg
+                """, params).fetchall()
+        return [r[0] for r in rows]

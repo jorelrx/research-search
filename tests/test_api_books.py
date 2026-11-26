@@ -56,7 +56,7 @@ class FakeFragments:
     def for_book(self, book_id):
         return [_fragment()]
 
-    def page(self, filters, limit, offset):
+    def page(self, filters, limit, offset, division=None):
         return 1, [_fragment()]
 
     def one(self, book_id, path):

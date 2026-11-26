@@ -62,6 +62,10 @@ class FragmentOut(BaseModel):
     language: str
     word_count: int
     anchor: str = ""
+    indexable: bool = Field(default=True, description="False for a fragment kept "
+                                                      "out of the search index (a title, "
+                                                      "an epigraph); only listed by "
+                                                      "`/fragments?division=`.")
     neighbours: list[str] | None = None
     claims: list[ClaimOut] | None = Field(
         default=None, description="The claims anchored in this fragment. Only with "
@@ -105,6 +109,9 @@ class DivisionMatch(BaseModel):
 class DivisionSearchOut(BaseModel):
     query: str
     divisions: list[DivisionMatch] = []
+    warnings: list[str] = Field(default=[], description="Non-empty when the query "
+                                "is only stopwords in some languages of the books "
+                                "searched: titles in those languages cannot match it.")
 
 
 class CandidateOut(BaseModel):

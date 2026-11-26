@@ -199,13 +199,24 @@ class FragmentRepository:
                 "WHERE book_id = %s AND path = %s", (book_id, path)).fetchone()
         return _row_to_fragment(row) if row else None
 
-    def page(self, filters, limit: int, offset: int) -> tuple[int, list[Fragment]]:
+    def page(self, filters, limit: int, offset: int,
+             division: str | None = None) -> tuple[int, list[Fragment]]:
         """Filter-only listing in reading order. No question, so no vector.
 
         `(book_id, global_order)` is what `fragment_order` indexes, which is
         why reading order is the free ordering and any other would not be.
+
+        With `division`, every fragment of that division and its subdivisions,
+        indexable or not: reading a chapter is reading all of it, a title or
+        an epigraph kept out of the index included. Without it, only the
+        indexable ones, as always.
         """
         clauses, params = [], {"limit": limit, "offset": offset}
+        if division is not None:
+            clauses.append("(division_path = %(d)s OR division_path LIKE %(d_prefix)s)")
+            params["d"] = division
+            params["d_prefix"] = (division.replace("\\", "\\\\").replace("%", "\\%")
+                                  .replace("_", "\\_") + ".%")
         if filters.books:
             clauses.append("book_id = ANY(%(books)s)")
             params["books"] = filters.books
@@ -217,7 +228,7 @@ class FragmentRepository:
             if value:
                 clauses.append(f"{name} = %({name})s")
                 params[name] = value
-        where = " AND ".join(["indexable", *clauses])
+        where = " AND ".join(clauses if division is not None else ["indexable", *clauses])
 
         with connect() as connection:
             total = connection.execute(
@@ -227,3 +238,9 @@ class FragmentRepository:
                 "ORDER BY book_id, global_order LIMIT %(limit)s OFFSET %(offset)s",
                 params).fetchall()
         return total, [_row_to_fragment(row) for row in rows]
+
+    def has_division(self, book_id: int, path: str) -> bool:
+        with connect() as connection:
+            return connection.execute(
+                "SELECT 1 FROM division WHERE book_id = %s AND path = %s",
+                (book_id, path)).fetchone() is not None

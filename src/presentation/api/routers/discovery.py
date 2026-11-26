@@ -82,5 +82,12 @@ def search_divisions(
     book: int | None = None,
     limit: int = Query(default=20, ge=1, le=100),
 ) -> DivisionSearchOut:
-    rows = _divisions(request).search_titles(q, limit=limit, book_id=book)
-    return DivisionSearchOut(query=q, divisions=[DivisionMatch(**row) for row in rows])
+    divisions = _divisions(request)
+    rows = divisions.search_titles(q, limit=limit, book_id=book)
+    warnings = []
+    configs = divisions.stopword_configs(q, book_id=book)
+    if configs:
+        warnings.append(f"q has only stopwords in {', '.join(configs)}: titles in "
+                        f"those languages cannot match it")
+    return DivisionSearchOut(query=q, divisions=[DivisionMatch(**row) for row in rows],
+                             warnings=warnings)
