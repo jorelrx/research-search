@@ -64,6 +64,29 @@ def _start_worker(state) -> None:
     state.worker_status = "running"
 
 
+def _warm_up(state) -> None:
+    """Loads the models before the API takes a request: one query through the
+    embedder, and with `PRELOAD_RERANKER` one pair through the cross-encoder.
+    Blocking on purpose (~15-25 s): the first search should not pay for the
+    load. A failure is logged and the startup goes on, cold."""
+    s = settings()
+    if s.preload_reranker:
+        from infrastructure.embeddings.bge_reranker import BgeReranker
+        state.reranker = BgeReranker()
+    if not s.warmup:
+        return
+    model = getattr(getattr(state, "container", None), "embedding_model", None)
+    for name, warm in (("embedder", model and (lambda: model.encode_query("warm-up"))),
+                       ("reranker", state.reranker and (
+                           lambda: state.reranker.score("warm-up", ["warm-up"])))):
+        if not warm:
+            continue
+        try:
+            warm()
+        except Exception as exc:                                  # noqa: BLE001
+            logger.warning("warm-up failed (%s): %s", name, exc)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.container = composition.build()
@@ -71,10 +94,7 @@ async def lifespan(app: FastAPI):
     app.state.registry = JobRegistry()
     app.state.reranker = None
 
-    if settings().preload_reranker:
-        from infrastructure.embeddings.bge_reranker import BgeReranker
-        app.state.reranker = BgeReranker()
-
+    _warm_up(app.state)
     _start_worker(app.state)
 
     try:

@@ -251,6 +251,11 @@ class Settings:
     # the cost up front rather than on a user's first reranked search.
     preload_reranker: bool = field(default_factory=lambda: _text(
         "PRELOAD_RERANKER", "") not in ("", "0", "false", "False"))
+    # The lifespan encodes one query (and, with PRELOAD_RERANKER, scores one
+    # pair) before serving, so the first search does not pay for loading the
+    # model. On by default; WARMUP=0 or false turns it off.
+    warmup: bool = field(default_factory=lambda: _text(
+        "WARMUP", "1") not in ("0", "false", "False"))
 
     # paths
     data_dir: Path = field(default_factory=lambda: ROOT / "dados")

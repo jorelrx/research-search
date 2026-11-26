@@ -61,7 +61,12 @@ def health(request: Request, response: Response) -> dict:
     # every fake-based test builds its client — app.state holds none of this,
     # and a health check that raises is worse than one that says "not loaded".
     state = request.app.state
-    embedder_loaded = getattr(state, "container", None) is not None
+    # Loaded means the weights are in memory, not that a container exists:
+    # `BgeM3`/`BgeReranker` load on first use (the lifespan warms them).
+    model = getattr(getattr(state, "container", None), "embedding_model", None)
+    embedder_loaded = model is not None and getattr(model, "loaded", True)
+    reranker = getattr(state, "reranker", None)
+    reranker_loaded = reranker is not None and getattr(reranker, "loaded", True)
     worker = getattr(state, "worker", None)
 
     s = settings()
@@ -81,7 +86,7 @@ def health(request: Request, response: Response) -> dict:
             "embedder": "loaded" if embedder_loaded else "not loaded",
             # Deferred by design: it costs ~2GB most requests never use, so the
             # first `rerank=true` pays for it.
-            "reranker": "loaded" if getattr(state, "reranker", None) else "deferred",
+            "reranker": "loaded" if reranker_loaded else "deferred",
         },
         # "standby" when another process on this version holds the worker
         # lock: this one enqueues, that one runs.

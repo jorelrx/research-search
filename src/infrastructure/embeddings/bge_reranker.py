@@ -68,6 +68,11 @@ class BgeReranker:
         self.progress = progress or NullProgress()
 
     @property
+    def loaded(self) -> bool:
+        """The model is in memory (it loads on the first `score`)."""
+        return self._model is not None
+
+    @property
     def fingerprint(self) -> str:
         return _sha1([self.model_name, self.max_length, self.precision, self.batch,
                       self.sort_by_length])

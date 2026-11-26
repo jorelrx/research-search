@@ -77,3 +77,26 @@ def test_health_stays_200_when_only_neo4j_is_down(client, monkeypatch) -> None:
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["neo4j"] == {"ok": False, "detail": "refused"}
+
+
+def test_health_says_whether_the_model_really_loaded(client, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from presentation.api.routers import health
+    monkeypatch.setattr(health, "postgres_available", lambda: (True, "pg"))
+    monkeypatch.setattr(health, "qdrant_available", lambda: (True, "qd"))
+    monkeypatch.setattr(health, "neo4j_available", lambda: (True, "neo"))
+    monkeypatch.setattr(health, "_dense_sample", lambda: {})
+
+    def models(container, reranker=None):
+        monkeypatch.setattr(app.state, "container", container, raising=False)
+        monkeypatch.setattr(app.state, "reranker", reranker, raising=False)
+        return client.get("/health").json()["models"]
+
+    cold = SimpleNamespace(embedding_model=SimpleNamespace(loaded=False))
+    assert models(cold)["embedder"] == "not loaded"
+    warm = SimpleNamespace(embedding_model=SimpleNamespace(loaded=True))
+    assert models(warm)["embedder"] == "loaded"
+    assert models(object())["embedder"] == "not loaded"
+    assert models(warm, SimpleNamespace(loaded=False))["reranker"] == "deferred"
+    assert models(warm, SimpleNamespace(loaded=True))["reranker"] == "loaded"

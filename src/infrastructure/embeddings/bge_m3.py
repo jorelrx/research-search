@@ -68,6 +68,11 @@ class BgeM3:
         # deadlock against itself.
         self._lock = threading.RLock()
 
+    @property
+    def loaded(self) -> bool:
+        """The model is in memory (it loads on the first encode)."""
+        return self._model is not None
+
     def _load_model(self):
         """Load BGE-M3 on demand and reuse it."""
         if self._model is None:
