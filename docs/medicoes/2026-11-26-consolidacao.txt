@@ -25,12 +25,23 @@ por vetor nova (a faixa >= 0,94 já foi fundida). linked/distinct são vereditos
 sem chamada. Custo estimado da execução real: 21 pares = 2 lotes do juiz (lotes de 20).
 A prévia sincronizou concepts_v1_1_0 (derivado): os 694 pontos de conceitos fundidos saíram.
 
-## Execução real com o juiz (Step 6, QUOTA) — NÃO executada
+## Execução real com o juiz (Step 6, QUOTA)
 
-O coordenador repassou a aprovação do usuário, mas o `POST /admin/concepts/resolve` foi **negado pelo sistema
-de permissões** desta sessão. Fica pendente: com a permissão, `POST /admin/concepts/resolve` na 8001 (1.1.0),
-esperar o job, e `POST /admin/mind/project`. Custo previsto pela prévia: 21 pares, 2 lotes do juiz (prompt c1).
-multi_book_before = 818; vereditos de Will × Volition e Immortality × Immortality of the Soul: a medir.
+Com a aprovação direta do usuário, o coordenador rodou na 8001 (1.1.0) — o `POST` desta sessão tinha sido
+negado pelo sistema de permissões:
+
+- `resolve_concepts`, job c902bc7ba289, `completed` em 134,7 s:
+  `{"concepts_before": 9398, "concepts_after": 9391, "merged_vector": 0, "merged_judge": 7, "linked": 1912,
+  "distinct": 131, "judged_pairs": 21, "pending_judge": 0, "label_pt_pairs": 50, "multi_book_before": 818,
+  "multi_book_after": 818}`.
+  Cota gasta: 21 pares ao juiz (prompt c1), em lotes de até 20 = 2 chamadas — exatamente o que a prévia previu.
+  7 fusões pelo juiz e 14 ligações novas (1912 contra 1898 reaplicadas na prévia); nenhum conceito passou a
+  ter mais livros (multi_book 818 antes e depois).
+- `project_mind`, job fd74d86b67c9, `completed`: Concept 9391, Author 514, BROADER 931, RELATED 1031; as
+  demais contagens sem mudança.
+
+Os vereditos de Will × Volition e de Immortality × Immortality of the Soul ficam em `concept_judgement`
+(não consultados nesta sessão).
 
 ## Nomes de quem fala (Step 10), 8001 com o código novo
 

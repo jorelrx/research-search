@@ -62,3 +62,21 @@ def test_compound_and_ambiguous_names_stay_apart() -> None:
 def test_an_initial_e_is_not_a_conjunction() -> None:
     aliases = unify_names({"E. Mach": 2, "Ernst Mach": 9})
     assert aliases["E. Mach"] == "Ernst Mach"
+
+
+def test_a_description_does_not_absorb_the_name_it_mentions() -> None:
+    # Live 1.1.0 names (whole-branch review): a one-word name must not be
+    # swallowed by a descriptive group that ends in it.
+    aliases = unify_names({"Platão": 32, "Primeiros discípulos de Platão": 1,
+                           "Homero": 7, "Elogiadores de Homero": 1})
+    assert aliases["Platão"] == "Platão"
+    assert aliases["Homero"] == "Homero"
+    assert aliases["Primeiros discípulos de Platão"] == "Primeiros discípulos de Platão"
+    assert aliases["Elogiadores de Homero"] == "Elogiadores de Homero"
+
+
+def test_a_short_name_does_not_bridge_two_people() -> None:
+    aliases = unify_names({"Johann Sebastian Bach": 5, "Johann Christian Bach": 4,
+                           "Johann Bach": 1, "Bach": 2})
+    assert len(set(aliases.values())) == 4
+    assert aliases == {n: n for n in aliases}
