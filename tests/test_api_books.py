@@ -199,3 +199,26 @@ def test_fragments_never_touches_the_embedding_model(client) -> None:
     source = inspect.getsource(fragments)
     assert "embedding" not in source
     assert "prepare_query" not in source
+
+
+def test_fragment_claims_only_when_asked(client, monkeypatch) -> None:
+    from types import SimpleNamespace
+    claim = {"id": 31, "speaker": "quoted", "speaker_name": "Zeno", "stance": "reports",
+             "quote": "the arrow is at rest", "text_pt": "a flecha está parada",
+             "concepts": []}
+    calls = []
+
+    class FakeConcepts:
+        def claims_for(self, keys):
+            calls.append(list(keys))
+            return {(2680, "2.1.p3"): [claim]}
+
+    monkeypatch.setattr(app.state, "container", SimpleNamespace(concepts=FakeConcepts()),
+                        raising=False)
+    assert client.get("/books/2680/fragments/2.1.p3").json()["claims"] is None
+    assert calls == []
+    body = client.get("/books/2680/fragments/2.1.p3", params={"claims": "true"}).json()
+    assert body["claims"] == [claim]
+    assert calls == [[(2680, "2.1.p3")]]
+    other = client.get("/books/2680/fragments/2.1.p9", params={"claims": "true"}).json()
+    assert other["claims"] == []

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from presentation.api.schemas.concepts import ClaimOut
+
 
 class BookSummary(BaseModel):
     id: int
@@ -61,6 +63,10 @@ class FragmentOut(BaseModel):
     word_count: int
     anchor: str = ""
     neighbours: list[str] | None = None
+    claims: list[ClaimOut] | None = Field(
+        default=None, description="The claims anchored in this fragment. Only with "
+                                  "claims=true on the citation route: [] when it was "
+                                  "not annotated, null when not asked for.")
 
 
 class FragmentPageOut(BaseModel):

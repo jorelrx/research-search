@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from presentation.api.schemas.concepts import ClaimOut
+
 
 class PassageOut(BaseModel):
     path: str = Field(description="Canonical path — cite this, it is stable "
@@ -33,11 +35,19 @@ class PassageOut(BaseModel):
         default=None, description="Surrounding passages. Only with neighbours=true.")
     notes: list[dict[str, str]] | None = Field(
         default=None, description="Cited source footnotes. Only with notes=true.")
+    claims: list[ClaimOut] | None = Field(
+        default=None, description="The claims anchored in this passage. Only with "
+                                  "claims=true: [] when the passage was not annotated; "
+                                  "null when not asked for, or when reading them failed "
+                                  "(then `warnings` says so).")
 
 
 class SearchOut(BaseModel):
     question: str
-    took_ms: int
+    took_ms: int = Field(description="Time of the search itself (strategies, fusion, "
+                                     "hydration, rerank). Reading the claims "
+                                     "(claims=true) is not included: measure it on "
+                                     "the client's clock.")
     candidates: int
     warnings: list[str] = []
     passages: list[PassageOut] = []

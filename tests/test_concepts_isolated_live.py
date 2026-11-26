@@ -150,3 +150,60 @@ def test_exact_label_beats_alias_of_another(blank) -> None:
     hits = ConceptReader().lexical(concept_key("zz test vontade 990021"), 5)
     assert [h.concept_id for h in hits[:2]] == [_id(b), _id(a)]
     assert [h.match for h in hits[:2]] == ["label", "alias"]
+
+
+class _Counting:
+    """A connection proxy that counts `execute` calls."""
+
+    def __init__(self, connection, counter: list) -> None:
+        self._connection = connection
+        self._counter = counter
+
+    def execute(self, *args, **kwargs):
+        self._counter.append(args[0])
+        return self._connection.execute(*args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._connection, name)
+
+
+@pytest.fixture
+def count_queries(monkeypatch):
+    from contextlib import contextmanager
+
+    from infrastructure.persistence.postgres.repositories import concept_reader
+
+    executed: list = []
+    real = concept_reader.connect
+
+    @contextmanager
+    def counting():
+        with real() as connection:
+            yield _Counting(connection, executed)
+
+    monkeypatch.setattr(concept_reader, "connect", counting)
+    return executed
+
+
+def test_claims_for_groups_by_fragment_in_one_query(blank, count_queries) -> None:
+    repo = AnnotationRepository()
+    run = repo.start_run(BOOK_A, "p", "m", "v1", 1)
+    first, second = "ZZ Test Alpha 990021", "ZZ Test Beta 990021"
+    repo.save_fragment(run, BOOK_A, "1.p1", "sha",
+                       [ConceptDraft(first, "zz alfa", (), "q one two"),
+                        ConceptDraft(second, "zz beta", (), "q one two")],
+                       [ClaimDraft("com conceitos", "asserts", "author", "", "q one two",
+                                   (first, second)),
+                        ClaimDraft("sem conceito", "reports", "quoted", "Zeno",
+                                   "q one two", ())])
+    count_queries.clear()
+    found = ConceptReader().claims_for([(BOOK_A, "1.p1"), (BOOK_A, "1.p2")])
+    assert len(count_queries) == 1
+    assert list(found) == [(BOOK_A, "1.p1")]
+    claims = found[(BOOK_A, "1.p1")]
+    assert [c["text_pt"] for c in claims] == ["com conceitos", "sem conceito"]
+    assert claims[0]["id"] < claims[1]["id"]
+    assert [c["id"] for c in claims[0]["concepts"]] == sorted([_id(first), _id(second)])
+    assert claims[0]["concepts"][0]["label_en"] in (first, second)
+    assert claims[1]["concepts"] == []
+    assert claims[1]["speaker_name"] == "Zeno"

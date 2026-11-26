@@ -29,6 +29,25 @@ class ConceptSearchOut(BaseModel):
     comes from the others."""
 
 
+class ClaimConceptOut(BaseModel):
+    id: int
+    label_en: str
+    label_pt: str = ""
+
+
+class ClaimOut(BaseModel):
+    """A claim the annotation anchored in the passage (Fase 2): who holds it
+    (`speaker`, `speaker_name` as recorded), what the passage does with it
+    (`stance`), the literal `quote` it rests on, and the concepts it is about."""
+    id: int
+    speaker: str
+    speaker_name: str = ""
+    stance: str
+    quote: str
+    text_pt: str
+    concepts: list[ClaimConceptOut] = []
+
+
 class PositionClaimOut(BaseModel):
     id: int
     path: str

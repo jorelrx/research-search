@@ -12,6 +12,7 @@ from infrastructure.persistence.postgres.repositories.ingestion_repository impor
 from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
     FragmentVectorRepository,
 )
+from presentation.api.deps import get_container
 from presentation.api.schemas.books import (
     BookDetail, BookListOut, BookSummary, DivisionTreeOut, FragmentOut,
 )
@@ -135,7 +136,10 @@ def book_divisions(request: Request, book_id: int) -> DivisionTreeOut:
 
 @router.get("/books/{book_id}/fragments/{path}", response_model=FragmentOut)
 def get_fragment(request: Request, book_id: int, path: str,
-                 radius: int = Query(default=1, ge=0, le=5)) -> FragmentOut:
+                 radius: int = Query(default=1, ge=0, le=5),
+                 claims: bool = Query(default=False, description="Attach the claims "
+                                      "anchored in the fragment (Postgres only).")
+                 ) -> FragmentOut:
     """One passage by canonical path — the citation endpoint."""
     repository = _fragments(request)
     fragment = repository.one(book_id, path)
@@ -149,4 +153,7 @@ def get_fragment(request: Request, book_id: int, path: str,
         voice=fragment.voice, language=fragment.language,
         word_count=fragment.word_count, anchor=fragment.anchor,
         neighbours=[f.text for f in around],
+        claims=get_container(request).concepts.claims_for(
+            [(fragment.book_id, fragment.path)]).get(
+                (fragment.book_id, fragment.path), []) if claims else None,
     )

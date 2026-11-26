@@ -128,6 +128,39 @@ class ConceptReader:
     def concept(self, concept_id: int) -> dict | None:
         return self.concepts([concept_id]).get(concept_id)
 
+    def claims_for(self, keys: list[tuple[int, str]]) -> dict[tuple[int, str], list[dict]]:
+        """The claims of each (book_id, path), in one query; only fragments
+        with a claim appear. `speaker_name` as recorded."""
+        if not keys:
+            return {}
+        books = [b for b, _ in keys]
+        paths = [p for _, p in keys]
+        with connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT cl.book_id, cl.path, cl.id, cl.speaker, cl.speaker_name,
+                       cl.stance, cl.quote, cl.text_pt,
+                       coalesce(json_agg(json_build_object(
+                                  'id', c.id, 'label_en', c.label_en,
+                                  'label_pt', c.label_pt) ORDER BY c.id)
+                                FILTER (WHERE c.id IS NOT NULL), '[]'::json)
+                  FROM (SELECT DISTINCT * FROM unnest(%s::int[], %s::text[])
+                          AS k(book_id, path)) k
+                  JOIN claim cl ON cl.book_id = k.book_id AND cl.path = k.path
+                  LEFT JOIN claim_concept cc ON cc.claim_id = cl.id
+                  LEFT JOIN concept c ON c.id = cc.concept_id
+                 GROUP BY cl.id
+                 ORDER BY cl.book_id, cl.path, cl.id
+                """, (books, paths)).fetchall()
+        out: dict[tuple[int, str], list[dict]] = {}
+        for book_id, path, cid, speaker, name, stance, quote, text_pt, concepts in rows:
+            out.setdefault((book_id, path), []).append({
+                "id": cid, "speaker": speaker, "speaker_name": name or "",
+                "stance": stance, "quote": quote, "text_pt": text_pt,
+                "concepts": [{"id": c["id"], "label_en": c["label_en"],
+                              "label_pt": c["label_pt"] or ""} for c in concepts]})
+        return out
+
     def positions(self, concept_id: int, limit: int = 100) -> list[dict]:
         """The concept's claims grouped by who holds them (`holder`), per
         book; groups with most claims first."""

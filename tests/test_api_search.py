@@ -144,3 +144,86 @@ def test_excerpt_zero_returns_the_whole_text(client, monkeypatch) -> None:
     _install(monkeypatch, FakeSearch(passages=[_passage()]))
     body = client.get("/search", params={"q": "x", "excerpt": 0}).json()
     assert body["passages"][0]["text"].startswith("Begin the morning")
+
+
+# -- claims=true: the claims of each passage (spec 6.4) ----------------------
+
+CLAIM = {"id": 31, "speaker": "author", "speaker_name": "", "stance": "asserts",
+         "quote": "we are free when our acts", "text_pt": "Somos livres quando",
+         "concepts": [{"id": 7, "label_en": "Duration", "label_pt": "duração"}]}
+
+
+class FakeConcepts:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.calls: list[list] = []
+        self.error = error
+
+    def claims_for(self, keys):
+        self.calls.append(list(keys))
+        if self.error:
+            raise self.error
+        return {(2680, "2.1.p3"): [CLAIM]}
+
+
+def _second_passage() -> Passage:
+    passage = _passage()
+    passage.fragment = Fragment(
+        book_id=2680, path="2.1.p4", division_path="2.1", work_key="meditations|marcus",
+        global_order=42, breadcrumb="Book II > 1", text="Not annotated.",
+        type="prose", role="content", voice="author", language="en", word_count=2)
+    return passage
+
+
+@pytest.fixture
+def concepts(monkeypatch):
+    from types import SimpleNamespace
+    fake = FakeConcepts()
+    monkeypatch.setattr(app.state, "container",
+                        SimpleNamespace(concepts=fake, log_unanswered=lambda q: None),
+                        raising=False)
+    return fake
+
+
+def test_claims_are_absent_unless_asked(client, monkeypatch, concepts) -> None:
+    _install(monkeypatch, FakeSearch(passages=[_passage(), _second_passage()]))
+    body = client.get("/search", params={"q": "x"}).json()
+    assert all("claims" in p and p["claims"] is None for p in body["passages"])
+    assert concepts.calls == []
+
+
+def test_claims_true_fetches_all_passages_in_one_call(client, monkeypatch, concepts) -> None:
+    _install(monkeypatch, FakeSearch(passages=[_passage(), _second_passage()]))
+    body = client.get("/search", params={"q": "x", "claims": "true"}).json()
+    assert concepts.calls == [[(2680, "2.1.p3"), (2680, "2.1.p4")]]
+    first, second = body["passages"]
+    assert first["claims"][0]["concepts"] == [
+        {"id": 7, "label_en": "Duration", "label_pt": "duração"}]
+    assert first["claims"][0]["speaker"] == "author"
+    assert first["claims"][0]["quote"] == CLAIM["quote"]
+    assert second["claims"] == []
+    assert body["warnings"] == []
+
+
+def test_claims_failure_degrades_to_a_warning(client, monkeypatch, concepts) -> None:
+    import psycopg
+    concepts.error = psycopg.OperationalError("connection refused\ndetail")
+    _install(monkeypatch, FakeSearch(passages=[_passage()]))
+    response = client.get("/search", params={"q": "x", "claims": "true"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["passages"][0]["claims"] is None
+    assert body["warnings"] == ["claims: connection refused"]
+
+
+def test_claims_do_not_touch_neo4j(client, monkeypatch, concepts) -> None:
+    from infrastructure.persistence.neo4j import driver as neo4j_driver
+    from neo4j.exceptions import ServiceUnavailable
+
+    def down():
+        raise ServiceUnavailable("neo4j is down")
+
+    monkeypatch.setattr(neo4j_driver, "driver", down)
+    _install(monkeypatch, FakeSearch(passages=[_passage()]))
+    response = client.get("/search", params={"q": "x", "claims": "true"})
+    assert response.status_code == 200
+    assert response.json()["passages"][0]["claims"] == [CLAIM]

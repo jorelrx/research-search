@@ -21,6 +21,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from application.retrieval.search_acervo import SearchAcervo
 from domain.retrieval.filters import Filters
 from presentation.api.deps import get_container, get_reranker
+from presentation.api.schemas.concepts import ClaimOut
 from presentation.api.schemas.search import PassageOut, SearchOut
 from presentation.strategies import KNOWN, build_strategies, parse_strategy_names
 from shared.utils.text import truncate_words
@@ -68,6 +69,8 @@ def search(
     explain: bool = False,
     neighbours: bool = False,
     notes: bool = False,
+    claims: bool = Query(default=False, description="Attach the claims anchored in "
+                                                    "each passage (Postgres only)."),
 ) -> SearchOut:
     try:
         names = parse_strategy_names(strategy) if strategy else None
@@ -100,11 +103,25 @@ def search(
         if container is not None:
             container.log_unanswered(q)
 
-    return SearchOut(
-        question=q, took_ms=took_ms, candidates=candidates, warnings=warnings,
-        passages=[_to_out(passage, excerpt, explain, neighbours, notes)
-                  for passage in passages],
-    )
+    out = [_to_out(passage, excerpt, explain, neighbours, notes) for passage in passages]
+    if claims and out:
+        warnings = list(warnings) + _attach_claims(request, out)
+    return SearchOut(question=q, took_ms=took_ms, candidates=candidates,
+                     warnings=warnings, passages=out)
+
+
+def _attach_claims(request: Request, passages: list[PassageOut]) -> list[str]:
+    """One read for every passage; a failure leaves `claims` null on all of
+    them and becomes a warning — the search itself still stands."""
+    keys = [(p.book_id, p.path) for p in passages]
+    try:
+        found = get_container(request).concepts.claims_for(keys)
+    except Exception as exc:                                      # noqa: BLE001
+        text = str(exc).strip() or type(exc).__name__
+        return [f"claims: {text.splitlines()[0]}"]
+    for passage, key in zip(passages, keys):
+        passage.claims = [ClaimOut.model_validate(c) for c in found.get(key, [])]
+    return []
 
 
 def replace_reranker(search: SearchAcervo, reranker) -> SearchAcervo:
