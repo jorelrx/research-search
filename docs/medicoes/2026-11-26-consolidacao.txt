@@ -24,3 +24,28 @@ Leitura: 50 pares de label_pt idêntico (os 50 grupos medidos em 2026-11-25); 21
 por vetor nova (a faixa >= 0,94 já foi fundida). linked/distinct são vereditos c1 já gravados, reaplicados
 sem chamada. Custo estimado da execução real: 21 pares = 2 lotes do juiz (lotes de 20).
 A prévia sincronizou concepts_v1_1_0 (derivado): os 694 pontos de conceitos fundidos saíram.
+
+## Execução real com o juiz (Step 6, QUOTA) — NÃO executada
+
+O coordenador repassou a aprovação do usuário, mas o `POST /admin/concepts/resolve` foi **negado pelo sistema
+de permissões** desta sessão. Fica pendente: com a permissão, `POST /admin/concepts/resolve` na 8001 (1.1.0),
+esperar o job, e `POST /admin/mind/project`. Custo previsto pela prévia: 21 pares, 2 lotes do juiz (prompt c1).
+multi_book_before = 818; vereditos de Will × Volition e Immortality × Immortality of the Soul: a medir.
+
+## Nomes de quem fala (Step 10), 8001 com o código novo
+
+`POST /admin/mind/project` duas vezes seguidas (sem cota; o grafo é derivado):
+
+| job | Author | SPOKEN_BY | Claim | Concept | demais |
+|---|---|---|---|---|---|
+| 1º (95f237705028) | 514 | 16993 | 22726 | 9398 | idênticos |
+| 2º | 514 | 16993 | 22726 | 9398 | idênticos |
+
+Os dois `result` são idênticos (fora `took_seconds`, 15,1 s e 10,7 s). Nós `Author`: **514**, contra 576 em
+2026-11-25 (62 nomes que eram variantes de outro viraram um).
+
+`/concepts/17` (Free will), 11 chamadas seguidas, relógio do cliente:
+- `/positions?limit=2000`: 1ª (calcula os aliases) 0,083 s; nas 10 seguintes p50 0,028 s, máx 0,031 s — ≤ 0,3 ✓
+- `/debate?limit=500`: 1ª 0,028 s; p50 0,017 s, máx 0,020 s — ≤ 0,3 ✓
+- 25 grupos; nenhum par de grupos do mesmo livro cujos `author` sejam variantes de um mesmo nome
+  (conferido com `same_thinker`).
