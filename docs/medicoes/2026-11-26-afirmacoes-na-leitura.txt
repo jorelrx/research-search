@@ -1,0 +1,134 @@
+# Temas do canal pela HTTP — 2026-11-26 01:35, acervo 1.1.0, commit 85d3fd2, API http://127.0.0.1:8001
+# n = 20 temas: um tema vale 5 pp, e a margem de amostragem é ±11 pp.
+# trecho = o fragmento da âncora; capítulo = a divisão dela; livro@1 = o 1º resultado é do livro-alvo; segundos = relógio do cliente.
+config         trecho@1  @3   @8   MRR  | capítulo@8 | livro@1 | p50 s  p95 s
+en                55%  65%  85%  0.63 |      90%   |   85%   |   0.41   0.46
+en+book           60%  75%  90%  0.69 |      95%   |  100%   |   0.30   0.33
+
+por tema (posição do trecho no top-8):
+  morte-sono         en=1 en+book=1
+  morte-pratica      en=4 en+book=3
+  saber-nao-saber    en=None en+book=4
+  raiva-outros       en=1 en+book=1
+  presente           en=2 en+book=2
+  retiro-interior    en=1 en+book=1
+  opiniao-vizinho    en=None en+book=None
+  controle-estoico   en=3 en+book=1
+  habito             en=1 en+book=1
+  procrastinar       en=None en+book=None
+  esforco-atencao    en=1 en+book=1
+  fe-abraao          en=1 en+book=1
+  amor-escada        en=7 en+book=7
+  metade-perdida     en=1 en+book=1
+  anel-giges         en=1 en+book=1
+  caverna            en=1 en+book=1
+  individualidade    en=5 en+book=3
+  liberdade-opiniao  en=1 en+book=1
+  tempo-vivido       en=4 en+book=4
+  livre-escolha      en=1 en+book=1
+
+# Temas do canal pela HTTP — 2026-11-26 01:35, acervo 1.1.0, commit 85d3fd2, API http://127.0.0.1:8001
+# n = 20 temas: um tema vale 5 pp, e a margem de amostragem é ±11 pp.
+# trecho = o fragmento da âncora; capítulo = a divisão dela; livro@1 = o 1º resultado é do livro-alvo; segundos = relógio do cliente.
+config         trecho@1  @3   @8   MRR  | capítulo@8 | livro@1 | p50 s  p95 s (claims=true)
+en                55%  65%  85%  0.63 |      90%   |   85%   |   0.39   0.44
+en+book           60%  75%  90%  0.69 |      95%   |  100%   |   0.28   0.32
+
+por tema (posição do trecho no top-8):
+  morte-sono         en=1 en+book=1
+  morte-pratica      en=4 en+book=3
+  saber-nao-saber    en=None en+book=4
+  raiva-outros       en=1 en+book=1
+  presente           en=2 en+book=2
+  retiro-interior    en=1 en+book=1
+  opiniao-vizinho    en=None en+book=None
+  controle-estoico   en=3 en+book=1
+  habito             en=1 en+book=1
+  procrastinar       en=None en+book=None
+  esforco-atencao    en=1 en+book=1
+  fe-abraao          en=1 en+book=1
+  amor-escada        en=7 en+book=7
+  metade-perdida     en=1 en+book=1
+  anel-giges         en=1 en+book=1
+  caverna            en=1 en+book=1
+  individualidade    en=5 en+book=3
+  liberdade-opiniao  en=1 en+book=1
+  tempo-vivido       en=4 en+book=4
+  livre-escolha      en=1 en+book=1
+
+# Temas do canal pela HTTP — 2026-11-26 01:35, acervo 1.1.0, commit 85d3fd2, API http://127.0.0.1:8001
+# n = 20 temas: um tema vale 5 pp, e a margem de amostragem é ±11 pp.
+# trecho = o fragmento da âncora; capítulo = a divisão dela; livro@1 = o 1º resultado é do livro-alvo; segundos = relógio do cliente.
+config         trecho@1  @3   @8   MRR  | capítulo@8 | livro@1 | p50 s  p95 s
+en                55%  65%  85%  0.63 |      90%   |   85%   |   0.38   0.42
+en+book           60%  75%  90%  0.69 |      95%   |  100%   |   0.28   0.33
+
+por tema (posição do trecho no top-8):
+  morte-sono         en=1 en+book=1
+  morte-pratica      en=4 en+book=3
+  saber-nao-saber    en=None en+book=4
+  raiva-outros       en=1 en+book=1
+  presente           en=2 en+book=2
+  retiro-interior    en=1 en+book=1
+  opiniao-vizinho    en=None en+book=None
+  controle-estoico   en=3 en+book=1
+  habito             en=1 en+book=1
+  procrastinar       en=None en+book=None
+  esforco-atencao    en=1 en+book=1
+  fe-abraao          en=1 en+book=1
+  amor-escada        en=7 en+book=7
+  metade-perdida     en=1 en+book=1
+  anel-giges         en=1 en+book=1
+  caverna            en=1 en+book=1
+  individualidade    en=5 en+book=3
+  liberdade-opiniao  en=1 en+book=1
+  tempo-vivido       en=4 en+book=4
+  livre-escolha      en=1 en+book=1
+
+# Temas do canal pela HTTP — 2026-11-26 01:36, acervo 1.1.0, commit 85d3fd2, API http://127.0.0.1:8001
+# n = 20 temas: um tema vale 5 pp, e a margem de amostragem é ±11 pp.
+# trecho = o fragmento da âncora; capítulo = a divisão dela; livro@1 = o 1º resultado é do livro-alvo; segundos = relógio do cliente.
+config         trecho@1  @3   @8   MRR  | capítulo@8 | livro@1 | p50 s  p95 s (claims=true)
+en                55%  65%  85%  0.63 |      90%   |   85%   |   0.39   0.42
+en+book           60%  75%  90%  0.69 |      95%   |  100%   |   0.29   0.32
+
+por tema (posição do trecho no top-8):
+  morte-sono         en=1 en+book=1
+  morte-pratica      en=4 en+book=3
+  saber-nao-saber    en=None en+book=4
+  raiva-outros       en=1 en+book=1
+  presente           en=2 en+book=2
+  retiro-interior    en=1 en+book=1
+  opiniao-vizinho    en=None en+book=None
+  controle-estoico   en=3 en+book=1
+  habito             en=1 en+book=1
+  procrastinar       en=None en+book=None
+  esforco-atencao    en=1 en+book=1
+  fe-abraao          en=1 en+book=1
+  amor-escada        en=7 en+book=7
+  metade-perdida     en=1 en+book=1
+  anel-giges         en=1 en+book=1
+  caverna            en=1 en+book=1
+  individualidade    en=5 en+book=3
+  liberdade-opiniao  en=1 en+book=1
+  tempo-vivido       en=4 en+book=4
+  livre-escolha      en=1 en+book=1
+
+## Resumo (2026-11-26, acervo 1.1.0, 8001 com o código das afirmações)
+
+Quatro execuções alternadas: sem, com `--claims`, sem, com `--claims`.
+
+| linha | p50 sem claims | p50 com claims=true | delta |
+|---|---|---|---|
+| en | 0.41 s / 0.38 s | 0.39 s / 0.39 s | ≈ 0 (dentro do ruído) |
+| en+book | 0.30 s / 0.28 s | 0.28 s / 0.29 s | ≈ 0 (dentro do ruído) |
+
+Meta: no máximo +0.05 s — ✓. Métricas de acerto idênticas nas quatro (en 55%/85%,
+MRR 0.63; en+book 60%/90%, MRR 0.69). `took_ms` não inclui a leitura das
+afirmações: o custo foi medido no relógio do cliente.
+
+Aceitação pela HTTP: `/search?q=We are free when our acts spring from our whole
+personality&book=56852&top=3&claims=true` → 2.3.11.1.f16 com 7 afirmações,
+2.3.13.f1 com [] (não anotado), 2.3.11.1.f14 com 8; a rota de citação
+`/books/56852/fragments/2.3.11.1.f16?claims=true&radius=0` devolve as mesmas 7;
+sem `claims=true` o campo é `null` nas duas rotas; `warnings` vazio.
