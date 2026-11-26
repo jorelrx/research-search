@@ -235,8 +235,13 @@ class CachingReranker:
 
     @staticmethod
     def _key(question: str, text: str) -> str:
-        digest = hashlib.sha1(f"{question}\x00{text}".encode("utf-8")).hexdigest()
-        return digest
+        """Keyed by the reranker's configuration too (`rerank_fingerprint`):
+        a score computed under another model, length, precision, batch or
+        number of candidates is never reused."""
+        from infrastructure.embeddings.bge_reranker import rerank_fingerprint
+        fingerprint = rerank_fingerprint(settings())
+        return hashlib.sha1(f"{fingerprint}\x00{question}\x00{text}".encode("utf-8")
+                            ).hexdigest()
 
     def score(self, question: str, texts: list[str]) -> list[float]:
         missing = [t for t in texts if self._key(question, t) not in self.cache]

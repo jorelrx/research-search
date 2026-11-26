@@ -117,3 +117,46 @@ def test_equal_counts_do_not_hide_a_change_in_fragment_content(monkeypatch):
     content[0] = "changed-text"
     after = evaluate.corpus_fingerprint()
     assert before != after
+
+
+def test_rerank_cache_key_follows_the_reranker_config(tmp_path, monkeypatch) -> None:
+    """A score cached under one reranker configuration is never reused under
+    another: changing the length, precision, batch or candidates re-scores."""
+    from infrastructure.config.settings import settings
+
+    class Fake:
+        def score(self, question, texts):
+            return [0.5 for _ in texts]
+
+    def caching():
+        reranker = evaluate.CachingReranker(tmp_path / "rerank.json")
+        reranker._model = Fake()
+        return reranker
+
+    for name in ("RERANK_MAX_LENGTH", "RERANK_CANDIDATES", "RERANK_PRECISION",
+                 "RERANK_BATCH", "RERANKER_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    try:
+        monkeypatch.setenv("RERANK_MAX_LENGTH", "1024")
+        settings.cache_clear()
+        first = caching()
+        first.score("who stole the tarts?", ["the knave", "the queen"])
+        assert first.computed == 2
+        again = caching()
+        again.score("who stole the tarts?", ["the knave", "the queen"])
+        assert again.computed == 0
+
+        monkeypatch.setenv("RERANK_MAX_LENGTH", "512")
+        settings.cache_clear()
+        shorter = caching()
+        shorter.score("who stole the tarts?", ["the knave", "the queen"])
+        assert shorter.computed > 0
+
+        monkeypatch.setenv("RERANK_MAX_LENGTH", "1024")
+        monkeypatch.setenv("RERANK_CANDIDATES", "7")
+        settings.cache_clear()
+        fewer = caching()
+        fewer.score("who stole the tarts?", ["the knave", "the queen"])
+        assert fewer.computed > 0
+    finally:
+        settings.cache_clear()
