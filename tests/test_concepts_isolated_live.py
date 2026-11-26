@@ -207,3 +207,77 @@ def test_claims_for_groups_by_fragment_in_one_query(blank, count_queries) -> Non
     assert claims[0]["concepts"][0]["label_en"] in (first, second)
     assert claims[1]["concepts"] == []
     assert claims[1]["speaker_name"] == "Zeno"
+
+
+# -- one name per speaker (Task 7 B) ------------------------------------------
+
+FECHNER_SLUG = "zz-test-fechner-990021"
+
+
+def _claims_about(book_id: int, concept: str, claims: list[ClaimDraft], path="1.p1"):
+    repo = AnnotationRepository()
+    run = repo.start_run(book_id, "p", "m", "v1", 1)
+    repo.save_fragment(run, book_id, path, "sha",
+                       [ConceptDraft(concept, "", (), "q one two")], claims)
+
+
+@pytest.fixture
+def fechner(blank):
+    with connect() as connection:
+        connection.execute("DELETE FROM author WHERE slug = %s", (FECHNER_SLUG,))
+        connection.execute("INSERT INTO author (slug, name) VALUES (%s, %s)",
+                           (FECHNER_SLUG, "Fechner, Gustav"))
+        connection.execute("INSERT INTO book_author (book_id, slug, contribution)"
+                           " VALUES (%s, %s, 'author')", (BOOK_B, FECHNER_SLUG))
+    yield
+    with connect() as connection:
+        connection.execute("DELETE FROM book_author WHERE slug = %s", (FECHNER_SLUG,))
+        connection.execute("DELETE FROM author WHERE slug = %s", (FECHNER_SLUG,))
+
+
+def test_positions_unify_speaker_variants(blank) -> None:
+    concept = "ZZ Test Psychophysics 990021"
+    _claims_about(BOOK_A, concept, [
+        ClaimDraft(f"t{i}", "reports", "quoted", name, "q one two", (concept,))
+        for i, name in enumerate(("Gustav Fechner", "G. T. Fechner", "Fechner"))])
+    reader = ConceptReader()
+    groups = reader.positions(_id(concept), limit=100)
+    assert len(groups) == 1
+    assert groups[0]["author"] == "Gustav Fechner"
+    assert sorted(c["speaker_name"] for c in groups[0]["claims"]) == [
+        "Fechner", "G. T. Fechner", "Gustav Fechner"]
+
+
+def test_debate_sides_use_unified_names(fechner) -> None:
+    concept = "ZZ Test Psychophysics 990021"
+    _claims_about(BOOK_A, concept, [ClaimDraft("a", "reports", "quoted", "G. T. Fechner",
+                                               "q one two", (concept,))])
+    _claims_about(BOOK_B, concept, [ClaimDraft("b", "asserts", "author", "",
+                                               "q one two", (concept,))])
+    with connect() as connection:
+        a, b = (connection.execute("SELECT id FROM claim WHERE book_id = %s",
+                                   (book,)).fetchone()[0] for book in (BOOK_A, BOOK_B))
+        connection.execute(
+            "INSERT INTO claim_relation (claim_a, claim_b, relation, quote_a, quote_b,"
+            " echo_score) VALUES (%s, %s, 'agrees', 'q one two', 'q one two', 0.7)",
+            (a, b))
+    relations = ConceptReader().debate(_id(concept), limit=10)
+    assert len(relations) == 1
+    assert relations[0]["a"]["author"] == relations[0]["b"]["author"] == "Gustav Fechner"
+    assert relations[0]["a"]["speaker_name"] == "G. T. Fechner"
+
+
+def test_positions_cost_one_cheap_query_after_the_first(blank, count_queries) -> None:
+    concept = "ZZ Test Psychophysics 990021"
+    _claims_about(BOOK_A, concept, [ClaimDraft("t", "reports", "quoted", "Fechner",
+                                               "q one two", (concept,))])
+    reader = ConceptReader()
+    cid = _id(concept)
+    count_queries.clear()
+    reader.positions(cid, limit=100)
+    first = len(count_queries)
+    count_queries.clear()
+    reader.positions(cid, limit=100)
+    # today's two (claims, books) plus the fingerprint; the names are cached
+    assert len(count_queries) == 3
+    assert first > len(count_queries)

@@ -8,8 +8,9 @@ from __future__ import annotations
 from domain.annotation.concept_search import (
     EXACT_ALIAS, EXACT_LABEL, PREFIX_ALIAS, PREFIX_LABEL, ConceptHit,
 )
-from domain.thoughts.mind import author_name, holder
+from domain.thoughts.mind import NAMED_SPEAKERS, author_name, holder
 from infrastructure.persistence.postgres.connection import connect
+from infrastructure.persistence.postgres.repositories.name_aliases import NameAliases
 
 _CLAIM_COLUMNS = "cl.id, cl.book_id, cl.path, cl.text_pt, cl.stance, cl.speaker, " \
                  "cl.speaker_name, cl.quote"
@@ -22,9 +23,49 @@ def _claim(row) -> dict:
             "quote": quote}
 
 
+def _unified(who: str, aliases: dict[str, str]) -> str:
+    """A holder (from `holder`) with each name in its canonical form."""
+    if who.startswith(("unnamed ", "unknown ")):
+        return who
+    return "; ".join(aliases.get(part, part) for part in who.split("; "))
+
+
 class ConceptReader:
     """Implements `domain.annotation.ports.ConceptLexicon`, plus the
-    positions and debate reads."""
+    positions and debate reads. Holders of positions and debate sides go
+    through `NameAliases` (one per reader, so one per process in the
+    container): "G. T. Fechner" and "Gustav Fechner" are one position. The
+    `speaker_name` of each claim returned stays as recorded."""
+
+    def __init__(self) -> None:
+        self.aliases = NameAliases(self._speaker_fingerprint, self._speaker_names)
+
+    @staticmethod
+    def _speaker_fingerprint() -> tuple[int, int]:
+        with connect() as connection:
+            count, last = connection.execute(
+                "SELECT count(*), coalesce(max(id), 0) FROM claim"
+                " WHERE speaker = ANY(%s) AND speaker_name <> ''",
+                (list(NAMED_SPEAKERS),)).fetchone()
+        return int(count), int(last)
+
+    @staticmethod
+    def _speaker_names() -> tuple[dict[str, int], set[str]]:
+        with connect() as connection:
+            named = connection.execute(
+                "SELECT speaker_name, count(*) FROM claim"
+                " WHERE speaker = ANY(%s) AND speaker_name <> '' GROUP BY speaker_name",
+                (list(NAMED_SPEAKERS),)).fetchall()
+            catalogue = connection.execute(
+                "SELECT DISTINCT a.name FROM book_author ba"
+                " JOIN author a ON a.slug = ba.slug WHERE ba.contribution = 'author'"
+            ).fetchall()
+        counts: dict[str, int] = {}
+        for raw, n in named:
+            name = author_name(raw)
+            if name:
+                counts[name] = counts.get(name, 0) + int(n)
+        return counts, {author_name(r[0]) for r in catalogue if author_name(r[0])}
 
     def lexical(self, key: str, limit: int) -> list[ConceptHit]:
         """`key` is `concept_key` of the query. Equal to the concept's key,
@@ -162,8 +203,9 @@ class ConceptReader:
         return out
 
     def positions(self, concept_id: int, limit: int = 100) -> list[dict]:
-        """The concept's claims grouped by who holds them (`holder`), per
-        book; groups with most claims first."""
+        """The concept's claims grouped by who holds them (`holder`, with
+        names unified), per book; groups with most claims first."""
+        aliases = self.aliases()
         with connect() as connection:
             rows = connection.execute(
                 f"SELECT {_CLAIM_COLUMNS} FROM claim cl"
@@ -175,7 +217,8 @@ class ConceptReader:
         for row in rows:
             claim = _claim(row)
             title, authors = books.get(claim["book_id"], ("", []))
-            who = holder(claim["speaker"], claim["speaker_name"], authors)
+            who = _unified(holder(claim["speaker"], claim["speaker_name"], authors),
+                           aliases)
             group = groups.setdefault((who, claim["book_id"]), {
                 "author": who, "book_id": claim["book_id"], "title": title,
                 "claims": []})
@@ -184,7 +227,9 @@ class ConceptReader:
                       key=lambda g: (-len(g["claims"]), g["book_id"], g["author"]))
 
     def debate(self, concept_id: int, limit: int = 50) -> list[dict]:
-        """Relations whose two claims are both about the concept."""
+        """Relations whose two claims are both about the concept; each side's
+        `author` with names unified."""
+        aliases = self.aliases()
         with connect() as connection:
             rows = connection.execute(
                 f"""
@@ -204,7 +249,8 @@ class ConceptReader:
             claim = _claim(values)
             title, authors = books.get(claim["book_id"], ("", []))
             return {**claim, "title": title,
-                    "author": holder(claim["speaker"], claim["speaker_name"], authors)}
+                    "author": _unified(holder(claim["speaker"], claim["speaker_name"],
+                                              authors), aliases)}
 
         return [{"relation": r[0], "quote_a": r[1], "quote_b": r[2],
                  "note_pt": r[3], "echo_score": float(r[4]),

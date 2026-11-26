@@ -99,3 +99,44 @@ def test_same_thinker_matches_a_surname_but_not_the_unnamed() -> None:
     assert not same_thinker("William James", "Chapman Cohen")
     assert not same_thinker("unnamed quoted", "unnamed quoted")
     assert not same_thinker("unknown author", "unknown author")
+
+
+class NamedSource(Source):
+    def __init__(self, claims, authors, wrote):
+        super().__init__(claims)
+        self.authors, self.wrote = authors, wrote
+
+    def snapshot(self):
+        snapshot = super().snapshot()
+        snapshot["authors"], snapshot["wrote"] = self.authors, self.wrote
+        return snapshot
+
+
+def test_spoken_by_unifies_name_variants() -> None:
+    claims = [_claim(1, "quoted", "Friedrich Nietzsche", book_id=56852),
+              _claim(2, "quoted", "Friedrich Wilhelm Nietzsche", book_id=56852),
+              _claim(3, "author", "", book_id=4363)]
+    authors = [{"key": "friedrich wilhelm nietzsche",
+                "name": author_name("Nietzsche, Friedrich Wilhelm")}]
+    wrote = [{"author_key": "friedrich wilhelm nietzsche", "book_id": 4363}]
+    writer = Writer()
+    ProjectMind(source=NamedSource(claims, authors, wrote), writer=writer)()
+    assert writer.snapshot["spoken_by"] == [
+        {"claim_id": 1, "author_key": "friedrich wilhelm nietzsche"},
+        {"claim_id": 2, "author_key": "friedrich wilhelm nietzsche"},
+        {"claim_id": 3, "author_key": "friedrich wilhelm nietzsche"}]
+    keys = [a["key"] for a in writer.snapshot["authors"]]
+    assert "friedrich nietzsche" not in keys
+    assert keys.count("friedrich wilhelm nietzsche") == 1
+
+
+def test_ambiguous_and_compound_speakers_stay_separate_nodes() -> None:
+    names = ["Mill", "John Stuart Mill", "James Mill", "Volkmann e Fechner",
+             "Gustav Fechner"]
+    claims = [_claim(i, "quoted", name) for i, name in enumerate(names, 1)]
+    writer = Writer()
+    ProjectMind(source=NamedSource(claims, [], []), writer=writer)()
+    keys = {a["key"] for a in writer.snapshot["authors"]}
+    assert {"mill", "john stuart mill", "james mill", "volkmann e fechner",
+            "gustav fechner"} <= keys
+    assert len({s["author_key"] for s in writer.snapshot["spoken_by"]}) == 5

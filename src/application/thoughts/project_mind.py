@@ -8,7 +8,9 @@ nothing is written to Postgres.
 """
 from __future__ import annotations
 
-from domain.thoughts.mind import spoken_by
+from collections import Counter
+
+from domain.thoughts.mind import NAMED_SPEAKERS, author_name, spoken_by, unify_names
 from domain.thoughts.ports import MindSource, MindWriter
 from shared.contracts.progress import NullProgress, ProgressReporter
 
@@ -32,8 +34,15 @@ class ProjectMind:
         try:
             self.progress.detail("reading concepts, claims and relations")
             snapshot = dict(self.source.snapshot())
+            # One name per person, from the snapshot already read: the
+            # catalogue's authors win over the variants the claims carry.
+            counts = Counter(author_name(c["speaker_name"]) for c in snapshot["claims"]
+                             if c["speaker"] in NAMED_SPEAKERS
+                             and (c["speaker_name"] or "").strip())
+            aliases = unify_names(dict(counts),
+                                  preferred={a["name"] for a in snapshot["authors"]})
             authors, edges = spoken_by(snapshot["claims"], snapshot["wrote"],
-                                       snapshot["authors"])
+                                       snapshot["authors"], aliases)
             snapshot["authors"], snapshot["spoken_by"] = authors, edges
             self.progress.detail("writing the mind into the graph")
             return self.writer.replace_mind(snapshot)
