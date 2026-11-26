@@ -24,15 +24,18 @@ conceitos. A cota do Codex acabou às 02:40 UTC (HTTP 429) com o 2680 em 18
 fragmentos, e os jobs de 2680, 1600, 1656, 1658 e 34901 terminaram `failed`.
 Relançá-los retoma pelo `text_sha`, sem repetir o que já foi feito.
 
-**Fase 3, ainda não rodada aqui:** nenhuma fusão de conceitos (`concept_merge`
-vazia), nenhuma relação (`claim_relation` vazia) e a mente não foi projetada
-no grafo. As tabelas, o tipo de job e as constraints do Neo4j já estão
-aplicados. A ordem, quando a anotação terminar e a API da 8001 for
-reiniciada com o código novo: `POST /admin/concepts/resolve` (depois da
-prévia com o juiz lida por uma pessoa), `POST /books/37358/relate` e
-`POST /books/35958/relate` para calibrar `RELATE_MIN_ECHO`,
-`POST /admin/relations/backfill`, `POST /admin/mind/project` e a auditoria
-(`tools/audit_relations.py`).
+**Fase 3, rodada em 2026-11-25** (ver `docs/medicoes/2026-11-25-resolucao-de-conceitos.txt`
+e `docs/medicoes/2026-11-25-relacoes.txt`):
+- os 16 livros de filosofia anotados: 3.522 fragmentos `ok` e 22.632
+  afirmações;
+- conceitos resolvidos: de 10.092 para 9.398, com 239 fusões por vetor, 455
+  pelo juiz e 1.959 ligações;
+- 711 pares de eco julgados com o prompt `r3`: 268 relações;
+- a mente projetada no Neo4j;
+- auditoria humana: 40/40.
+
+**29 livros, não 30:** o 24401 não está no acervo. As duas ingestões falharam
+com `503` do Gutendex; relançar `POST /books/24401/ingest` completa a lista.
 
 Para anotar de novo depois de recriar:
 

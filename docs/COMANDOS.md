@@ -772,8 +772,9 @@ python tools/audit_relations.py --sample 40 --seed 20261122
 python tools/audit_relations.py --score tests/gold/relations/audit-<data>.json
 ```
 
-O primeiro sorteia até 10 relações de cada tipo, com os dois trechos inteiros,
-e grava a planilha com `"human": null`. Uma pessoa preenche `agree` ou
+O primeiro sorteia 40 relações divididas por igual entre os tipos (um tipo
+com poucas, como `answers`, deixa a sobra para os outros), com os dois trechos
+inteiros, e grava a planilha com `"human": null`. Uma pessoa preenche `agree` ou
 `disagree` em cada item; o segundo dá a concordância geral e por relação, e
 sai com código 1 enquanto faltar julgamento. Corte da Fase 3: ≥ 80%.
 
