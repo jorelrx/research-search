@@ -1,0 +1,54 @@
+# Temas do canal pela HTTP — 2026-11-26 00:18, acervo 1.1.0, commit 23c5c10, API http://127.0.0.1:8001
+# n = 20 temas: um tema vale 5 pp, e a margem de amostragem é ±11 pp.
+# trecho = o fragmento da âncora; capítulo = a divisão dela; livro@1 = o 1º resultado é do livro-alvo; segundos = relógio do cliente.
+config         trecho@1  @3   @8   MRR  | capítulo@8 | livro@1 | p50 s  p95 s
+pt                10%  35%  45%  0.22 |      80%   |   45%   |   0.31   0.41
+en                55%  65%  85%  0.63 |      90%   |   85%   |   0.37   0.48
+pt+book           30%  55%  85%  0.47 |      95%   |  100%   |   0.23   0.25
+en+book           60%  75%  90%  0.69 |      95%   |  100%   |   0.27   0.40
+
+por tema (posição do trecho no top-8):
+  morte-sono         pt=5 en=1 pt+book=2 en+book=1
+  morte-pratica      pt=1 en=4 pt+book=1 en+book=3
+  saber-nao-saber    pt=None en=None pt+book=5 en+book=4
+  raiva-outros       pt=None en=1 pt+book=None en+book=1
+  presente           pt=None en=2 pt+book=2 en+book=2
+  retiro-interior    pt=2 en=1 pt+book=2 en+book=1
+  opiniao-vizinho    pt=None en=None pt+book=None en+book=None
+  controle-estoico   pt=3 en=3 pt+book=1 en+book=1
+  habito             pt=None en=1 pt+book=8 en+book=1
+  procrastinar       pt=None en=None pt+book=None en+book=None
+  esforco-atencao    pt=None en=1 pt+book=3 en+book=1
+  fe-abraao          pt=1 en=1 pt+book=1 en+book=1
+  amor-escada        pt=3 en=7 pt+book=2 en+book=7
+  metade-perdida     pt=4 en=1 pt+book=1 en+book=1
+  anel-giges         pt=None en=1 pt+book=6 en+book=1
+  caverna            pt=None en=1 pt+book=4 en+book=1
+  individualidade    pt=2 en=5 pt+book=1 en+book=3
+  liberdade-opiniao  pt=None en=1 pt+book=8 en+book=1
+  tempo-vivido       pt=None en=4 pt+book=6 en+book=4
+  livre-escolha      pt=3 en=1 pt+book=1 en+book=1
+
+rota por conceito (chaves pt): 6/20
+rota por conceito (chaves en): 12/20
+por tema (pt / en): conceitos visitados
+  morte-sono         miss / miss | pt: Death as Cessation, Death as a Natural Process, Mortality of the soul, Mortality | en: Death, Death as Cessation, Death feigning, Fear of Death
+  morte-pratica      miss / HIT  | pt: Death as Cessation, Death as a Natural Process, Mortality of the soul, Love of Wisdom, Empiricism, Metaphysics | en: Death, Death as Cessation, Death feigning, Philosophy, Philosophy as a way of life, Philosophy and Poetry
+  saber-nao-saber    miss / miss | pt: Involuntary falsehood, Socratic Irony, Involuntary ignorance, Civic virtue, Divine wisdom, Civic Wisdom | en: Ignorance, Wisdom
+  raiva-outros       miss / miss | pt: Anger, Restrained Rage, Gentleness, Human Fellowship, Endurance of pain | en: Anger
+  presente           miss / HIT  | pt: Present Thought, Specious Present, Strict Present, Religious Offerings | en: Present Moment, Specious Present, Present Thought
+  retiro-interior    miss / miss | pt: Self-sufficiency, Peace of Mind, Ruling Faculty, Philosophical Retreat | en: Tranquility in Illness
+  opiniao-vizinho    miss / miss | pt: Social approval | en: 
+  controle-estoico   miss / miss | pt: Volition, Temperance, Attentional Effort, Faculty, Free will, Will | en: Volition, Temperance, Attentional Effort, Power, Power to act, Powers of reason
+  habito             miss / miss | pt: Factors of Associative Recall, Moral Character, Habit | en: Habit, Moral Character, Association of ideas
+  procrastinar       miss / HIT  | pt: Finitude | en: Procrastination, Obstructed will
+  esforco-atencao    HIT  / HIT  | pt: Attentional Effort, Voluntary Attention, Apperception, Metaphysics | en: Attention, Attentional Effort, Selective attention, Volitional Effort, Effort of attention or consent
+  fe-abraao          miss / HIT  | pt: Belief, Common Good, Appearance and Reality | en: Faith, Faith and knowledge, Faith and reason, Abraham's Trial, Abrahamic Paradox
+  amor-escada        HIT  / HIT  | pt: Eros, Truth, Parental Love, Absolute beauty, Beauty, Form of Beauty | en: Love, Love of Wisdom, Love of truth, Beauty, Beauty in Art and Nature, Beauty of Laws and Institutions
+  metade-perdida     HIT  / HIT  | pt: Eros, Truth, Parental Love | en: Love, Love of Wisdom, Love of truth
+  anel-giges         miss / HIT  | pt: Justice, Divine Providence, Cosmic Order | en: Justice, Justice as the Interest of the Stronger, Justice and Injustice, Ring of Gyges
+  caverna            HIT  / HIT  | pt: Allegory of the Cave | en: Allegory of the Cave
+  individualidade    miss / HIT  | pt: Separateness of Minds | en: Individuality, Individuality of Desire
+  liberdade-opiniao  miss / miss | pt: Freedom of Expression, Freedom of conscience, Intellectual Autonomy, Free Spirit, Liberty of Thought | en: Freedom of opinion, Liberty of Thought
+  tempo-vivido       HIT  / HIT  | pt: Pleasure and pain, Eternity, Duration, Temporal succession, Finitude | en: Duration, Duration Estimation, Duration of imagined sensations, Time, Time perception, Time perspective
+  livre-escolha      HIT  / HIT  | pt: Free will, Freedom, Freedom of the Will, Moral Responsibility | en: Free will, Free Will as a Moral Postulate, Freedom, Freedom of the Will, Freedom of Action

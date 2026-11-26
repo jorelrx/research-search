@@ -1,0 +1,348 @@
+{
+ "source": "claude-draft",
+ "acervo": "1.1.0",
+ "excluded_sections": [
+  "INDEX",
+  "CONTENTS",
+  "FOOTNOTES",
+  "PARAGRAPHS WITH FIRST LINES"
+ ],
+ "themes": [
+  {
+   "id": "morte-sono",
+   "book": 1656,
+   "anchor": "undisturbed even by dreams",
+   "pt": "Por que não deveríamos ter medo da morte?",
+   "en": "Death is either a deep sleep without dreams or a journey to another place, and neither is to be feared",
+   "concept_keys": {
+    "pt": [
+     "morte",
+     "medo da morte"
+    ],
+    "en": [
+     "death",
+     "fear of death"
+    ]
+   }
+  },
+  {
+   "id": "morte-pratica",
+   "book": 1658,
+   "anchor": "practice of dying",
+   "pt": "O que significa dizer que filosofar é aprender a morrer?",
+   "en": "The true philosopher spends his whole life preparing for death and so does not fear it",
+   "concept_keys": {
+    "pt": [
+     "morte",
+     "filosofia"
+    ],
+    "en": [
+     "death",
+     "philosophy"
+    ]
+   }
+  },
+  {
+   "id": "saber-nao-saber",
+   "book": 1656,
+   "anchor": "neither know nor think that I know",
+   "pt": "Por que admitir que não sabemos é uma forma de sabedoria?",
+   "en": "The wisest man is the one who knows that his wisdom is worth nothing",
+   "concept_keys": {
+    "pt": [
+     "ignorância",
+     "sabedoria"
+    ],
+    "en": [
+     "ignorance",
+     "wisdom"
+    ]
+   }
+  },
+  {
+   "id": "raiva-outros",
+   "book": 2680,
+   "anchor": "Betimes in the morning",
+   "pt": "Como não se irritar com pessoas difíceis no dia a dia?",
+   "en": "Each morning tell yourself you will meet rude, ungrateful and selfish people, and that they cannot harm you",
+   "concept_keys": {
+    "pt": [
+     "raiva",
+     "paciência"
+    ],
+    "en": [
+     "anger",
+     "patience"
+    ]
+   }
+  },
+  {
+   "id": "presente",
+   "book": 2680,
+   "anchor": "three thousand",
+   "pt": "Por que só o momento presente nos pertence?",
+   "en": "No one loses any life but the one he is living now; the past and the future cannot be taken from us",
+   "concept_keys": {
+    "pt": [
+     "momento presente",
+     "presente"
+    ],
+    "en": [
+     "present moment",
+     "present"
+    ]
+   }
+  },
+  {
+   "id": "retiro-interior",
+   "book": 2680,
+   "anchor": "retire into",
+   "pt": "Onde encontrar paz quando tudo ao redor é barulho?",
+   "en": "People seek retreats in the country and by the sea, but a man can retire into his own soul at any moment",
+   "concept_keys": {
+    "pt": [
+     "tranquilidade",
+     "retiro"
+    ],
+    "en": [
+     "tranquility",
+     "retreat"
+    ]
+   }
+  },
+  {
+   "id": "opiniao-vizinho",
+   "book": 2680,
+   "anchor": "what his neighbour hath said",
+   "pt": "Como parar de viver em função do que os outros pensam de mim?",
+   "en": "How much trouble he avoids who does not look to see what his neighbour does or thinks",
+   "concept_keys": {
+    "pt": [
+     "opinião alheia",
+     "os outros"
+    ],
+    "en": [
+     "opinion of others",
+     "others"
+    ]
+   }
+  },
+  {
+   "id": "controle-estoico",
+   "book": 2680,
+   "anchor": "in our power",
+   "pt": "O que está sob meu controle e o que não está?",
+   "en": "Some things are within our power and others are not, and we should care only about the first",
+   "concept_keys": {
+    "pt": [
+     "controle",
+     "poder"
+    ],
+    "en": [
+     "control",
+     "power"
+    ]
+   }
+  },
+  {
+   "id": "habito",
+   "book": 57628,
+   "anchor": "fly-wheel",
+   "pt": "Por que é tão difícil mudar um hábito?",
+   "en": "Habit is the great flywheel of society that keeps each of us within the bounds of what we have always done",
+   "concept_keys": {
+    "pt": [
+     "hábito"
+    ],
+    "en": [
+     "habit"
+    ]
+   }
+  },
+  {
+   "id": "procrastinar",
+   "book": 57634,
+   "anchor": "obstructed will",
+   "pt": "Por que adiamos o que sabemos que precisamos fazer?",
+   "en": "We know perfectly well what we ought to do, yet some inner resistance keeps us from doing it",
+   "concept_keys": {
+    "pt": [
+     "procrastinação",
+     "vontade obstruída"
+    ],
+    "en": [
+     "procrastination",
+     "obstructed will"
+    ]
+   }
+  },
+  {
+   "id": "esforco-atencao",
+   "book": 57634,
+   "anchor": "effort of attention",
+   "pt": "Força de vontade é só uma questão de prestar atenção?",
+   "en": "The essence of an act of will is holding an idea before the mind against the pull of other ideas",
+   "concept_keys": {
+    "pt": [
+     "atenção",
+     "esforço"
+    ],
+    "en": [
+     "attention",
+     "effort"
+    ]
+   }
+  },
+  {
+   "id": "fe-abraao",
+   "book": 60333,
+   "anchor": "Abraham",
+   "pt": "O que a história de Abraão ensina sobre fé e angústia?",
+   "en": "Abraham's willingness to sacrifice Isaac is a paradox that no reasoning can make comfortable",
+   "concept_keys": {
+    "pt": [
+     "fé",
+     "abraão"
+    ],
+    "en": [
+     "faith",
+     "abraham"
+    ]
+   }
+  },
+  {
+   "id": "amor-escada",
+   "book": 1600,
+   "anchor": "Diotima",
+   "pt": "O amor nos leva de uma pessoa bonita a algo maior?",
+   "en": "Love rises step by step from the beauty of one body to the beauty of all bodies and finally to beauty itself",
+   "concept_keys": {
+    "pt": [
+     "amor",
+     "beleza"
+    ],
+    "en": [
+     "love",
+     "beauty"
+    ]
+   }
+  },
+  {
+   "id": "metade-perdida",
+   "book": 1600,
+   "anchor": "Aristophanes",
+   "pt": "Por que sentimos que nos falta uma metade?",
+   "en": "Humans were once double beings that were cut in two, and each half now longs for its other half",
+   "concept_keys": {
+    "pt": [
+     "amor",
+     "andrógino"
+    ],
+    "en": [
+     "love",
+     "androgyne"
+    ]
+   }
+  },
+  {
+   "id": "anel-giges",
+   "book": 55201,
+   "anchor": "Gyges",
+   "pt": "Seríamos justos se ninguém pudesse nos ver?",
+   "en": "If a man had a ring that made him invisible, he would do injustice freely like everyone else",
+   "concept_keys": {
+    "pt": [
+     "justiça",
+     "anel de giges"
+    ],
+    "en": [
+     "justice",
+     "ring of gyges"
+    ]
+   }
+  },
+  {
+   "id": "caverna",
+   "book": 55201,
+   "anchor": "den",
+   "pt": "E se tudo o que vemos for só sombra da realidade?",
+   "en": "Prisoners chained in a cave see only shadows on the wall and take them for reality",
+   "concept_keys": {
+    "pt": [
+     "alegoria da caverna",
+     "caverna"
+    ],
+    "en": [
+     "allegory of the cave",
+     "cave"
+    ]
+   }
+  },
+  {
+   "id": "individualidade",
+   "book": 34901,
+   "anchor": "Individuality",
+   "pt": "Por que seguir a multidão empobrece a nossa vida?",
+   "en": "A person who lets the world choose his plan of life for him needs no faculty but that of imitation",
+   "concept_keys": {
+    "pt": [
+     "individualidade"
+    ],
+    "en": [
+     "individuality"
+    ]
+   }
+  },
+  {
+   "id": "liberdade-opiniao",
+   "book": 34901,
+   "anchor": "silencing",
+   "pt": "Por que devemos ouvir até as opiniões de que discordamos?",
+   "en": "Silencing an opinion robs the human race, because even a false opinion helps us understand the truth better",
+   "concept_keys": {
+    "pt": [
+     "liberdade de opinião",
+     "liberdade de pensamento"
+    ],
+    "en": [
+     "freedom of opinion",
+     "liberty of thought"
+    ]
+   }
+  },
+  {
+   "id": "tempo-vivido",
+   "book": 56852,
+   "anchor": "pure duration",
+   "pt": "Por que o tempo que sentimos é diferente do tempo do relógio?",
+   "en": "Real duration as we live it is a succession of qualitative states that melt into one another, not a line of moments",
+   "concept_keys": {
+    "pt": [
+     "duração",
+     "tempo"
+    ],
+    "en": [
+     "duration",
+     "time"
+    ]
+   }
+  },
+  {
+   "id": "livre-escolha",
+   "book": 56852,
+   "anchor": "free act",
+   "pt": "Nossas escolhas são realmente livres?",
+   "en": "We are free when our act springs from our whole personality and expresses it",
+   "concept_keys": {
+    "pt": [
+     "livre-arbítrio",
+     "liberdade"
+    ],
+    "en": [
+     "free will",
+     "freedom"
+    ]
+   }
+  }
+ ]
+}
