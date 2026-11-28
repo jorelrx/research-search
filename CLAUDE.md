@@ -79,7 +79,7 @@ pip install -r requirements.txt
 pip install -e .                                    # console scripts `acervo` e `acervo-api`
 
 acervo infra {start|stop|status|reset}               # ciclo de vida dos três bancos
-acervo-api                                            # serve em 127.0.0.1:8000, sem auth
+acervo-api                                            # serve em 127.0.0.1:API_PORT (8001 no desenvolvimento), sem auth
 ```
 
 Referência completa dos endpoints: `docs/COMANDOS.md`. Walkthrough com exemplos
@@ -1777,27 +1777,40 @@ sobrescreve uma antiga:
   8000): é o acervo que o crescimento deve fazer crescer.
 
 - **`1.2.0` — a de desenvolvimento**, a constante `ACERVO_VERSION` do código.
-  Herda a lista da 1.1.0 (`POST /admin/inherit`); mesma forma da 1.1.0. Um
-  `acervo-api` sem variáveis a serve na porta do `API_PORT` do `.env`, que
-  deve ser a **8001**, para nunca ocupar a porta do forge — esquecer as
-  variáveis da 1.1.0 deixa o forge sem resposta, nunca lendo o acervo errado.
-  **Confira o `.env`:** com `API_PORT=8000` nele, um `acervo-api` sem
-  variáveis disputa a porta do forge com a 1.2.0.
+  Herda a lista da 1.1.0 (`POST /admin/inherit`); mesma forma da 1.1.0. Serve
+  na **8001**, e sobe também com a versão e a porta explícitas:
+
+  ```powershell
+  $env:ACERVO_VERSION='1.2.0'; $env:API_PORT='8001'; acervo-api
+  ```
+
+  **Cuidado com o `.env`:** hoje ele diz `API_PORT=8000` (e o padrão do código
+  também é 8000). Então um `acervo-api` sem variáveis serve a 1.2.0 —
+  vazia até ser herdada — **na 8000**: com a 1.1.0 de pé ele só falha ao
+  abrir a porta, mas com a 1.1.0 parada o forge passa a ler a 1.2.0.
+  Recomendado: pôr `API_PORT=8001` no `.env`, para que esquecer as variáveis
+  deixe o forge sem resposta em vez de lendo o acervo errado.
 
 - **`1.0.1` — guardada, sem processo.** 41 livros, o acervo que o forge lia
   até 2026-11-28. Nada a lê nem grava; fica como estava.
 
-**Provisionar a 1.2.0** (uma vez): `acervo infra start` sem variáveis, subir
-o `acervo-api` da 1.2.0 na 8001 e pedir a herança a ele:
+**Provisionar a 1.2.0** (uma vez): `acervo infra start` com as variáveis da
+1.2.0, subir o `acervo-api` dela na 8001 e pedir a herança a ele:
 
 ```powershell
+$env:ACERVO_VERSION='1.2.0'; $env:API_PORT='8001'
 acervo infra start      # cria acervo_v1_2_0, o schema e as coleções *_v1_2_0
-acervo-api              # a 1.2.0, na 8001 do .env
+acervo-api              # a 1.2.0, na 8001
 curl -X POST http://127.0.0.1:8001/admin/inherit -H 'Content-Type: application/json' -d '{"from": "1.1.0"}'
 ```
 
 `/admin/inherit` só **lê** a 1.1.0 (conexão própria, somente leitura) e
 enfileira um `ingest` por livro que ela tem e a 1.2.0 não.
+
+**O agente (`python -m tools.agent`) fala com `--api`, padrão
+`http://127.0.0.1:8000`:** sem `--api` ele dirige a 1.1.0 de produção, e tem
+ferramentas que gravam (ingerir, reindexar, remover livro). A partir do
+desenvolvimento, passe `--api http://127.0.0.1:8001`.
 
 **Os testes `live`, `tools/evaluate.py`, `tools/evaluate_annotations.py` e
 `tools/evaluate_themes.py` leem a versão do código, então medem a 1.2.0 por

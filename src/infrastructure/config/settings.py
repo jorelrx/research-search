@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 # The version of what ingestion stores. Bump it whenever a change to parsing,
 # chunking or the schema changes the *shape* of an ingested book: each version
-# gets its own Postgres database and its own pair of Qdrant collections, so
+# gets its own Postgres database and its own trio of Qdrant collections, so
 # re-ingesting under a new one never overwrites an older acervo. Select one
 # with ACERVO_VERSION; without it, this one is used.
 #   1.0   — everything ingested before versions existed (original names).
