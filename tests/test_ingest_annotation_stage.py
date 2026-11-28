@@ -62,6 +62,15 @@ def test_stage_seven_skipped_when_not_wired() -> None:
     assert any(c == ("note", "annotation: not configured") for c in progress.calls)
 
 
+def test_stage_seven_is_deferred_when_annotate_is_false() -> None:
+    calls, progress = [], SpyProgress()
+    result = _build(lambda b: calls.append(b) or {}, progress)(
+        book_id=1342, annotate=False)
+    assert calls == [] and result["annotation"] == "deferred"
+    assert progress.names().count("end_stage") == 7
+    assert ("note", "annotation: deferred to growth_mind") in progress.calls
+
+
 def test_cancellation_in_stage_seven_propagates() -> None:
     def cancelled(book_id):
         raise JobCancelled("cancelled")

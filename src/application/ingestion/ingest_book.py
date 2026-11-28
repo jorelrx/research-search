@@ -77,7 +77,7 @@ class IngestBook:
     annotate_book: Callable[[int], dict] | None = None
 
     def __call__(self, book_id: int, reingest: bool = False,
-                 allow_low_coverage: bool = False) -> dict:
+                 allow_low_coverage: bool = False, annotate: bool = True) -> dict:
         # Decided before anything is planned: a skipped book should not leave
         # seven pending stages drawn on the panel.
         decision = self._decide(book_id, reingest)
@@ -185,7 +185,11 @@ class IngestBook:
         self.progress.begin_stage(_STAGE_LABELS[6])
         summary = ""
         try:
-            if self.annotate_book is None:
+            if not annotate:
+                # A growth ingest leaves annotation to the growth_mind job.
+                self.progress.note("annotation: deferred to growth_mind")
+                result["annotation"] = "deferred"
+            elif self.annotate_book is None:
                 self.progress.note("annotation: not configured")
             else:
                 result["annotation"] = self.annotate_book(book_id)

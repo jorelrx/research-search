@@ -59,6 +59,8 @@ def build_handlers(container) -> dict:
         options = {"reingest": bool(job.params.get("reingest", False))}
         if job.params.get("allow_low_coverage", False):
             options["allow_low_coverage"] = True
+        if job.params.get("annotate") is False:
+            options["annotate"] = False
         return use_case(job.book_id, **options)
 
     def reindex(job: Job, progress: JobProgress) -> dict:

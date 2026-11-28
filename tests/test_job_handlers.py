@@ -64,6 +64,14 @@ def test_ingest_handler_passes_the_explicit_coverage_override():
         "reingest": False, "allow_low_coverage": True}
 
 
+def test_ingest_handler_defers_annotation_for_growth_books() -> None:
+    container = FakeContainer()
+    build_handlers(container)[JobKind.INGEST](
+        _job(JobKind.INGEST, {"origin": "growth", "annotate": False, "gap_id": 4}),
+        Progress())
+    assert container.ingest_book.calls[0][1] == {"reingest": False, "annotate": False}
+
+
 def test_reindex_handler_reports_the_points_written() -> None:
     container = FakeContainer()
     handlers = build_handlers(container)
