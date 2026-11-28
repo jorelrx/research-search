@@ -845,11 +845,15 @@ responde igual).
 ```bash
 curl -s -X POST localhost:8001/search/42/feedback \
   -H "content-type: application/json" \
-  -d '{"verdict": "useless", "reason": "nada sobre coragem", "paths": []}'
+  -d '{"verdict": "useless", "reason": "nada sobre coragem",
+       "passages": [{"book_id": 2680, "path": "2.1.p3"}]}'
 ```
 
-`verdict`: `useless`, `partial` ou `useful`. 404 se o `search_id` não existe.
-O aviso vence o juiz para a mesma busca.
+`verdict`: `useless`, `partial` ou `useful`. `reason` (até 2000 caracteres) e
+`passages` (até 50, cada uma `book_id` + `path`: o `path` sozinho se repete
+entre livros) são opcionais. 404 se o `search_id` não existe. O aviso vence o
+juiz para a mesma busca; aviso numa busca que respondeu 503 é gravado, mas
+nunca vira lacuna.
 
 ### `GET /growth/settings` e `PATCH /growth/settings`
 
@@ -872,7 +876,10 @@ curl -s -X POST localhost:8001/growth/run
 ```
 
 202 com `job_id`; acompanhe em `GET /jobs/{id}`. Etapas: `1/3 import backlog`,
-`2/3 judge sample`, `3/3 group gaps`. Não reserva o dia do relógio.
+`2/3 judge sample`, `3/3 group gaps`. Não reserva o dia do relógio. A fila
+herdada (`dados/unanswered_questions.txt`, `dados/respostas_ruins.jsonl`) é
+importada uma vez só por versão; depois a etapa 1 devolve
+`"already_imported": true`.
 
 ### `GET /growth/gaps` e `GET /growth/gaps/{id}`
 

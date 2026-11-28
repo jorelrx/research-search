@@ -896,19 +896,34 @@ dentro do job.
 - **O que se grava por busca.** `RecordSearch` (`application/growth`) grava
   `search_log` (pergunta, `question_norm`, parâmetros, `took_ms`, status HTTP,
   `origin` = `api` ou `backlog`) e um `search_hit` por passagem devolvida
-  (rank, livro, `path`, score, título). `GET /search` devolve `search_id`; se
-  gravar falhar vira linha de log e `search_id: null` — o log nunca quebra nem
-  atrasa a busca. Uma busca 503 também é gravada (status 503).
+  (rank, livro, `path`, score, título — os hits num `executemany` só).
+  `GET /search` devolve `search_id`; se gravar falhar vira linha de log e
+  `search_id: null` — o log nunca quebra nem atrasa a busca: espera no máximo
+  1 s por uma conexão do pool e grava sob `SET LOCAL statement_timeout =
+  '1s'`. Uma busca 503 também é gravada (status 503). `question_norm` é
+  `normalise_question` (NFKC, casefold, espaços colapsados, **sem a pontuação
+  final** `?!.…`): "O que é a ética?" e "O que é a ética" são uma pergunta.
 - **O aviso de quem buscou.** `POST /search/{search_id}/feedback` com
-  `{"verdict": "useless"|"partial"|"useful", "reason": "", "paths": []}`;
-  404 se o `search_id` não existe. **O aviso do cliente vence o juiz**
-  (`domain.growth.gaps.search_is_bad`): com aviso, a busca é ruim se for
-  `useless` ou `partial`; sem aviso, se o juiz disse `unserved` ou `partial`.
+  `{"verdict": "useless"|"partial"|"useful", "reason": "", "passages":
+  [{"book_id": 2680, "path": "2.1.p3"}]}` — `reason` até 2000 caracteres,
+  `passages` até 50, opcionais; 404 se o `search_id` não existe, 422 fora de
+  `1..2**63-1`. **Uma passagem é livro e `path`** (`passage_key`, o mesmo
+  `"<book_id>:<path>"` de `Fragment.key`): o `path` sozinho se repete entre
+  livros. Grava `search_feedback` e `search_feedback_passage`. **O aviso do
+  cliente vence o juiz** (`domain.growth.gaps.search_is_bad`): com aviso, a
+  busca é ruim se for `useless` ou `partial`; sem aviso, se o juiz disse
+  `unserved` ou `partial`. Aviso numa busca 503 é aceito e gravado, mas
+  **nunca vira lacuna**: 503 diz que o acervo estava quebrado, não que lhe
+  falta a resposta (o contrato 503).
 - **O juiz `j1`** (`infrastructure/growth/llm_relevance_judge.py`,
   `PROMPT_VERSION = "j1"`, exemplos inventados). Recebe a pergunta e o texto
   inteiro das passagens e dá um veredito por passagem (`relevant`/`partial`/
   `irrelevant`) e um da busca: `served` se alguma passagem é `relevant`;
-  `partial` se nenhuma é e a melhor é `partial`; `unserved` no resto. **O
+  `partial` se nenhuma é e a melhor é `partial`; `unserved` no resto. Cada
+  passagem vai com o cabeçalho `=== passage=<book_id>:<path> book=<título>`, a
+  resposta devolve essa chave em `path`, e `search_judgement_passage` guarda
+  `(judgement_id, book_id, path)`: duas passagens de mesmo `path` em livros
+  diferentes têm dois vereditos. **O
   critério é responder ao que foi perguntado, não ser do mesmo assunto**: para
   uma afirmação a conferir, só conta a passagem que a sustenta ou a refuta.
   Busca sem passagem (ou sem texto no Postgres) é `unserved` **por regra**, sem
@@ -916,19 +931,33 @@ dentro do job.
   `LLMAuthError`/`LLMUsageLimitError` viram `AnnotatorUnavailable` e param o
   job com o progresso gravado; outra falha conta e segue; 3 seguidas também
   param; nenhum retry. Retomada por `(search_id, prompt_version)`.
-- **A fila herdada.** `ImportBacklog` relê `dados/unanswered_questions.txt` e
+- **A fila herdada.** `ImportBacklog` lê `dados/unanswered_questions.txt` e
   `dados/respostas_ruins.jsonl`, passa cada pergunta pela busca real e grava
-  como `origin=backlog`. Idempotente: pergunta já importada com essa origem é
-  pulada sem tocar a busca.
-- **O agrupamento.** `GroupGaps` codifica a pergunta de cada busca ruim com o
-  BGE-M3 e a junta à lacuna aberta mais próxima se o cosseno do centroide for
-  ≥ `gap_merge_score` (0,80, **a calibrar** com lacunas reais); senão abre uma
-  nova. Uma busca pertence a no máximo uma lacuna. Estados: `open`,
-  `diagnosed`, `closed`, `stuck` (a Fase 1 só cria `open`).
+  como `origin=backlog`. **Importa uma vez só** (spec 6.3): enquanto o
+  `search_log` da versão não tem nenhuma busca `backlog`
+  (`SearchLog.has_backlog`); depois a etapa 1 grava `{"imported": 0,
+  "skipped": 0, "already_imported": true}` sem abrir os arquivos. Linhas que
+  forem acrescentadas a `unanswered_questions.txt` depois (todas as versões
+  escrevem nele) **não são importadas**: o aviso do cliente as substitui.
+  Dentro da importação, pergunta já respondida (status 200) com essa origem é
+  pulada sem tocar a busca; uma pergunta cuja busca levanta conta em `failed`
+  e o laço segue (`JobCancelled` sobe).
+- **O agrupamento.** `GroupGaps` codifica a pergunta de cada busca ruim (só
+  status 200) com o BGE-M3 e a junta à lacuna aberta mais próxima se o cosseno
+  do centroide for ≥ `gap_merge_score`; senão abre uma nova. Uma busca
+  pertence a no máximo uma lacuna. Estados: `open`, `diagnosed`, `closed`,
+  `stuck` (a Fase 1 só cria `open`). **0,80 é compromisso, não calibração**
+  (`tools/calibrate_gaps.py`, `docs/medicoes/2026-11-28-calibracao-lacunas.txt`):
+  sobre as 84 `query` de `respostas_ruins.jsonl`, nenhum corte de 0,40 a 0,90
+  põe as 19 da ética numa lacuna só sem misturar temas — são subperguntas do
+  agente (cosseno mediano 0,47 entre elas), não paráfrases. De 0,74 a 0,90 não
+  há mistura real; 0,80 fica a três passos da primeira. Recalibrar com
+  perguntas `origin=api` que receberem aviso.
 - **O `growth_cycle`** (`RunGrowthCycle`, um job no mesmo worker, três etapas:
   `1/3 import backlog`, `2/3 judge sample`, `3/3 group gaps`). O resultado é
-  `{"backlog": {imported, skipped}, "judge": {judged, failed, served, partial,
-  unserved}, "gaps": {assigned, created}}`. A amostra do juiz é
+  `{"backlog": {imported, skipped, failed}, "judge": {judged, failed, served,
+  partial, unserved}, "gaps": {assigned, created}}` (com a fila já importada,
+  `backlog` é `{imported: 0, skipped: 0, already_imported: true}`). A amostra do juiz é
   `min(judge_sample, max_llm_calls)`, das buscas das últimas 24 h. Os ajustes
   são lidos uma vez no começo do ciclo.
 - **O relógio** (`presentation/api/growth_clock.py`) só roda no processo dono
@@ -945,8 +974,14 @@ dentro do job.
   (202, job `growth_cycle` manual — **não reserva dia**: o ciclo do relógio de
   hoje ainda roda); `GET /growth/gaps?state=&limit=`; `GET /growth/gaps/{id}`
   (com as perguntas). Ajustes: `daily_at` (03:00), `judge_sample` (20),
-  `gap_merge_score` (0,80), `max_llm_calls` (80), `judge_provider`/
+  `gap_merge_score` (0,80), `max_llm_calls` (80, até 10000), `judge_provider`/
   `judge_model` (vazio herda `RESEARCH_LLM_PROVIDER`/`RESEARCH_LLM_MODEL`).
+- **Atualizar uma versão que já roda.** A API nunca aplica o schema: uma versão
+  reiniciada neste código sem as tabelas do crescimento loga um aviso por
+  busca e por tick do relógio e responde 500 em `/growth/*`. **Antes de
+  reiniciar o `acervo-api` de qualquer versão neste código, rode `acervo infra
+  start` com as variáveis daquela versão** (`ACERVO_VERSION`, `API_PORT`): as
+  tabelas são aditivas e `enabled=false` mantém o relógio parado.
 - **Medido:** `docs/medicoes/2026-11-28-crescimento-fase-1.txt` — o ciclo de
   ponta a ponta na instância descartável 0.0.98 (sem livros: o juiz LLM não foi
   exercitado, só a regra `unserved`).
@@ -1171,7 +1206,10 @@ o worker: o primeiro a pegar o advisory lock do database da versão; o outro
 fica standby — lê e enfileira, e o job dele é executado pelo dono do lock (ver
 "Jobs"). Um processo com código de antes do lock não respeita isso: numa
 atualização, pare o velho antes de subir o novo. Ao trocar, basta
-reiniciar a de produção na versão nova. **`acervo infra reset` apaga todas as
+reiniciar a de produção na versão nova. **Código que acrescenta tabelas (o
+crescimento, por exemplo) pede `acervo infra start` com as variáveis da versão
+antes do restart** — a API não aplica o schema, e sem as tabelas novas as rotas
+que as usam respondem 500. **`acervo infra reset` apaga todas as
 versões**, porque apaga os diretórios de dados.
 
 Distinto de `chunker_version`: aquele é a identidade de retomada *dentro* de um
@@ -1188,7 +1226,7 @@ que a lista abaixo ainda não nomeia: `concept_merge`, `concept_link`,
 `concept_judgement`, `relation_run`, `relation_pair`, `claim_relation`,
 `relation_kind`, e as 15 de "O crescimento": `feedback_verdict`,
 `search_verdict`, `passage_verdict`, `search_origin`, `gap_state` — vocabulário —
-`search_log`, `search_hit`, `search_feedback`, `search_feedback_path`,
+`search_log`, `search_hit`, `search_feedback`, `search_feedback_passage`,
 `search_judgement`, `search_judgement_passage`, `gap`, `gap_question`,
 `growth_settings`, `growth_run`).
 
