@@ -245,7 +245,7 @@ def build_handlers(container) -> dict:
         return result
 
     def growth_cycle(job: Job, progress: JobProgress) -> dict:
-        """The daily cycle (clock or `POST /growth/run`): it owns its five
+        """The daily cycle (clock or `POST /growth/run`): it owns its six
         stages and rebinds the use cases inside to this reporter itself. The
         job id keys the cycle's LLM budget."""
         return _with_progress(container.run_growth_cycle, progress)(cycle_id=job.id)
@@ -268,6 +268,11 @@ def build_handlers(container) -> dict:
             ingested=container.book_ids,
             progress=progress)()
 
+    def tune_search(job: Job, progress: JobProgress) -> dict:
+        """The manual tune (`POST /search/config/tune`): one stage of its own;
+        the job id keys its LLM budget and names the run."""
+        return _with_progress(container.tune_search_job, progress)(job.id)
+
     return {JobKind.INGEST: ingest, JobKind.REINDEX: reindex,
             JobKind.BACKFILL: backfill, JobKind.LINK: link,
             JobKind.GRAPH_REBUILD: graph_rebuild,
@@ -279,7 +284,8 @@ def build_handlers(container) -> dict:
             JobKind.PROJECT_MIND: project_mind,
             JobKind.GROWTH_CYCLE: growth_cycle,
             JobKind.GROWTH_FOLLOWUP: growth_followup,
-            JobKind.GROWTH_MIND: growth_mind}
+            JobKind.GROWTH_MIND: growth_mind,
+            JobKind.TUNE_SEARCH: tune_search}
 
 
 def _with_progress(use_case, progress):

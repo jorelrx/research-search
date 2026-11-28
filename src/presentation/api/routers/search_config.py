@@ -1,15 +1,18 @@
-"""The versioned search configurations: list, add, activate.
+"""The versioned search configurations: list, add, activate, tune.
 
 Activating (or adding with `activate`) drops this process's cached active
 configuration, so its next search runs under the new one at once; other
-processes pick it up within the cache TTL.
+processes pick it up within the cache TTL. `POST /search/config/tune` queues
+a `tune_search` job (the cycle's tune, on demand, with its own LLM budget).
 """
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 
+from domain.jobs.job import JobKind
 from domain.retrieval.search_config import SearchConfig, SearchParams
-from presentation.api.deps import get_container
+from presentation.api.deps import get_container, get_jobs
+from presentation.api.schemas.jobs import JobAccepted
 from presentation.api.schemas.search_config import (
     SearchConfigIn, SearchConfigListOut, SearchConfigOut, SearchParamsOut,
 )
@@ -63,3 +66,9 @@ def activate_config(request: Request, version: int = Path(ge=1, le=2**31 - 1)) -
         raise HTTPException(status_code=404, detail=f"search config {version} not found")
     container.active_search_config.invalidate()
     return _out(config)
+
+
+@router.post("/search/config/tune", response_model=JobAccepted, status_code=202)
+def tune(request: Request) -> JobAccepted:
+    job_id = get_jobs(request).enqueue(JobKind.TUNE_SEARCH, None, {"manual": True})
+    return JobAccepted(job_id=job_id, state="queued", events=f"/jobs/{job_id}/events")

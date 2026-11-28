@@ -1,4 +1,4 @@
-"""Stage `5/5 grow`: bring a book in for the gaps, or without demand.
+"""Stage `5/6 grow`: bring a book in for the gaps, or without demand.
 
 In order, each step reading the state the previous one left:
 
@@ -8,9 +8,10 @@ In order, each step reading the state the previous one left:
    again (`swept`), at most `MAX_SWEEPS` times, then the attempt ends
    `error`. Then every completed attempt whose gap check was deferred is
    checked again before any book is chosen; a gap still open after it is
-   settled (`stuck` at `max_book_attempts`). A gap whose check is deferred
-   again gets no new book this cycle (the book already in may close it),
-   unless that check has now been deferred `MAX_DEFERRALS` times: the
+   settled (`CheckGap.settle`: `stuck` at `max_book_attempts` only once a
+   tune has run for it, else it waits for the tune stage). A gap whose
+   check is deferred again gets no new book this cycle (the book already in
+   may close it), unless that check has now been deferred `MAX_DEFERRALS` times: the
    attempt is checked `deferred_out` and the gap is no longer held (not
    settled either: a broken acervo says nothing about the gap).
    Only a broken rerun or a judge failure that is not quota counts as a
@@ -19,8 +20,10 @@ In order, each step reading the state the previous one left:
    ingests still pending (a second cycle on the same day sees the first one's).
 2. **Demand**: each gap of the queue (user gaps first) gets a shortlist and a
    choice. A gap at `max_book_attempts` gets none: it waits for a real check
-   and its settle (or the tune), never a book past the max. No candidate spends a book attempt (D-c); a book search that
-   failed (an outage) spends none and the gap waits. A user gap takes no slot.
+   and its settle (or the tune), never a book past the max; a missing one
+   there is listed in `awaiting_tune` (E-j). No candidate spends a book
+   attempt (D-c); a book search that failed (an outage) spends none and the
+   gap waits. A user gap takes no slot.
 3. **Citation** (6.7.1), only when a slot is left and no counted book was
    launched: the most quoted author the acervo does not hold, by an author
    search; an author Gutendex holds nothing of is skipped for good (never
@@ -49,7 +52,7 @@ from domain.annotation.anchor import concept_key
 from domain.growth.books import (DEFERRED_OUT, FOLLOWUP_LOST, Attempt, cited_authors,
                                  deferred_out)
 from domain.growth.budget import BudgetExhausted
-from domain.growth.gaps import GapSummary
+from domain.growth.gaps import GapSummary, waiting_for_tune
 from domain.growth.ports import (CitationSource, GapStore, GrowthBooks, GrowthLedger,
                                  Librarian, QuestionInventor, RelevanceJudge)
 from domain.growth.records import book_origin_of
@@ -103,7 +106,7 @@ class GrowBooks:
                  judge: RelevanceJudge, budget: LlmBudget, cycle_number: int) -> dict:
         out: dict = {"swept": 0, "rechecked": 0, "deferred_out": [], "launched": [],
                      "no_candidate": [], "stuck": [], "failed": 0, "citation": None,
-                     "invented": None}
+                     "invented": None, "awaiting_tune": []}
         try:
             self._sweep(out)
             deferred = self._recheck(gs, judge, budget, out)
@@ -191,6 +194,11 @@ class GrowBooks:
         streak = 0
         for gap in queue:
             self.progress.detail(gap.label[:60])
+            if waiting_for_tune(gap, gs.max_book_attempts):
+                # E-j: books are spent; only the tune stage can still help.
+                out["awaiting_tune"].append(gap.id)
+                self.progress.advance()
+                continue
             if gap.id in deferred or gap.book_attempts >= gs.max_book_attempts \
                     or self.books.has_pending(gap.id) \
                     or (gap.origin != "user" and slots == 0):

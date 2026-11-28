@@ -50,6 +50,7 @@ class Container:
             {"merged_vector": 1}, plan=["1/2 label vectors", "2/2 resolve pairs"])
         self.relate_book_inline = Recorder({"failed": 0}, plan=["1/1 relate"])
         self.project_mind_inline = Recorder({"Claim": 3}, plan=["1/1 project"])
+        self.tune_search_job = Recorder({"ran": True})
         self.book_ids = lambda: [11]
 
 
@@ -82,6 +83,17 @@ def test_the_cycle_handler_passes_its_job_id():
     assert container.run_growth_cycle.calls == [((), {"cycle_id": "j1"})]
     assert container.run_growth_cycle.reporters == [progress]
     assert container.run_growth_cycle.progress is None     # the container's instance
+
+
+def test_the_tune_handler_passes_its_job_id():
+    container, progress = Container(), Progress()
+    job = Job(id="j5", kind=JobKind.TUNE_SEARCH, state=JobState.RUNNING,
+              params={"manual": True})
+    result = build_handlers(container)[JobKind.TUNE_SEARCH](job, progress)
+    assert result == {"ran": True}
+    assert container.tune_search_job.calls == [(("j5",), {})]
+    assert container.tune_search_job.reporters == [progress]
+    assert container.tune_search_job.progress is None      # the container's instance
 
 
 def test_the_followup_handler_passes_the_job_params():

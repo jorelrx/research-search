@@ -9,7 +9,8 @@ nothing. Nothing here runs against a book whose ingest did not end `completed`:
 - `completed`: the book recorded as growth and counted for the gap, then
   the attempt completed (in that order: a restart in between runs this again,
   and both writes are idempotent), then the gap checked; a gap still open is
-  settled (`stuck` at `max_book_attempts`).
+  settled (`CheckGap.settle`: `stuck` at `max_book_attempts` only once a
+  tune has run for it).
   An ingest that ended `skipped` is D-j (the book came in another way: not
   growth, no attempt spent) only when the book was already in the acervo at
   launch (`attempt.preexisting`); otherwise it is this growth ingest

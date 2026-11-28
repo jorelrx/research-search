@@ -10,6 +10,9 @@ broken (the 503 rule: the acervo is unwell, which says nothing about the gap),
 or too few questions got a verdict to decide. The attempt then stays unchecked
 (`GrowthBooks.check_attempt` with `deferred`). Only the broken rerun and the
 missing verdicts count toward `deferred_out`; budget and quota never do.
+
+Without an attempt (`attempt_id=None`: the tune stage rechecking a gap after
+a new search configuration) nothing is recorded on any attempt, in no branch.
 """
 from __future__ import annotations
 
@@ -44,7 +47,7 @@ class CheckGap:
                                                 self.judge_sample)
 
     def __call__(self, gap_id: int, judge: RelevanceJudge, budget: LlmBudget,
-                 attempt_id: int) -> dict:
+                 attempt_id: int | None) -> dict:
         questions = self.gaps.questions(gap_id)
         total = len(questions)
         served = sum(1 for q in questions if q.feedback == "useful")
@@ -82,15 +85,17 @@ class CheckGap:
                     unserved += 1
                 outcome = closure_outcome(served, unserved, total)
         except (AnnotatorUnavailable, JobCancelled):
-            self.books.check_attempt(attempt_id, "deferred", served, total,
-                                     count_deferral=False)
+            if attempt_id is not None:
+                self.books.check_attempt(attempt_id, "deferred", served, total,
+                                         count_deferral=False)
             raise
         if broken or outcome is None:
             outcome = "deferred"
         if outcome == "closed":
             self.gaps.set_state(gap_id, "closed")
-        self.books.check_attempt(attempt_id, outcome, served, total,
-                                 count_deferral=not exhausted)
+        if attempt_id is not None:
+            self.books.check_attempt(attempt_id, outcome, served, total,
+                                     count_deferral=not exhausted)
         out = {"outcome": outcome, "served": served, "total": total, "judged": judged}
         if exhausted:
             out["budget_exhausted"] = True
@@ -99,9 +104,12 @@ class CheckGap:
     def settle(self, gap_id: int, book_attempts: int, max_book_attempts: int) -> str:
         """What an open gap becomes after a book did not close it.
 
-        Fase 3 seam: retrieval tuning without code goes here, before `stuck`.
+        Below `max_book_attempts`: `open`, the next book may close it. At the
+        limit: `stuck` only once a search tune has run for the gap
+        (`tune_attempts >= 1`); before that it stays `open`, waiting for the
+        tune stage (T5), which settles it after the tune.
         """
-        if book_attempts >= max_book_attempts:
+        if book_attempts >= max_book_attempts and self.gaps.tune_attempts(gap_id) >= 1:
             self.gaps.set_state(gap_id, "stuck")
             return "stuck"
         return "open"

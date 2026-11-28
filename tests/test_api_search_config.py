@@ -135,3 +135,32 @@ def test_with_no_active_config_a_new_one_inherits_the_cached_settings(env) -> No
     r = client.post("/search/config", json={"rerank_candidates": 5})
     assert r.status_code == 201 and r.json()["params"]["rrf_k"] == 77
     assert r.json()["params"]["rerank_candidates"] == 5
+
+
+class FakeJobs:
+    def __init__(self):
+        self.enqueued: list[tuple] = []
+
+    def enqueue(self, kind, book_id, params):
+        self.enqueued.append((kind, book_id, params))
+        return "t1"
+
+
+@pytest.fixture
+def client():
+    saved = dict(app.state._state)
+    jobs = FakeJobs()
+    app.state.container = SimpleNamespace(search_configs=FakeStore(),
+                                          active_search_config=FakeActive())
+    app.state.jobs = jobs
+    yield TestClient(app), jobs
+    app.state._state.clear()
+    app.state._state.update(saved)
+
+
+def test_tune_enqueues_a_tune_search_job(client) -> None:
+    http, jobs = client
+    r = http.post("/search/config/tune")
+    assert r.status_code == 202
+    assert r.json() == {"job_id": "t1", "state": "queued", "events": "/jobs/t1/events"}
+    assert jobs.enqueued == [("tune_search", None, {"manual": True})]

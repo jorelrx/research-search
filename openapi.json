@@ -430,6 +430,27 @@
         }
       }
     },
+    "/search/config/tune": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Tune",
+        "operationId": "tune_search_config_tune_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/books/search": {
       "get": {
         "tags": [

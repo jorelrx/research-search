@@ -33,6 +33,8 @@ class FakeContainer:
         self.annotate_book_inline = Recorder(result={"failed": 0})
         self.relate_book_inline = Recorder(result={"failed": 0})
         self.resolve_concepts = Recorder(result={"merged_vector": 0})
+        # The manual search tune (Fase 3).
+        self.tune_search_job = Recorder(result={"ran": True})
         self.book_ids = lambda: []
 
 
@@ -112,7 +114,7 @@ def test_every_kind_has_a_handler() -> None:
                            JobKind.RESOLVE_CONCEPTS, JobKind.RELATE,
                            JobKind.RELATE_BACKFILL, JobKind.PROJECT_MIND,
                            JobKind.GROWTH_CYCLE, JobKind.GROWTH_FOLLOWUP,
-                           JobKind.GROWTH_MIND}
+                           JobKind.GROWTH_MIND, JobKind.TUNE_SEARCH}
 
 
 def test_the_growth_handlers_read_their_container_fields() -> None:

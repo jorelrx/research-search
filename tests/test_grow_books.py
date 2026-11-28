@@ -1,4 +1,4 @@
-"""GrowBooks: stage `5/5 grow` — deferred checks, then a book by demand, by
+"""GrowBooks: stage `5/6 grow` — deferred checks, then a book by demand, by
 citation, or by invented questions, within the daily limit and the budget."""
 from __future__ import annotations
 
@@ -34,12 +34,16 @@ def gap(gap_id, origin="demand", book_attempts=0):
 
 
 class FakeGaps:
-    def __init__(self, events, queue=(), questions=None):
+    def __init__(self, events, queue=(), questions=None, tune_attempts=None):
         self.events = events
         self._queue = list(queue)
         self._questions = questions or {}
+        self._tune_attempts = dict(tune_attempts or {})
         self.states = []
         self.added = []
+
+    def tune_attempts(self, gap_id):
+        return self._tune_attempts.get(gap_id, 0)
 
     def queue(self):
         return list(self._queue)
@@ -251,9 +255,10 @@ class World:
     def __init__(self, *, queue=(), questions=None, rows=None, unchecked=(), pending=(),
                  counted_today=0, pending_counted=0, citations=None, last_invented=10,
                  librarian_choose=None, librarian_terms=("virtue", "ethics"),
-                 check_outcome="open", invent_raises=None, failing=(), orphans=()):
+                 check_outcome="open", invent_raises=None, failing=(), orphans=(),
+                 tune_attempts=None):
         self.events: list = []
-        self.gaps = FakeGaps(self.events, queue, questions)
+        self.gaps = FakeGaps(self.events, queue, questions, tune_attempts)
         self.books = FakeBooks(unchecked, pending, counted_today, pending_counted, orphans,
                                self.events)
         self.finder = FakeFinder(rows if rows is not None else {"virtue": [row(11)]}, failing)
@@ -317,7 +322,8 @@ def test_a_user_gap_spends_no_slot() -> None:
 
 
 def test_a_gap_without_candidates_spends_an_attempt_and_ends_stuck() -> None:
-    w = World(queue=[gap(4, book_attempts=2)], rows={})
+    # Gap 4 has had its tune already: books and tune both spent.
+    w = World(queue=[gap(4, book_attempts=2)], rows={}, tune_attempts={4: 1})
     out = w.grow(GrowthSettings(max_book_attempts=3))
 
     assert w.launch.calls == []
@@ -326,6 +332,23 @@ def test_a_gap_without_candidates_spends_an_attempt_and_ends_stuck() -> None:
     assert w.gaps.added == [4]
     assert w.gaps.states == [(4, "stuck")]
     assert out["no_candidate"] == [4] and out["stuck"] == [4]
+
+
+def test_a_gap_without_candidates_at_the_limit_waits_for_its_tune() -> None:
+    w = World(queue=[gap(4, book_attempts=2)], rows={})
+    out = w.grow(GrowthSettings(max_book_attempts=3))
+
+    assert w.gaps.added == [4] and out["no_candidate"] == [4]
+    assert out["stuck"] == [] and w.gaps.states == []
+
+
+def test_a_gap_waiting_for_its_tune_gets_no_book() -> None:
+    w = World(queue=[gap(4, book_attempts=3)])
+    out = w.grow(GrowthSettings(max_book_attempts=3))
+
+    assert w.launch.calls == [] and w.books.started == []
+    assert not any(e[0] == "terms" for e in w.events)
+    assert out["awaiting_tune"] == [4]
 
 
 def test_a_gap_without_candidates_below_the_attempt_limit_stays_open() -> None:
@@ -457,7 +480,7 @@ def test_no_inventor_when_invent_count_is_zero() -> None:
 def test_a_deferred_check_is_redone_by_the_next_cycle() -> None:
     deferred = Attempt(4, 11, "demand", "completed", id=9)
     w = World(queue=[gap(4, book_attempts=3), gap(6)], unchecked=[deferred],
-              check_outcome="open")
+              check_outcome="open", tune_attempts={4: 1})
     out = w.grow(GrowthSettings(max_book_attempts=3))
 
     assert w.check_gap.calls == [(4, w.judge, "c", 9)]
@@ -522,7 +545,7 @@ def test_without_budget_exhaustion_there_is_no_flag() -> None:
     out = World(last_invented=10).grow(cycle_number=10)
     assert "budget_exhausted" not in out
     assert set(out) == {"swept", "rechecked", "deferred_out", "launched", "no_candidate",
-                        "stuck", "failed", "citation", "invented"}
+                        "stuck", "failed", "citation", "invented", "awaiting_tune"}
 
 
 # A finder outage never manufactures permanent state (review round 1).
@@ -659,6 +682,16 @@ def test_a_gap_at_its_book_limit_gets_no_book() -> None:
     assert [c[2] for c in w.launch.calls] == [6]
     assert [e for e in w.events if e[0] == "terms"] == [("terms", ("what of six?",))]
     assert w.books.started == [] and out["no_candidate"] == []
+    assert out["awaiting_tune"] == [4]
+
+
+def test_a_rechecked_gap_at_its_limit_without_a_tune_is_not_stuck() -> None:
+    w = World(queue=[gap(4, book_attempts=3)], check_outcome="open",
+              unchecked=[Attempt(4, 11, "demand", "completed", id=9)])
+    out = w.grow(GrowthSettings(max_book_attempts=3))
+
+    assert w.gaps.states == [] and out["stuck"] == []
+    assert out["awaiting_tune"] == [4]
 
 
 def test_deferred_out_does_not_release_a_gap_at_its_book_limit() -> None:

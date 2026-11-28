@@ -1,6 +1,7 @@
-"""The daily growth cycle: measure (stages 1-3), diagnose the gaps, grow books.
+"""The daily growth cycle: measure (stages 1-3), diagnose the gaps, grow books,
+tune the search.
 
-Owns the five stage labels; the use cases inside only count within them.
+Owns the six stage labels; the use cases inside only count within them.
 The settings are read once, at the start: a change during the run applies to
 the next cycle. One LLM budget serves the whole cycle, keyed by the cycle's
 job id, and so do the judge (built once) and the followups the cycle queues.
@@ -8,7 +9,8 @@ job id, and so do the judge (built once) and the followups the cycle queues.
 An exhausted budget is not a failure (D-b): the stage that hit it returns
 `budget_exhausted`, the cycle notes it and runs no later stage. The diagnosis
 leaves the last `GROW_RESERVE` calls to the grow stage and reports `reserved`
-when it stops there: not exhaustion, so the grow stage runs. Either way the
+when it stops there: not exhaustion, so the grow stage runs; an exhausted grow
+stage skips the tune. Either way the
 last act queues a `growth_mind` job, so it runs after the day's ingests and
 followups; an exception (quota, cancellation) fails the job before that.
 """
@@ -25,6 +27,7 @@ from application.growth.grow_books import GrowBooks
 from application.growth.group_gaps import GroupGaps
 from application.growth.import_backlog import ImportBacklog
 from application.growth.judge_sample import JudgeSample
+from application.growth.tune_gaps import TuneGaps
 from domain.growth.ports import (GrowthLedger, GrowthSettingsStore, Librarian,
                                  QuestionInventor, RelevanceJudge)
 from domain.growth.settings import GrowthSettings
@@ -32,8 +35,8 @@ from domain.jobs.job import JobKind, JobState
 from domain.jobs.ports import JobStore
 from shared.contracts.progress import NullProgress, ProgressReporter
 
-STAGES = ("1/5 import backlog", "2/5 judge sample", "3/5 group gaps", "4/5 diagnose",
-          "5/5 grow")
+STAGES = ("1/6 import backlog", "2/6 judge sample", "3/6 group gaps", "4/6 diagnose",
+          "5/6 grow", "6/6 tune")
 
 _JUDGE_WINDOW = timedelta(hours=24)
 
@@ -55,6 +58,7 @@ class RunGrowthCycle:
     librarian_factory: Callable[[GrowthSettings], Librarian]
     inventor_factory: Callable[[GrowthSettings], QuestionInventor]
     jobs: JobStore
+    tune_gaps: TuneGaps
     progress: ProgressReporter = field(default_factory=NullProgress)
 
     def __call__(self, cycle_id: str = "") -> dict:
@@ -67,6 +71,7 @@ class RunGrowthCycle:
         group_gaps = replace(self.group_gaps, progress=self.progress)
         diagnose_gaps = replace(self.diagnose_gaps, progress=self.progress)
         grow_books = replace(self.grow_books, progress=self.progress)
+        tune_gaps = replace(self.tune_gaps, progress=self.progress)
 
         def backlog() -> dict:
             if import_backlog.already_imported():
@@ -90,6 +95,7 @@ class RunGrowthCycle:
             (STAGES[4], "grow",
              lambda: grow_books(gs, self.librarian_factory(gs), self.inventor_factory(gs),
                                 judge, budget, number)),
+            (STAGES[5], "tune", lambda: tune_gaps(gs, judge, budget, budget.cycle_id)),
         ]
 
         self.progress.plan(list(STAGES))

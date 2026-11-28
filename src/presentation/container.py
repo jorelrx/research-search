@@ -30,6 +30,11 @@ from application.growth.launch_ingest import LaunchIngest
 from application.growth.record_search import RecordSearch
 from application.growth.request_book import RequestBook
 from application.growth.run_cycle import RunGrowthCycle
+from application.growth.concept_route import ConceptRoute
+from application.growth.search_and_judge import SearchAndJudge
+from application.growth.tune_gaps import TuneGaps
+from application.growth.tune_measure import TuneMeasure
+from application.growth.tune_search import TuneSearch, TuneSearchJob
 from application.retrieval.log_unanswered import LogUnanswered
 from infrastructure.growth.llm_librarian import LLMLibrarian
 from infrastructure.growth.llm_question_inventor import LLMQuestionInventor
@@ -53,7 +58,7 @@ from infrastructure.persistence.postgres.repositories.search_log_repository impo
 from infrastructure.persistence.postgres.repositories.search_config_repository import (
     SearchConfigRepository,
 )
-from infrastructure.config.search_params import env_search_params
+from infrastructure.config.search_params import env_search_params, replay_defaults
 from application.thoughts.link_echoes import LinkEchoes
 from application.thoughts.project_mind import ProjectMind
 from application.retrieval.active_config import ActiveSearchConfig
@@ -223,6 +228,9 @@ class Container:
     # search resolves; `invalidate()` it after activating a version.
     search_configs: SearchConfigRepository
     active_search_config: ActiveSearchConfig
+    # The manual `tune_search` job (`POST /search/config/tune`): the cycle's
+    # tune with a budget of its own.
+    tune_search_job: TuneSearchJob
 
 
 def build(progress: ProgressReporter | None = None,
@@ -433,6 +441,27 @@ def build(progress: ProgressReporter | None = None,
     check_gap = CheckGap(gaps=gaps, books=growth_books, search=search_acervo,
                          record=record_search, log=search_log, judge_sample=judge_sample)
 
+    search_concepts = SearchConcepts(
+        lexicon=concept_reader, vectors=ConceptVectorRepository(embedding_model),
+        embedder=embedding_model, min_score=s.concept_search_min_score,
+        vector_limit=s.concept_search_vector_limit)
+    # The tune captures every strategy once, without a sparse floor of its
+    # own (each configuration's is applied on replay), with the same factory
+    # the search uses.
+    gold_files = GoldFiles(s.hand_gold_dir, s.growth_gold_dir)
+    tune_measure = TuneMeasure(
+        gold=gold_files, book_ids=books.all_ids,
+        gaps=gaps, log=search_log, strategy_factory=strategy_factory,
+        prepare_query=PrepareQuery(embedding_model), hydrator=PassageHydrationRepository(),
+        defaults=replay_defaults(s))
+    tune_search = TuneSearch(
+        tune_measure, search_configs, active_search_config,
+        SearchAndJudge(search_acervo, record_search, search_log, judge_sample), gaps)
+    # The `resolve_concepts` it may queue spends LLM outside the cycle budget,
+    # like `growth_mind` (Q13).
+    concept_route = ConceptRoute(find_concepts=search_concepts,
+                                 positions=concept_reader.positions, gaps=gaps, jobs=jobs)
+
     run_growth_cycle = RunGrowthCycle(
         import_backlog=ImportBacklog(search=search_acervo, record=record_search,
                                      log=search_log),
@@ -454,13 +483,15 @@ def build(progress: ProgressReporter | None = None,
             ledger=ledger, today=date.today),
         ledger=ledger, librarian_factory=librarian_factory,
         inventor_factory=inventor_factory, jobs=jobs,
+        tune_gaps=TuneGaps(gaps=gaps, tune=tune_search, concept_route=concept_route,
+                           check_gap=check_gap),
         progress=progress)
 
     generate_growth_gold = GenerateGrowthGold(
         corpus=PostgresGoldCorpus(), fragments=fragments.for_book,
         metadata=lambda i: ((m.title, (m.languages or ["en"])[0])
                             if (m := books.metadata_for(i)) else None),
-        files=GoldFiles(s.hand_gold_dir, s.growth_gold_dir))
+        files=gold_files)
 
     growth_followup = GrowthFollowup(
         jobs=jobs, books=growth_books, gaps=gaps, check_gap=check_gap,
@@ -498,10 +529,7 @@ def build(progress: ProgressReporter | None = None,
         project_mind=project_mind,
         project_mind_inline=project_mind_inline,
         concepts=concept_reader,
-        search_concepts=SearchConcepts(
-            lexicon=concept_reader, vectors=ConceptVectorRepository(embedding_model),
-            embedder=embedding_model, min_score=s.concept_search_min_score,
-            vector_limit=s.concept_search_vector_limit),
+        search_concepts=search_concepts,
         search_log=search_log,
         record_search=record_search,
         growth_settings=growth_settings,
@@ -513,4 +541,5 @@ def build(progress: ProgressReporter | None = None,
         choose_book=choose_book,
         search_configs=search_configs,
         active_search_config=active_search_config,
+        tune_search_job=TuneSearchJob(tune_search, growth_settings, ledger, judge_factory),
     )

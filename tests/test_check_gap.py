@@ -28,9 +28,13 @@ def question(search_id: int, text: str, feedback: str | None = None) -> GapQuest
 
 
 class FakeGaps:
-    def __init__(self, questions):
+    def __init__(self, questions, tune_attempts=None):
         self._questions = questions
+        self._tune_attempts = dict(tune_attempts or {})
         self.states = []
+
+    def tune_attempts(self, gap_id):
+        return self._tune_attempts.get(gap_id, 0)
 
     def questions(self, gap_id):
         assert gap_id == GAP
@@ -116,10 +120,10 @@ class CountingLedger:
         self.n += 1
 
 
-def check_gap(questions, search=None):
+def check_gap(questions, search=None, tune_attempts=None):
     log = FakeLog()
     search = search or FakeSearch()
-    gaps, books = FakeGaps(questions), FakeBooks()
+    gaps, books = FakeGaps(questions, tune_attempts), FakeBooks()
     use_case = CheckGap(gaps, books, search, RecordSearch(log), log,
                         JudgeSample(log, FakePassages()))
     return use_case, gaps, books, log, search
@@ -231,10 +235,33 @@ def test_a_quota_failure_defers_the_check_and_stops_the_job():
     assert books.counted == [False]
 
 
-def test_settle_is_stuck_only_at_the_limit():
-    use_case, gaps, books, log, search = check_gap([])
+def test_settle_waits_for_a_tune_at_the_limit():
+    use_case, gaps, *_ = check_gap([])
+    assert use_case.settle(GAP, 3, 3) == "open" and gaps.states == []
 
-    assert use_case.settle(GAP, 2, 3) == "open"
-    assert gaps.states == []
-    assert use_case.settle(GAP, 3, 3) == "stuck"
+
+def test_settle_is_stuck_at_the_limit_after_a_tune():
+    use_case, gaps, *_ = check_gap([], tune_attempts={GAP: 1})
+    assert use_case.settle(GAP, 2, 3) == "open" and use_case.settle(GAP, 3, 3) == "stuck"
     assert gaps.states == [(GAP, "stuck")]
+
+
+def test_a_check_without_an_attempt_records_no_attempt():
+    use_case, gaps, books, log, search = check_gap(
+        [question(1, "a"), question(2, "b"), question(3, "c")])
+
+    out = use_case(GAP, FakeJudge("served", "served"), budget(), None)
+
+    assert out == {"outcome": "closed", "served": 2, "total": 3, "judged": 2}
+    assert gaps.states == [(GAP, "closed")]
+    assert books.checked == []
+    assert log.records[0].params == {"top": None, "gap_id": GAP, "attempt_id": None, "of": 1}
+
+
+def test_a_quota_failure_in_a_check_without_an_attempt_records_no_attempt():
+    use_case, gaps, books, log, search = check_gap([question(1, "a"), question(2, "b")])
+
+    with pytest.raises(AnnotatorUnavailable):
+        use_case(GAP, FakeJudge(AnnotatorUnavailable("usage limit")), budget(), None)
+
+    assert books.checked == []

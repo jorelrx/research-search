@@ -1,0 +1,297 @@
+"""`TuneGaps`: stage `6/6 tune` — the search tune, the concept route, and the
+gaps that a book and a tune have both failed become `stuck`.
+
+Only a run that measured settles anything: a capture that failed, or a run
+with nothing to measure, changes no gap (Q5).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+
+import pytest
+
+from application.growth.budget import LlmBudget
+from application.growth.tune_gaps import TuneGaps
+from application.growth.tune_measure import CaptureFailed
+from application.growth.tune_search import TuneSearch
+from domain.growth.budget import BudgetExhausted
+from domain.growth.gaps import GapSummary
+from domain.growth.settings import GrowthSettings
+from shared.contracts.progress import NullProgress
+from shared.exceptions import AnnotatorUnavailable, JobCancelled
+
+JUDGE = object()
+T0 = datetime(2026, 11, 1)
+
+
+def gap(gap_id: int, diagnosis: str = "missing", book_attempts: int = 0,
+        tune_attempts: int = 0, state: str = "diagnosed") -> GapSummary:
+    return GapSummary(gap_id, "demand", state, diagnosis, f"gap {gap_id}", 1, False, T0,
+                      book_attempts, tune_attempts)
+
+
+class FakeGaps:
+    """`tune_targets` filters like `GapRepository.tune_targets`."""
+
+    def __init__(self, gaps):
+        self.rows = {g.id: g for g in gaps}
+        self.states: list[tuple] = []
+        self.tuned: list[list] = []
+
+    def tune_targets(self):
+        return [g for g in self.rows.values()
+                if g.state in ("open", "diagnosed")
+                and (g.diagnosis == "misranked"
+                     or (g.diagnosis == "missing" and g.book_attempts >= 1))]
+
+    def add_tune_attempt(self, gap_ids):
+        self.tuned.append(list(gap_ids))
+        for i in gap_ids:
+            self.rows[i] = replace(self.rows[i], tune_attempts=self.rows[i].tune_attempts + 1)
+
+    def set_state(self, gap_id, state):
+        self.states.append((gap_id, state))
+        self.rows[gap_id] = replace(self.rows[gap_id], state=state)
+
+
+@dataclass
+class FakeTune:
+    """Counts a tune attempt for every target, as `TuneSearch` does, when it measured."""
+
+    gaps: FakeGaps
+    result: dict
+    calls: list = field(default_factory=list)
+    progress: object = None
+
+    def __call__(self, judge, budget, min_net_wins, judge_calls, run_id="", origin="growth"):
+        self.calls.append((judge, budget, min_net_wins, judge_calls, run_id, self.progress))
+        if isinstance(self.result, Exception):
+            raise self.result
+        if self.result.get("measured"):
+            self.gaps.add_tune_attempt([g.id for g in self.gaps.tune_targets()])
+        return dict(self.result)
+
+
+@dataclass
+class FakeConceptRoute:
+    calls: list = field(default_factory=list)
+    progress: object = None
+
+    def __call__(self, targets, max_questions):
+        self.calls.append(([g.id for g in targets], max_questions, self.progress))
+        return {"checked": 0, "reached": [], "failed": 0, "resolve_job_id": None}
+
+
+class FakeCheckGap:
+    def __init__(self, outcomes=None):
+        self.outcomes = dict(outcomes or {})
+        self.calls: list = []
+
+    def __call__(self, gap_id, judge, budget, attempt_id):
+        self.calls.append((gap_id, judge, attempt_id))
+        outcome = self.outcomes.get(gap_id, "open")
+        if outcome == "deferred: budget":
+            return {"outcome": "deferred", "served": 0, "total": 1, "judged": 0,
+                    "budget_exhausted": True}
+        return {"outcome": outcome, "served": 0, "total": 1, "judged": 1}
+
+
+class Ledger:
+    def __init__(self):
+        self.n = 0
+
+    def llm_used(self, cycle_id):
+        return self.n
+
+    def add_llm_call(self, cycle_id, role):
+        self.n += 1
+
+
+ACCEPTED = {"ran": True, "captured": True, "measured": True, "accepted": True}
+REJECTED = {"ran": True, "captured": True, "measured": True, "accepted": False}
+
+
+class World:
+    def __init__(self, gaps, tune_result=None, outcomes=None):
+        self.gaps = FakeGaps(gaps)
+        self.tune = FakeTune(self.gaps, tune_result if tune_result is not None else REJECTED)
+        self.concepts = FakeConceptRoute()
+        self.check = FakeCheckGap(outcomes)
+        self.budget = LlmBudget(Ledger(), "c9", 50)
+
+    def __call__(self, gs: GrowthSettings | None = None, progress=None) -> dict:
+        kwargs = {"progress": progress} if progress is not None else {}
+        use_case = TuneGaps(self.gaps, self.tune, self.concepts, self.check, **kwargs)
+        return use_case(gs or GrowthSettings(max_book_attempts=3), JUDGE, self.budget, "c9")
+
+
+def test_no_target_no_tune():
+    w = World([gap(4, book_attempts=0), gap(5, state="closed", diagnosis="misranked")])
+    assert w() == {"ran": False, "reason": "no gap to tune"}
+    assert w.tune.calls == [] and w.concepts.calls == [] and w.check.calls == []
+
+
+def test_the_tune_runs_with_the_settings_and_the_stage_progress():
+    w = World([gap(4, book_attempts=1)])
+    progress = NullProgress()
+    w(GrowthSettings(tune_min_net_wins=5, tune_judge_calls=7), progress=progress)
+    (judge, budget, min_net_wins, judge_calls, run_id, reporter), = w.tune.calls
+    assert (judge, budget, min_net_wins, judge_calls, run_id) == (JUDGE, w.budget, 5, 7, "c9")
+    assert reporter is progress and w.tune.progress is None
+
+
+def test_a_rejected_tune_makes_the_gaps_that_had_both_stuck():
+    w = World([gap(4, book_attempts=3), gap(5, book_attempts=1)])
+    out = w()
+    assert w.gaps.tuned == [[4, 5]]
+    assert w.gaps.states == [(4, "stuck")]
+    assert out["stuck"] == [4] and out["closed"] == []
+    assert w.check.calls == []
+    assert "budget_exhausted" not in out
+
+
+def test_an_accepted_tune_rechecks_the_eligible_gaps_first():
+    w = World([gap(4, book_attempts=3), gap(5, book_attempts=1)], ACCEPTED,
+              outcomes={4: "closed"})
+    out = w()
+    # The recheck records no book attempt; gap 5 still has books to try.
+    assert w.check.calls == [(4, JUDGE, None)]
+    assert out["closed"] == [4] and out["stuck"] == []
+    assert w.gaps.states == []
+
+
+def test_an_accepted_tune_that_did_not_close_the_gap_makes_it_stuck():
+    w = World([gap(4, book_attempts=3)], ACCEPTED, outcomes={4: "open"})
+    out = w()
+    assert w.gaps.states == [(4, "stuck")] and out["stuck"] == [4]
+
+
+def test_a_deferred_recheck_leaves_the_gap_for_the_next_tune():
+    w = World([gap(4, book_attempts=3)], ACCEPTED, outcomes={4: "deferred"})
+    out = w()
+    assert w.check.calls == [(4, JUDGE, None)]
+    assert w.gaps.states == [] and out["stuck"] == [] and out["closed"] == []
+    assert "budget_exhausted" not in out
+
+
+def test_a_recheck_that_ran_out_of_budget_stops_the_loop():
+    w = World([gap(4, book_attempts=3), gap(5, book_attempts=3)], ACCEPTED,
+              outcomes={4: "deferred: budget", 5: "closed"})
+    out = w()
+    assert w.check.calls == [(4, JUDGE, None)]
+    assert w.gaps.states == [] and out["budget_exhausted"] is True
+
+
+def test_a_misranked_gap_is_stuck_after_three_tunes():
+    w = World([gap(4, diagnosis="misranked", tune_attempts=2)])
+    out = w()
+    assert w.gaps.states == [(4, "stuck")] and out["stuck"] == [4]
+
+    w = World([gap(4, diagnosis="misranked", tune_attempts=1)])
+    out = w()
+    assert w.gaps.states == [] and out["stuck"] == []
+
+
+def test_an_outage_in_the_tune_makes_nothing_stuck():
+    w = World([gap(4, book_attempts=3, tune_attempts=1)],
+              {"ran": True, "captured": False, "measured": False, "accepted": False,
+               "error": "qdrant down"})
+    out = w()
+    assert w.gaps.states == [] and w.check.calls == [] and w.gaps.tuned == []
+    assert out["stuck"] == [] and out["tune"]["error"] == "qdrant down"
+
+
+def test_a_run_with_nothing_to_measure_changes_no_gap():
+    w = World([gap(4, book_attempts=3, tune_attempts=1)],
+              {"ran": True, "captured": True, "questions": 0, "measured": False,
+               "accepted": False})
+    out = w()
+    assert w.gaps.states == [] and w.check.calls == [] and out["stuck"] == []
+
+
+def test_the_concept_route_runs_on_the_targets():
+    w = World([gap(4, diagnosis="misranked"), gap(5, book_attempts=1), gap(6)])
+    progress = NullProgress()
+    out = w(GrowthSettings(diagnose_questions=4), progress=progress)
+    assert w.concepts.calls == [([4, 5], 4, progress)]
+    assert w.concepts.progress is None
+    assert out["concepts"] == {"checked": 0, "reached": [], "failed": 0,
+                               "resolve_job_id": None}
+
+
+def test_an_exhausted_budget_in_the_tune_is_reported():
+    w = World([gap(4, book_attempts=3)], {**ACCEPTED, "budget_exhausted": True})
+    out = w()
+    assert w.check.calls == []
+    assert out["budget_exhausted"] is True
+    # The accepted config waits for the next cycle's recheck: nothing stuck.
+    assert w.gaps.states == [] and out["stuck"] == []
+
+
+def test_a_rejected_tune_with_an_exhausted_budget_still_settles():
+    w = World([gap(4, book_attempts=3)], {**REJECTED, "budget_exhausted": True})
+    out = w()
+    assert w.gaps.states == [(4, "stuck")] and out["budget_exhausted"] is True
+
+
+def test_a_tune_that_fails_unexpectedly_does_not_fail_the_stage():
+    w = World([gap(4, book_attempts=3, tune_attempts=1)], RuntimeError("store down"))
+    out = w()
+    assert out["tune"]["measured"] is False and "store down" in out["tune"]["error"]
+    assert w.gaps.states == [] and w.check.calls == []
+    assert len(w.concepts.calls) == 1
+
+
+def test_a_budget_exhausted_raised_by_the_tune_ends_the_stage_reported():
+    w = World([gap(4, book_attempts=3)], BudgetExhausted("spent"))
+    out = w()
+    assert out["budget_exhausted"] is True and w.gaps.states == []
+
+
+@pytest.mark.parametrize("error", [AnnotatorUnavailable("quota"), JobCancelled("j")])
+def test_quota_and_cancellation_in_the_tune_rise(error):
+    w = World([gap(4, book_attempts=3)], error)
+    with pytest.raises(type(error)):
+        w()
+    assert w.gaps.states == []
+
+
+# The real TuneSearch underneath (Q3, Q5): only what it counts settles.
+
+def _real_tune(gaps: FakeGaps, measure):
+    from test_tune_search import P, FakeActive, FakeConfigs, FakeJudgeSearch
+    return TuneSearch(measure, FakeConfigs(), FakeActive(P, 2), FakeJudgeSearch(), gaps)
+
+
+def test_a_covered_missing_gap_without_a_book_attempt_keeps_its_tune_attempts_at_zero():
+    from test_tune_search import BEST, P, FakeMeasure, gap_q, relevant, replayed, wins
+
+    qs = [gap_q("a", gap_id=4), gap_q("b", gap_id=7), gap_q("c", gap_id=7)]
+    active = replayed(qs)
+    measure = FakeMeasure(qs, relevant("abc"), [4, 7],
+                          {P.key(): active, BEST.key(): replayed(qs, wins("abc"))},
+                          default=active)
+    gaps = FakeGaps([gap(4, book_attempts=3), gap(7, book_attempts=0)])
+    budget = LlmBudget(Ledger(), "c9", 50)
+    out = TuneGaps(gaps, _real_tune(gaps, measure), FakeConceptRoute(),
+                   FakeCheckGap({4: "open"}))(GrowthSettings(max_book_attempts=3), JUDGE,
+                                              budget, "c9")
+
+    assert out["tune"]["measured"] is True and out["tune"]["tuned_gaps"] == [4]
+    assert gaps.rows[7].tune_attempts == 0 and gaps.rows[4].tune_attempts == 1
+    assert gaps.states == [(4, "stuck")]
+
+
+def test_a_real_capture_failure_changes_no_gap():
+    from test_tune_search import FakeMeasure, gap_q
+
+    qs = [gap_q("a", gap_id=4)]
+    measure = FakeMeasure(qs, capture_error=CaptureFailed("qdrant down"))
+    gaps = FakeGaps([gap(4, book_attempts=3, tune_attempts=1)])
+    check = FakeCheckGap()
+    out = TuneGaps(gaps, _real_tune(gaps, measure), FakeConceptRoute(), check)(
+        GrowthSettings(max_book_attempts=3), JUDGE, LlmBudget(Ledger(), "c9", 50), "c9")
+
+    assert out["tune"]["measured"] is False and out["tune"]["captured"] is False
+    assert gaps.tuned == [] and gaps.states == [] and check.calls == []
