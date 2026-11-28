@@ -19,10 +19,12 @@ what the budget no longer covers. The diagnosis leaves the last
 there: not exhaustion, so the grow stage runs.
 
 The last act queues a `growth_mind` job, so it runs after the day's ingests
-and followups; an exception (quota, cancellation) fails the job before that.
-The one exception to that rule: quota while drafting the proposals ends stage
-7 with `unavailable`; the cycle writes that stage's diary and queues the mind,
-then fails the job with `AnnotatorUnavailable`.
+and followups; an exception (quota, cancellation) fails the job before that,
+after writing the diary of what the stopped stage did (`exc.partial`, which
+the stage use cases set). The one exception to that rule: quota in stage 7
+(a rerun or a draft) ends that stage with `unavailable`; the cycle writes the
+stage's diary and the budget and queues the mind, then fails the job with
+`AnnotatorUnavailable`.
 """
 from __future__ import annotations
 
@@ -47,7 +49,7 @@ from domain.growth.settings import GrowthSettings
 from domain.jobs.job import JobKind, JobState
 from domain.jobs.ports import JobStore
 from shared.contracts.progress import NullProgress, ProgressReporter
-from shared.exceptions import AnnotatorUnavailable
+from shared.exceptions import AnnotatorUnavailable, JobCancelled
 
 STAGES = ("1/7 import backlog", "2/7 judge sample", "3/7 group gaps", "4/7 diagnose",
           "5/7 grow", "6/7 tune", "7/7 close and propose")
@@ -126,8 +128,14 @@ class RunGrowthCycle:
                          (result.get("tune") or {}).get("tune"))
 
         def run_stage(label: str, key: str, run: Callable[[], dict]) -> None:
-            with self._stage(label):
-                result[key] = run()
+            try:
+                with self._stage(label):
+                    result[key] = run()
+            except (AnnotatorUnavailable, JobCancelled) as exc:
+                # What the stage wrote before it stopped goes in the diary.
+                if exc.partial is not None:
+                    self.diary.write(budget.cycle_id, stage_events, key, exc.partial)
+                raise
             self.diary.write(budget.cycle_id, stage_events, key, result[key])
 
         def note_exhaustion(key: str) -> None:
@@ -151,9 +159,10 @@ class RunGrowthCycle:
             result["mind_job_id"] = self.jobs.enqueue(
                 JobKind.GROWTH_MIND, None, {"cycle_id": budget.cycle_id})
         if "unavailable" in result["close"]:
-            # Quota while drafting (V4): the stage's diary and the mind are
-            # already in; the job fails now, with what was done kept.
-            raise AnnotatorUnavailable(result["close"]["unavailable"])
+            # Quota in a rerun or while drafting (V4): the stage's diary, the
+            # budget and the mind are already in; the job fails now, with what
+            # was done kept (and carried as `partial`).
+            raise AnnotatorUnavailable(result["close"]["unavailable"], partial=result)
         return result
 
     @contextmanager

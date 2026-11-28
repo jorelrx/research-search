@@ -13,7 +13,7 @@ from domain.growth.diary import GrowthEvent
 from domain.growth.settings import GrowthSettings
 from domain.jobs.job import JobKind, JobState
 from shared.contracts.progress import NullProgress
-from shared.exceptions import AnnotatorUnavailable
+from shared.exceptions import AnnotatorUnavailable, JobCancelled
 
 NOW = datetime(2026, 11, 28, 3, 0)
 
@@ -73,9 +73,12 @@ class FakeGroup:
     calls: list = field(default_factory=list)
     progress: object = None
     out: dict | None = None
+    error: Exception | None = None
 
     def __call__(self, min_score):
         self.calls.append((min_score, self.progress))
+        if self.error:
+            raise self.error
         return dict(self.out or {"assigned": 0, "created": 1})
 
 
@@ -86,9 +89,12 @@ class FakeDiagnose:
     exhausted: bool = False
     reserved: bool = False
     extra: dict = field(default_factory=dict)
+    error: Exception | None = None
 
     def __call__(self, judge, budget, max_questions):
         self.calls.append((judge, budget, max_questions, self.progress))
+        if self.error:
+            raise self.error
         out = {"diagnosed": 1, "missing": 1, "misranked": 0, "failed": 0, **self.extra}
         if self.exhausted:
             out["budget_exhausted"] = True
@@ -577,16 +583,56 @@ def test_a_result_the_diary_cannot_read_never_fails_the_cycle():
     assert result["close"] == CLOSED and events.saved == []
 
 
-def test_quota_in_close_and_propose_fails_the_job_after_the_diary_of_the_six():
+def test_quota_in_a_stage_seven_rerun_writes_the_diary_the_budget_and_the_mind_then_fails():
+    """V4 for the reruns too: close and propose ends with `unavailable` (the
+    rows written, no draft), and the cycle takes the drafts' path."""
+    close = FakeClose(out={**CLOSED, "rechecked": 1, "closed": [4], "unavailable": "quota"})
     events = FakeEvents()
-    cycle, _ = _cycle(events=events, close=FakeClose(error=AnnotatorUnavailable("quota")),
+    cycle, _ = _cycle(events=events, close=close,
                       group={"assigned": 0, "created": 1, "opened": [4], "reopened": []},
                       tune={"ran": True, "stuck": [6], "closed": []})
-    with pytest.raises(AnnotatorUnavailable):
+    with pytest.raises(AnnotatorUnavailable, match="quota") as raised:
         cycle(cycle_id="j9")
     assert events.saved == [("j9", [GrowthEvent("gap_opened", gap_id=4)]),
-                            ("j9", [GrowthEvent("gap_stuck", gap_id=6, data={"by": "tune"})])]
+                            ("j9", [GrowthEvent("gap_stuck", gap_id=6, data={"by": "tune"})]),
+                            ("j9", [GrowthEvent("gap_closed", gap_id=4, data={"by": "rerun"})])]
+    assert cycle.jobs.enqueued == [(JobKind.GROWTH_MIND, None, {"cycle_id": "j9"})]
+    assert raised.value.partial["budget"] == {"limit": GrowthSettings().max_llm_calls, "used": 0}
+    assert raised.value.partial["mind_job_id"] == "mind-1"
+
+
+def test_a_stage_stopped_by_quota_writes_the_diary_of_what_it_did():
+    """The partial result on the exception is the stage's diary; the job
+    fails without the mind, as before."""
+    quota = AnnotatorUnavailable("quota", partial={"diagnoses": [[4, "missing"]]})
+    events = FakeEvents()
+    cycle, _ = _cycle(events=events)
+    cycle.diagnose_gaps = FakeDiagnose(error=quota)
+    with pytest.raises(AnnotatorUnavailable, match="quota"):
+        cycle(cycle_id="j9")
+    assert events.saved == [("j9", [GrowthEvent("gap_diagnosed", gap_id=4,
+                                                data={"diagnosis": "missing"})])]
     assert cycle.jobs.enqueued == []
+
+
+def test_a_stage_stopped_by_a_cancellation_writes_the_diary_of_what_it_did():
+    cancelled = JobCancelled("stop")
+    cancelled.partial = {"assigned": 0, "created": 1, "opened": [5], "reopened": []}
+    events = FakeEvents()
+    cycle, _ = _cycle(events=events)
+    cycle.group_gaps = FakeGroup(error=cancelled)
+    with pytest.raises(JobCancelled):
+        cycle(cycle_id="j9")
+    assert events.saved == [("j9", [GrowthEvent("gap_opened", gap_id=5)])]
+
+
+def test_a_stage_stopped_without_a_partial_writes_no_diary():
+    events = FakeEvents()
+    cycle, _ = _cycle(events=events)
+    cycle.diagnose_gaps = FakeDiagnose(error=AnnotatorUnavailable("quota"))
+    with pytest.raises(AnnotatorUnavailable):
+        cycle(cycle_id="j9")
+    assert events.attempts == 0
 
 
 def test_quota_in_the_drafts_writes_the_close_diary_and_the_mind_then_fails_the_job():

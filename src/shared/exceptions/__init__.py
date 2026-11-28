@@ -33,7 +33,12 @@ class JobCancelled(AcervoError):
     through the use cases: every stage of `IngestBook` closes under
     `except BaseException` and re-raises, so this propagates cleanly and leaves
     no stage half-open.
+
+    `partial`, when a stage of the growth cycle sets it on the way up, is
+    that stage's result so far (as on `AnnotatorUnavailable`).
     """
+
+    partial: dict | None = None
 
 
 class AnnotatorUnavailable(AcervoError):

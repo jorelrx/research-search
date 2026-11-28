@@ -267,11 +267,21 @@ def test_a_budget_left_reports_no_exhaustion():
     assert "budget_exhausted" not in out and "unavailable" not in out
 
 
-def test_quota_in_a_rerun_stops_the_job():
-    w = World([gap(4)], script={4: AnnotatorUnavailable("quota")})
-    with pytest.raises(AnnotatorUnavailable):
-        w()
-    assert "collect" not in w.order
+def test_quota_in_a_rerun_stops_the_reruns_writes_the_rows_and_skips_the_drafts():
+    """V4: the stage ends with what it did and `unavailable`; the cycle
+    writes its diary and the mind, then fails the job."""
+    written = imp(9, gap_id=7)
+    w = World([gap(4), gap(5), gap(6)], script={4: "closed", 5: AnnotatorUnavailable("quota")},
+              written=[written])
+    out = w()
+    assert out["unavailable"] == "quota"
+    assert w.order == ["check 4", "check 5", "collect"]
+    assert out["rechecked"] == 1 and out["closed"] == [4] and w.gaps.rechecked == [(4, V)]
+    assert out["improvements"] == {
+        "written": [{"id": 9, "gap_id": 7, "book_id": None, "kind": "retrieval",
+                     "drafted": False}],
+        "drafted": [], "failed": 0}
+    assert "budget_exhausted" not in out
 
 
 def test_a_cancelled_rerun_stops_the_job():

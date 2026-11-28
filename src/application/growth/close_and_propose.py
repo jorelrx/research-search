@@ -16,11 +16,12 @@
    budget: the judge spends before the writer.
 
 `rechecked` counts the checks that returned a result, the one that ran out of
-budget excluded. `AnnotatorUnavailable` and `JobCancelled` in a rerun rise
-(nothing is written after them); another failing rerun is counted in
-`failed` and the next gap is checked. `AnnotatorUnavailable` in the drafts
-ends the stage with what was drafted and `unavailable` (its message): the
-cycle reports the stage, then fails the job. Nothing else fails the stage.
+budget excluded. `AnnotatorUnavailable` (quota) in a rerun stops the reruns
+and, like quota in the drafts, ends the stage with `unavailable` (its
+message): the rows are still written, no draft is attempted, and the cycle
+reports the stage, then fails the job (V4). `JobCancelled` rises, with
+`partial` set to what the stage did so far. Another failing rerun is counted
+in `failed` and the next gap is checked. Nothing else fails the stage.
 Never opens a stage: the cycle owns the numbering.
 """
 from __future__ import annotations
@@ -30,6 +31,7 @@ from dataclasses import dataclass, field, replace
 
 from application.growth.budget import LlmBudget
 from application.growth.check_gap import CheckGap
+from application.growth.partial import keeps_partial
 from application.growth.propose import ProposeImprovements
 from application.retrieval.active_config import ActiveSearchConfig
 from domain.growth.improvements import Improvement
@@ -61,23 +63,25 @@ class CloseAndPropose:
         {"written", "drafted", "failed"}}`, plus `"budget_exhausted": True`
         and `"unavailable": "<message>"`."""
         out: dict = {"rechecked": 0, "closed": [], "deferred": [], "failed": 0}
-        accepted = bool(tune and tune.get("measured") and tune.get("accepted"))
-        # A spent budget runs no rerun: the check would record a rerun search
-        # it could not judge.
-        exhausted = accepted and (self._spent(budget) or self._rerun(
-            set(tune.get("covered_gaps", [])), judge, budget, out))
+        with keeps_partial(out):
+            accepted = bool(tune and tune.get("measured") and tune.get("accepted"))
+            # A spent budget runs no rerun: the check would record a rerun
+            # search it could not judge.
+            exhausted = accepted and (self._spent(budget) or self._rerun(
+                set(tune.get("covered_gaps", [])), judge, budget, out))
 
-        propose = replace(self.propose, progress=self.progress)
-        written = self._collect(propose)
-        drafted: dict = {"drafted": [], "failed": 0}
-        if not exhausted:
-            drafted = self._draft(propose, writer, budget, out)
-            exhausted = bool(drafted.get("budget_exhausted"))
-        out["improvements"] = {"written": [_summary(i) for i in written],
-                               "drafted": [_summary(i) for i in drafted.get("drafted", [])],
-                               "failed": drafted.get("failed", 0)}
-        if exhausted:
-            out["budget_exhausted"] = True
+            propose = replace(self.propose, progress=self.progress)
+            written = self._collect(propose)
+            out["improvements"] = {"written": [_summary(i) for i in written],
+                                   "drafted": [], "failed": 0}
+            if not exhausted and "unavailable" not in out:
+                drafted = self._draft(propose, writer, budget, out)
+                exhausted = bool(drafted.get("budget_exhausted"))
+                out["improvements"]["drafted"] = [_summary(i)
+                                                  for i in drafted.get("drafted", [])]
+                out["improvements"]["failed"] = drafted.get("failed", 0)
+            if exhausted:
+                out["budget_exhausted"] = True
         return out
 
     @staticmethod
@@ -110,8 +114,12 @@ class CloseAndPropose:
             self.progress.detail(f"rechecking gap {g.id} under search config {version}")
             try:
                 check = self.check_gap(g.id, judge, budget, None)
-            except (AnnotatorUnavailable, JobCancelled):
+            except JobCancelled:
                 raise
+            except AnnotatorUnavailable as exc:
+                # V4: the reruns stop; the rows are still written, no draft.
+                out["unavailable"] = str(exc) or type(exc).__name__
+                return False
             except Exception as exc:                              # noqa: BLE001
                 log.warning("rechecking gap %s failed: %s", g.id, exc, exc_info=True)
                 out["failed"] += 1
