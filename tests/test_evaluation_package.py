@@ -7,6 +7,8 @@ change; these tests pin the package's own contract.
 """
 from __future__ import annotations
 
+import pytest
+
 from application.evaluation.metrics import degradation, degradation_pairs
 from application.evaluation.replay import (
     CachingHydrator, ReplayDefaults, capture, replay_search,
@@ -88,3 +90,25 @@ def test_caching_hydrator_asks_each_key_once():
     h = CachingHydrator(inner)
     h.hydrate(["11:a", "11:b"]); h.hydrate(["11:b", "11:c"])
     assert inner.asked == [["11:a", "11:b"], ["11:c"]]
+
+
+class _FlakyHydrator:
+    """Raises on its first call, then answers like `_CountingHydrator`."""
+
+    def __init__(self):
+        self.asked: list[list[str]] = []
+
+    def hydrate(self, keys):
+        self.asked.append(list(keys))
+        if len(self.asked) == 1:
+            raise RuntimeError("postgres is down")
+        return {k: _hydrated(k) for k in keys}
+
+
+def test_caching_hydrator_asks_again_for_keys_a_failed_call_left_unhydrated():
+    inner = _FlakyHydrator()
+    h = CachingHydrator(inner)
+    with pytest.raises(RuntimeError):
+        h.hydrate(["11:a", "11:b"])
+    assert set(h.hydrate(["11:a", "11:b"])) == {"11:a", "11:b"}
+    assert inner.asked == [["11:a", "11:b"], ["11:a", "11:b"]]

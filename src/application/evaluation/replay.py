@@ -45,7 +45,8 @@ class CachingHydrator:
 
     A replay hydrates the same passages once per configuration; the text does
     not change between them. A key the inner hydrator did not return stays
-    absent, and is not asked for again.
+    absent, and is not asked for again. A call the inner hydrator failed
+    marks nothing: those keys are asked for again next time.
     """
 
     def __init__(self, inner: PassageHydrator):
@@ -56,8 +57,8 @@ class CachingHydrator:
     def hydrate(self, keys: list[str]) -> dict[str, HydratedFragment]:
         fresh = [key for key in dict.fromkeys(keys) if key not in self._asked]
         if fresh:
-            self._asked.update(fresh)
             self._cache.update(self._inner.hydrate(fresh))
+            self._asked.update(fresh)
         return {key: self._cache[key] for key in keys if key in self._cache}
 
 
