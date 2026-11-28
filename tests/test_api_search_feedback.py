@@ -95,3 +95,26 @@ def test_feedback_takes_at_most_fifty_passages(client) -> None:
                        json={"verdict": "useless", "passages": many}).status_code == 422
     assert client.post("/search/41/feedback",
                        json={"verdict": "useless", "passages": many[:50]}).status_code == 200
+
+
+def test_feedback_reason_is_at_most_2000_characters(client) -> None:
+    _container(log=FakeLog({41}))
+    too_long = client.post("/search/41/feedback", json={"verdict": "useless", "reason": "x" * 2001})
+    assert too_long.status_code == 422
+    fits = client.post("/search/41/feedback", json={"verdict": "useless", "reason": "x" * 2000})
+    assert fits.status_code == 200
+
+
+@pytest.mark.parametrize("search_id", [0, -1, 2**63])
+def test_feedback_search_id_must_be_a_positive_bigint(client, search_id) -> None:
+    log = FakeLog({search_id})
+    _container(log=log)
+    response = client.post(f"/search/{search_id}/feedback", json={"verdict": "useful"})
+    assert response.status_code == 422
+    assert log.feedback == []
+
+
+def test_feedback_takes_the_largest_bigint(client) -> None:
+    _container(log=FakeLog({2**63 - 1}))
+    assert client.post(f"/search/{2**63 - 1}/feedback",
+                       json={"verdict": "useful"}).status_code == 200

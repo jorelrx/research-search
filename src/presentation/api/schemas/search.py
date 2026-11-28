@@ -68,7 +68,7 @@ class PassageRef(BaseModel):
 
 class FeedbackIn(BaseModel):
     verdict: Literal["useless", "partial", "useful"]
-    reason: str = ""
+    reason: str = Field(default="", max_length=2000)
     passages: list[PassageRef] = Field(
         default=[], max_length=50,
         description="The passages the verdict is about (optional).")

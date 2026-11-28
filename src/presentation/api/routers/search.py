@@ -16,7 +16,7 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 
 from application.retrieval.search_acervo import SearchAcervo
 from domain.retrieval.filters import Filters
@@ -127,7 +127,9 @@ def _record(container, q, params, passages, took_ms, status) -> int | None:
 
 
 @router.post("/search/{search_id}/feedback", response_model=FeedbackOut)
-def search_feedback(search_id: int, body: FeedbackIn, request: Request) -> FeedbackOut:
+def search_feedback(body: FeedbackIn, request: Request,
+                    # A BIGSERIAL: outside it Postgres would answer 500, not 404.
+                    search_id: int = Path(ge=1, le=2**63 - 1)) -> FeedbackOut:
     """Tell the acervo whether a logged search served its question."""
     log = get_container(request).search_log
     if log.get(search_id) is None:

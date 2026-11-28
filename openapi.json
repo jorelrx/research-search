@@ -262,6 +262,8 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
               "title": "Search Id"
             }
           }
@@ -3144,6 +3146,7 @@
           },
           "reason": {
             "type": "string",
+            "maxLength": 2000,
             "title": "Reason",
             "default": ""
           },

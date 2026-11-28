@@ -56,6 +56,13 @@ def test_settings_validation_names_each_bad_field():
     assert GrowthSettings().validate(("codex",)) == []
 
 
+def test_settings_cap_the_llm_budget_and_the_sample():
+    assert GrowthSettings(max_llm_calls=10000, judge_sample=500).validate(("codex",)) == []
+    errors = GrowthSettings(max_llm_calls=10001, judge_sample=501).validate(("codex",))
+    assert len(errors) == 2
+    assert any("max_llm_calls" in e for e in errors) and any("judge_sample" in e for e in errors)
+
+
 def test_growth_cycle_is_a_job_kind():
     assert JobKind.GROWTH_CYCLE == "growth_cycle"
 
