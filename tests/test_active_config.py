@@ -98,6 +98,34 @@ def test_a_missing_table_falls_back_to_the_settings_and_warns_once_per_ttl(caplo
     assert cfg.current() == (P2, 2)
 
 
+def test_a_failed_read_keeps_the_last_good_config_and_retries_after_a_back_off(caplog) -> None:
+    caplog.set_level(logging.WARNING)
+    clock = Clock(0.0)
+    store = FakeStore(active=CFG2)
+    cfg = ActiveSearchConfig(store, P1, 30, clock)
+    assert cfg.current() == (P2, 2)
+    store.raises = RuntimeError("connection refused")
+    clock.t = 30.0
+    # Never the settings once a version was read: the last good one stays.
+    assert cfg.current() == (P2, 2)
+    assert any("connection refused" in r.message for r in caplog.records)
+    clock.t = 34.9
+    assert cfg.current() == (P2, 2) and store.calls == ["active", "active"]
+    store.raises = None
+    store.active_cfg = CFG3
+    clock.t = 35.0                                    # 5 s later, not a full TTL
+    assert cfg.current() == (P3, 3) and store.calls == ["active"] * 3
+
+
+def test_invalidate_keeps_the_last_good_config_for_a_read_that_fails() -> None:
+    store = FakeStore(active=CFG2)
+    cfg = ActiveSearchConfig(store, P1, 30, Clock(0.0))
+    cfg.current()
+    store.raises = RuntimeError("down")
+    cfg.invalidate()
+    assert cfg.current() == (P2, 2)
+
+
 def test_a_failing_ensure_initial_also_falls_back(caplog) -> None:
     class ReadOnly(FakeStore):
         def ensure_initial(self, params):

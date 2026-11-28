@@ -8,8 +8,12 @@ The API never applies the schema, so the `search_config` table may be missing
 on a version that was restarted on new code without `acervo infra start`: then
 the read fails, a warning is logged and the process settings (`fallback`) are
 used — with no version, since none was read — until the TTL lets the store be
-tried again. An empty table gets version 1 written from those settings, the
-same row provisioning writes. A failure here never fails a search.
+tried again. A read that fails after one succeeded (Postgres restarting, a
+pool with no free connection) keeps the last good configuration and its
+version, logs, and tries the store again after `back_off` (5 s): one failed
+read never swaps a stored configuration for the settings. An empty table gets
+version 1 written from those settings, the same row provisioning writes. A
+failure here never fails a search.
 """
 from __future__ import annotations
 
@@ -33,9 +37,14 @@ class ActiveSearchConfig:
     fallback: SearchParams
     ttl: float = 30.0
     clock: Callable[[], float] = time.monotonic
-    # (value, read at), swapped as one object so a lock-free reader never
-    # pairs a new value with an old timestamp.
+    # How soon a failed read is retried while the last good value answers.
+    back_off: float = 5.0
+    # (value, good until), swapped as one object so a lock-free reader never
+    # pairs a new value with an old deadline.
     _cached: tuple[tuple[SearchParams, int | None], float] | None = field(
+        default=None, init=False, repr=False, compare=False)
+    # The last value the store gave; survives `invalidate()`.
+    _good: tuple[SearchParams, int | None] | None = field(
         default=None, init=False, repr=False, compare=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False,
                                   repr=False, compare=False)
@@ -57,24 +66,30 @@ class ActiveSearchConfig:
             cached = self._fresh()             # another thread may have just read it
             if cached is not None:
                 return cached
-            value = self._read()
-            self._cached = (value, self.clock())
+            value, lasts = self._read()
+            self._cached = (value, self.clock() + lasts)
             return value
         finally:
             self._lock.release()
 
-    def _read(self) -> tuple[SearchParams, int | None]:
-        """The store's active configuration; any failure is the settings.
-        The store bounds its own wait (a connection timeout), so a refresh
-        never holds the lock for long."""
+    def _read(self) -> tuple[tuple[SearchParams, int | None], float]:
+        """The store's active configuration and how long it holds. A failure
+        keeps the last good value, retried after `back_off`; with nothing
+        ever read it is the settings, for a TTL. The store bounds its own
+        wait (a connection timeout), so a refresh never holds the lock long."""
         try:
             cfg = self.store.active()
             if cfg is None:
                 cfg = self.store.ensure_initial(self.fallback)
-            return cfg.params, cfg.version
         except Exception as exc:                                  # noqa: BLE001
+            if self._good is not None:
+                log.warning("search config unavailable, keeping version %s: %s",
+                            self._good[1], exc)
+                return self._good, self.back_off
             log.warning("search config unavailable, using the settings: %s", exc)
-            return self.fallback, None
+            return (self.fallback, None), self.ttl
+        self._good = (cfg.params, cfg.version)
+        return self._good, self.ttl
 
     def invalidate(self) -> None:
         """The next `current()` reads the store again."""
@@ -83,6 +98,6 @@ class ActiveSearchConfig:
 
     def _fresh(self) -> tuple[SearchParams, int | None] | None:
         cached = self._cached
-        if cached is not None and self.clock() - cached[1] < self.ttl:
+        if cached is not None and self.clock() < cached[1]:
             return cached[0]
         return None
