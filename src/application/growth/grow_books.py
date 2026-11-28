@@ -17,7 +17,9 @@ In order, each step reading the state the previous one left:
    search; an author Gutendex holds nothing of is skipped for good (never
    one whose search failed).
 4. **Inventor** (6.7.2): when citations gave nothing, or every
-   `invent_every` cycles.
+   `invent_every` cycles. A failure other than quota, budget or
+   cancellation is recorded (`invented = {"failed": ...}`) and spends the
+   turn; the cycle goes on.
 
 Nothing is ingested here: `LaunchIngest` queues the ingest and its followup.
 `BudgetExhausted` ends the stage with what was done (`budget_exhausted`).
@@ -101,12 +103,24 @@ class GrowBooks:
                     citation_gave_nothing
                     or cycle_number - self.ledger.last_invented() >= gs.invent_every):
                 self.progress.detail("inventing questions")
-                out["invented"] = self.invent(inventor, judge, budget, gs.invent_count,
-                                              gs.gap_merge_score)
+                out["invented"] = self._invent(inventor, judge, budget, gs)
                 self.ledger.set_last_invented(cycle_number)
         except BudgetExhausted:
             out["budget_exhausted"] = True
         return out
+
+    def _invent(self, inventor: QuestionInventor, judge: RelevanceJudge, budget: LlmBudget,
+                gs: GrowthSettings) -> dict:
+        """A failure that is not quota, budget or cancellation (a malformed
+        reply, a store error) is recorded and the cycle goes on; the turn is
+        spent anyway, so a broken inventor does not retry every cycle."""
+        try:
+            return self.invent(inventor, judge, budget, gs.invent_count, gs.gap_merge_score)
+        except (AnnotatorUnavailable, JobCancelled, BudgetExhausted):
+            raise
+        except Exception as exc:                                  # noqa: BLE001
+            log.warning("inventing questions failed: %s", exc)
+            return {"failed": str(exc)}
 
     def _recheck(self, gs: GrowthSettings, judge: RelevanceJudge, budget: LlmBudget,
                  out: dict) -> set[int]:

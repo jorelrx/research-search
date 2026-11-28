@@ -16,7 +16,7 @@ from domain.growth.budget import BudgetExhausted
 from domain.growth.gaps import GapQuestion, GapSummary
 from domain.growth.records import SearchRecord
 from domain.growth.settings import GrowthSettings
-from shared.exceptions import AnnotatorUnavailable
+from shared.exceptions import AnnotatorUnavailable, JobCancelled
 
 TODAY = date(2026, 11, 28)
 T0 = datetime(2026, 11, 1)
@@ -468,6 +468,26 @@ def test_the_budget_running_out_in_the_inventor_keeps_its_turn() -> None:
 
     assert out["budget_exhausted"] is True
     assert len(w.invent.calls) == 1 and w.ledger.set_to == []
+
+
+def test_a_broken_inventor_is_recorded_and_the_cycle_goes_on() -> None:
+    """A malformed reply is not quota: the stage keeps what it launched, and
+    the turn is spent so a broken inventor does not retry every cycle."""
+    w = World(queue=[gap(4)], last_invented=0, invent_raises=ValueError("not a JSON list"))
+    out = w.grow(cycle_number=10)
+
+    assert len(w.invent.calls) == 1
+    assert out["invented"] == {"failed": "not a JSON list"}
+    assert w.ledger.set_to == [10]
+    assert out["launched"] == [11] and "budget_exhausted" not in out
+
+
+@pytest.mark.parametrize("exc", [AnnotatorUnavailable("quota"), JobCancelled("stop")])
+def test_quota_and_cancellation_in_the_inventor_rise(exc) -> None:
+    w = World(last_invented=0, invent_raises=exc)
+    with pytest.raises(type(exc)):
+        w.grow(cycle_number=10)
+    assert w.ledger.set_to == []
 
 
 def test_without_budget_exhaustion_there_is_no_flag() -> None:
