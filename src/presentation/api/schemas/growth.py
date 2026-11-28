@@ -93,10 +93,21 @@ class GapAttemptOut(BaseModel):
     created_at: datetime
 
 
+class GrowthEventOut(BaseModel):
+    id: int
+    ts: datetime
+    kind: str
+    gap_id: int | None = None
+    book_id: int | None = None
+    data: dict = Field(default_factory=dict)
+
+
 class GapDetailOut(GapOut):
     questions: list[GapQuestionOut]
     evidence: dict = Field(default_factory=dict)
     attempts: list[GapAttemptOut] = Field(default_factory=list)
+    events: list[GrowthEventOut] = Field(
+        default_factory=list, description="The gap's diary, across cycles.")
 
 
 class GrowthRequestIn(BaseModel):
@@ -108,3 +119,36 @@ class GrowthRequestIn(BaseModel):
 class GrowthRequestOut(BaseModel):
     gap_id: int
     job_id: str | None = None
+
+
+class GrowthRunBookOut(BaseModel):
+    book_id: int
+    origin: str
+    gap_id: int | None = None
+    attempt_id: int | None = None
+    attempt_state: str | None = None
+    mind_phase: str | None = None
+
+
+class GrowthRunOut(BaseModel):
+    job_id: str
+    state: str
+    created_at: datetime | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    cycle: int | None = None
+    note: str | None = None
+    budget: dict | None = None
+    event_count: int
+    error: str = ""
+
+
+class GrowthRunListOut(BaseModel):
+    runs: list[GrowthRunOut]
+
+
+class GrowthRunDetailOut(GrowthRunOut):
+    result: dict | None = None
+    events: list[GrowthEventOut]
+    llm_calls: dict[str, int]
+    books: list[GrowthRunBookOut]

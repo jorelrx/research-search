@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from domain.growth.diary import GrowthEvent
 from domain.growth.settings import GrowthSettings
 from presentation.api.main import app
 
@@ -73,12 +74,50 @@ GAP = {"id": 3, "state": "open", "label": "what is courage", "size": 2,
        "origin": "demand", "diagnosis": None, "book_attempts": 0}
 
 
+class FakeDiary:
+    def __init__(self):
+        self.written: list[tuple] = []
+
+    def write(self, cycle_id, events, *args):
+        self.written.append((cycle_id, events))
+        return len(events)
+
+
+class FakeRuns:
+    def __init__(self):
+        self.listed: list[int] = []
+        self.runs = {"j2": {"job_id": "j2", "state": "completed",
+                            "created_at": "2026-11-28T03:00:00+00:00", "started_at": None,
+                            "finished_at": None, "cycle": 2, "note": None, "budget": None,
+                            "event_count": 1, "error": ""}}
+
+    def list(self, limit):
+        self.listed.append(limit)
+        return list(self.runs.values())
+
+    def get(self, job_id):
+        found = self.runs.get(job_id)
+        if found is None:
+            return None
+        return {**found, "result": None,
+                "events": [{"id": 1, "ts": "2026-11-28T03:00:01+00:00", "kind": "gap_opened",
+                            "gap_id": 4, "book_id": None, "data": {}}],
+                "llm_calls": {"judge": 2},
+                "books": [{"book_id": 11, "origin": "demand", "gap_id": 4, "attempt_id": 1,
+                           "attempt_state": "pending", "mind_phase": None}]}
+
+    def gap_events(self, gap_id):
+        return [{"id": 9, "ts": "2026-11-28T03:00:01+00:00", "kind": "gap_reopened",
+                 "gap_id": gap_id, "book_id": None, "data": {"by": "api"}}]
+
+
 @pytest.fixture
 def client():
     saved = dict(app.state._state)
     settings, gaps, jobs = FakeSettings(), FakeGaps([GAP]), FakeJobs()
     app.state.container = SimpleNamespace(growth_settings=settings, gaps=gaps,
-                                          request_book=FakeRequestBook())
+                                          request_book=FakeRequestBook(),
+                                          growth_diary=FakeDiary(), growth_runs=FakeRuns())
     app.state.jobs = jobs
     yield TestClient(app), settings, gaps, jobs
     app.state._state.clear()
@@ -219,6 +258,62 @@ def test_reopen_a_stuck_gap_returns_it(client):
     body = response.json()
     assert body["state"] == "open" and gaps.reopened == [3]
     assert body["evidence"] == {"x": 1} and body["attempts"][0]["state"] == "failed"
+
+
+def test_get_runs_lists_them(client):
+    http, *_ = client
+    response = http.get("/growth/runs", params={"limit": 5})
+    assert response.status_code == 200
+    body = response.json()
+    assert [r["job_id"] for r in body["runs"]] == ["j2"]
+    assert body["runs"][0]["event_count"] == 1 and body["runs"][0]["cycle"] == 2
+    assert app.state.container.growth_runs.listed == [5]
+    assert http.get("/growth/runs").status_code == 200
+    assert app.state.container.growth_runs.listed[-1] == 20
+
+
+def test_runs_limit_is_bounded(client):
+    http, *_ = client
+    assert http.get("/growth/runs", params={"limit": 0}).status_code == 422
+    assert http.get("/growth/runs", params={"limit": 201}).status_code == 422
+
+
+def test_get_one_run_or_404(client):
+    http, *_ = client
+    body = http.get("/growth/runs/j2").json()
+    assert body["events"][0]["kind"] == "gap_opened"
+    assert body["llm_calls"] == {"judge": 2} and body["result"] is None
+    assert body["books"][0]["mind_phase"] is None
+    missing = http.get("/growth/runs/nope")
+    assert missing.status_code == 404
+    assert missing.json() == {"detail": "growth run 'nope' not found"}
+
+
+def test_reopening_a_gap_writes_the_diary(client):
+    http, _s, gaps, _j = client
+    gaps.gaps[3] = {**GAP, "state": "stuck", "questions": [], "attempts": []}
+    assert http.post("/growth/gaps/3/reopen").status_code == 200
+    assert app.state.container.growth_diary.written == [
+        ("", [GrowthEvent("gap_reopened", gap_id=3, data={"by": "api"})])]
+
+
+def test_a_refused_reopen_writes_nothing(client):
+    http, *_ = client
+    assert http.post("/growth/gaps/3/reopen").status_code == 409
+    assert app.state.container.growth_diary.written == []
+
+
+def test_a_gap_detail_includes_its_diary_events(client):
+    http, _s, gaps, _j = client
+    gaps.gaps[3] = {**GAP, "questions": []}
+    body = http.get("/growth/gaps/3").json()
+    assert [(e["kind"], e["gap_id"]) for e in body["events"]] == [("gap_reopened", 3)]
+
+
+def test_gap_ids_beyond_the_column_are_422(client):
+    http, *_ = client
+    assert http.get(f"/growth/gaps/{2**63}").status_code == 422
+    assert http.post(f"/growth/gaps/{2**63}/reopen").status_code == 422
 
 
 def test_a_gap_carries_origin_diagnosis_and_attempts(client):

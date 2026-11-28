@@ -177,8 +177,12 @@ class GrowthBookRepository:
                 " LEFT JOIN growth_book b ON b.attempt_id = a.id"
                 " WHERE a.cycle_id = %s AND a.book_id IS NOT NULL ORDER BY a.id",
                 (cycle_id,)).fetchall()
+            inherited = connection.execute(
+                "SELECT book_id, origin, gap_id, attempt_id, NULL, mind_phase"
+                " FROM growth_book WHERE inherited_from = %s ORDER BY book_id",
+                (cycle_id,)).fetchall()
         return [{"book_id": r[0], "origin": r[1], "gap_id": r[2], "attempt_id": r[3],
-                 "attempt_state": r[4], "mind_phase": r[5]} for r in rows]
+                 "attempt_state": r[4], "mind_phase": r[5]} for r in [*rows, *inherited]]
 
     def coverage_refusals(self) -> list[Attempt]:
         """Attempts whose ingest the coverage gate refused ("coverage 61.5% below 90%. ...")."""

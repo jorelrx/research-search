@@ -396,6 +396,14 @@ def test_the_books_of_a_cycle_carry_their_mind_phase(repos):
     assert repos.of_cycle("test-none") == []
 
 
+def test_the_books_of_an_inherit_job_are_the_ones_it_inherited(repos):
+    repos.record_book(990020, "demand", None, None, None, "pending", inherited_from="test-i1")
+    repos.record_book(990021, "demand", None, None, None, "pending", inherited_from="test-i2")
+    assert repos.of_cycle("test-i1") == [
+        {"book_id": 990020, "origin": "demand", "gap_id": None, "attempt_id": None,
+         "attempt_state": None, "mind_phase": "pending"}]
+
+
 def test_coverage_refusals_are_the_failed_attempts_refused_by_coverage(repos):
     gap = _gap()
     refused = _attempt(repos, gap, 990014)

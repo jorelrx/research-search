@@ -846,6 +846,7 @@ CREATE TABLE IF NOT EXISTS growth_event (
   data          JSONB NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS growth_event_cycle ON growth_event (cycle_job_id, id);
+CREATE INDEX IF NOT EXISTS growth_event_gap ON growth_event (gap_id, id);
 
 CREATE TABLE IF NOT EXISTS improvement_kind (kind TEXT PRIMARY KEY);
 INSERT INTO improvement_kind (kind) VALUES ('parsing'), ('chunking'), ('retrieval'), ('annotation'), ('other')

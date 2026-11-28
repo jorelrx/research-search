@@ -61,6 +61,15 @@ def test_growth_phase_three_contract() -> None:
         schemas["SearchConfigOut"]["properties"])
 
 
+def test_growth_phase_four_runs_contract() -> None:
+    paths, schemas = app.openapi()["paths"], _schemas()
+    assert {"/growth/runs", "/growth/runs/{job_id}"} <= set(paths)
+    assert {"events", "llm_calls", "books", "result"} <= set(
+        schemas["GrowthRunDetailOut"]["properties"])
+    assert "mind_phase" in schemas["GrowthRunBookOut"]["properties"]
+    assert "events" in schemas["GapDetailOut"]["properties"]
+
+
 def test_growth_phase_four_improvements_contract() -> None:
     paths, schemas = app.openapi()["paths"], _schemas()
     assert {"/improvements", "/improvements/{improvement_id}"} <= set(paths)

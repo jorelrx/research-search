@@ -40,3 +40,11 @@ class GrowthEventRepository:
                 " WHERE cycle_job_id = ANY(%s) GROUP BY cycle_job_id",
                 (list(cycle_job_ids),)).fetchall()
         return {r[0]: r[1] for r in rows}
+
+    def for_gap(self, gap_id: int, limit: int = 200) -> list[dict]:
+        with connect() as connection:
+            rows = connection.execute(
+                "SELECT id, ts, kind, gap_id, book_id, data FROM growth_event"
+                " WHERE gap_id = %s ORDER BY id LIMIT %s", (gap_id, limit)).fetchall()
+        return [{"id": r[0], "ts": r[1], "kind": r[2], "gap_id": r[3], "book_id": r[4],
+                 "data": r[5]} for r in rows]

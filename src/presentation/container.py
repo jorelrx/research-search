@@ -34,6 +34,7 @@ from application.growth.propose import ProposeImprovements
 from application.growth.record_search import RecordSearch
 from application.growth.request_book import RequestBook
 from application.growth.run_cycle import RunGrowthCycle
+from application.growth.runs import GrowthRuns
 from application.growth.search_and_judge import SearchAndJudge
 from application.growth.tune_gaps import TuneGaps
 from application.growth.tune_measure import TuneMeasure
@@ -47,22 +48,22 @@ from infrastructure.persistence.postgres.repositories.citation_repository import
     CitationRepository,
 )
 from infrastructure.persistence.postgres.repositories.gap_repository import GapRepository
-from infrastructure.persistence.postgres.repositories.growth_event_repository import (
-    GrowthEventRepository,
-)
-from infrastructure.persistence.postgres.repositories.improvement_repository import (
-    ImprovementRepository,
-)
 from infrastructure.persistence.postgres.repositories.growth_book_repository import (
     GrowthBookRepository,
+)
+from infrastructure.persistence.postgres.repositories.growth_event_repository import (
+    GrowthEventRepository,
 )
 from infrastructure.persistence.postgres.repositories.growth_ledger_repository import (
     GrowthLedgerRepository,
 )
-from infrastructure.persistence.postgres.repositories.job_repository import JobRepository
 from infrastructure.persistence.postgres.repositories.growth_settings_repository import (
     GrowthSettingsRepository,
 )
+from infrastructure.persistence.postgres.repositories.improvement_repository import (
+    ImprovementRepository,
+)
+from infrastructure.persistence.postgres.repositories.job_repository import JobRepository
 from infrastructure.persistence.postgres.repositories.search_log_repository import (
     SearchLogRepository,
 )
@@ -246,6 +247,7 @@ class Container:
     # writes; the improvement proposals stage 7 writes and drafts, and the
     # use case that writes them (and stores a person's verdict).
     growth_diary: GrowthDiary
+    growth_runs: GrowthRuns
     improvements: ImprovementRepository
     propose_improvements: ProposeImprovements
 
@@ -459,7 +461,9 @@ def build(progress: ProgressReporter | None = None,
         return current is not None and current.stage == COMPLETED and current.status == OK
 
     # The diary never fails its caller: a store outage is a warning in the log.
-    growth_diary = GrowthDiary(GrowthEventRepository())
+    growth_events = GrowthEventRepository()
+    growth_diary = GrowthDiary(growth_events)
+    growth_runs = GrowthRuns(jobs, growth_events, ledger, growth_books)
     launch = LaunchIngest(jobs=jobs, books=growth_books, ingested=already_ingested,
                           diary=growth_diary)
     # The rerun of a gap's questions is recorded (`origin = rerun`) by
@@ -579,6 +583,7 @@ def build(progress: ProgressReporter | None = None,
         active_search_config=active_search_config,
         tune_search_job=TuneSearchJob(tune_search, growth_settings, ledger, judge_factory),
         growth_diary=growth_diary,
+        growth_runs=growth_runs,
         improvements=improvements,
         propose_improvements=propose_improvements,
     )

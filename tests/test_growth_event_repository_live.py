@@ -41,6 +41,20 @@ def test_no_events_write_nothing(repo):
     assert repo.for_cycle("test-j3") == [] and repo.counts([]) == {}
 
 
+def test_events_of_a_gap_span_cycles_and_the_empty_key(repo):
+    repo.add("test-g1", [GrowthEvent("gap_opened", gap_id=987654),
+                         GrowthEvent("gap_opened", gap_id=1)])
+    repo.add("", [GrowthEvent("gap_reopened", gap_id=987654, data={"by": "api"})])
+    try:
+        got = repo.for_gap(987654)
+        assert [(r["kind"], r["data"]) for r in got] == [("gap_opened", {}),
+                                                         ("gap_reopened", {"by": "api"})]
+        assert len(repo.for_gap(987654, limit=1)) == 1 and repo.for_gap(987655) == []
+    finally:
+        with connect() as c:
+            c.execute("DELETE FROM growth_event WHERE cycle_job_id = '' AND gap_id = 987654")
+
+
 def test_an_unknown_kind_is_refused_by_the_vocabulary(repo):
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
         repo.add("test-j2", [GrowthEvent("gap_exploded")])

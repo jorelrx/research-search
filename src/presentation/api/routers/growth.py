@@ -7,19 +7,23 @@ from __future__ import annotations
 
 import dataclasses
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Path, Query, Request
 
+from domain.growth.diary import GrowthEvent
 from domain.growth.records import GAP_STATES
 from domain.jobs.job import JobKind
 from infrastructure.llm.factory import PROVIDERS
 from presentation.api.deps import get_container, get_jobs
 from presentation.api.schemas.growth import (
-    GapDetailOut, GapListOut, GrowthRequestIn, GrowthRequestOut, GrowthSettingsIn,
-    GrowthSettingsOut,
+    GapDetailOut, GapListOut, GrowthRequestIn, GrowthRequestOut, GrowthRunDetailOut,
+    GrowthRunListOut, GrowthSettingsIn, GrowthSettingsOut,
 )
 from presentation.api.schemas.jobs import JobAccepted
 
 router = APIRouter(tags=["growth"])
+
+# `gap.id` is a BIGINT: beyond it Postgres raises, so the route answers 422.
+GapId = Path(ge=1, le=2**63 - 1)
 
 
 def _out(gs) -> GrowthSettingsOut:
@@ -63,11 +67,12 @@ def gaps(request: Request, state: str | None = None,
 
 
 @router.get("/growth/gaps/{gap_id}", response_model=GapDetailOut)
-def gap(request: Request, gap_id: int) -> GapDetailOut:
-    found = get_container(request).gaps.get(gap_id)
+def gap(request: Request, gap_id: int = GapId) -> GapDetailOut:
+    container = get_container(request)
+    found = container.gaps.get(gap_id)
     if found is None:
         raise HTTPException(status_code=404, detail=f"gap {gap_id} not found")
-    return GapDetailOut(**found)
+    return GapDetailOut(**found, events=container.growth_runs.gap_events(gap_id))
 
 
 @router.post("/growth/requests", response_model=GrowthRequestOut, status_code=201)
@@ -89,8 +94,9 @@ def request_book(request: Request, body: GrowthRequestIn) -> GrowthRequestOut:
 
 
 @router.post("/growth/gaps/{gap_id}/reopen", response_model=GapDetailOut)
-def reopen_gap(request: Request, gap_id: int) -> GapDetailOut:
-    gaps = get_container(request).gaps
+def reopen_gap(request: Request, gap_id: int = GapId) -> GapDetailOut:
+    container = get_container(request)
+    gaps = container.gaps
     found = gaps.get(gap_id)
     if found is None:
         raise HTTPException(status_code=404, detail=f"gap {gap_id} not found")
@@ -98,4 +104,21 @@ def reopen_gap(request: Request, gap_id: int) -> GapDetailOut:
         raise HTTPException(
             status_code=409,
             detail=f"gap {gap_id} is {found['state']}, only stuck or closed gaps reopen")
-    return GapDetailOut(**gaps.get(gap_id))
+    # Outside any cycle, so the diary keys it by the empty job id.
+    container.growth_diary.write(
+        "", [GrowthEvent("gap_reopened", gap_id=gap_id, data={"by": "api"})])
+    return GapDetailOut(**gaps.get(gap_id),
+                        events=container.growth_runs.gap_events(gap_id))
+
+
+@router.get("/growth/runs", response_model=GrowthRunListOut)
+def runs(request: Request, limit: int = Query(20, ge=1, le=200)) -> GrowthRunListOut:
+    return GrowthRunListOut(runs=get_container(request).growth_runs.list(limit))
+
+
+@router.get("/growth/runs/{job_id}", response_model=GrowthRunDetailOut)
+def run_detail(request: Request, job_id: str) -> GrowthRunDetailOut:
+    found = get_container(request).growth_runs.get(job_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"growth run {job_id!r} not found")
+    return GrowthRunDetailOut(**found)
