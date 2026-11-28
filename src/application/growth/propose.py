@@ -82,11 +82,9 @@ class ProposeImprovements:
                 out["failed"] += 1
                 streak += 1
                 if streak >= _MAX_FAILURES_IN_A_ROW:
-                    unavailable = AnnotatorUnavailable(
+                    raise AnnotatorUnavailable(
                         f"{_MAX_FAILURES_IN_A_ROW} drafts in a row failed "
-                        f"(last: improvement {imp.id}: {exc})")
-                    unavailable.partial = out
-                    raise unavailable from exc
+                        f"(last: improvement {imp.id}: {exc})", partial=out) from exc
             else:
                 streak = 0
                 row = self.store.set_draft(imp.id, diagnosis, suggestion, writer.prompt_version,

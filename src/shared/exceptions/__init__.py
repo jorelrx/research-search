@@ -41,4 +41,12 @@ class AnnotatorUnavailable(AcervoError):
 
     No session, quota exhausted, or failing several batches in a row. The book
     stays searchable; annotation stays pending and resumes from what was saved.
+
+    `partial`, when set, is the result a loop had produced before it stopped
+    (what is already stored), so a caller that catches this around the loop
+    can still report what was done. `None`: nothing to report.
     """
+
+    def __init__(self, *args: object, partial: dict | None = None) -> None:
+        super().__init__(*args)
+        self.partial = partial
