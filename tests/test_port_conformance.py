@@ -26,7 +26,11 @@ from domain.documents.ports import (
 )
 from domain.annotation.ports import ConceptLexicon, ConceptVectorIndex
 from domain.evaluation.ports import GoldCorpus
-from domain.growth.ports import GrowthEventStore, ImprovementStore
+from domain.growth.ports import (
+    GrowthEventStore, ImprovementMirror, ImprovementStore, ImprovementWriter,
+)
+from infrastructure.growth.improvement_files import ImprovementFiles
+from infrastructure.growth.llm_improvement_writer import LLMImprovementWriter
 from domain.jobs.ports import JobStore
 from domain.retrieval.ports import SearchConfigStore
 from domain.vector_store.ports import BookVectorWriter, VectorInventory, VectorWriter
@@ -86,6 +90,8 @@ PAIRS = [
     (SearchConfigStore, SearchConfigRepository),
     (GrowthEventStore, GrowthEventRepository),
     (ImprovementStore, ImprovementRepository),
+    (ImprovementWriter, LLMImprovementWriter),
+    (ImprovementMirror, ImprovementFiles),
 ]
 
 

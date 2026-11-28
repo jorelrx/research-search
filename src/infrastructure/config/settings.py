@@ -277,6 +277,10 @@ class Settings:
     # Where generated gold for growth books goes (default: per version, under
     # `data_dir`, never in the repository's hand-written `tests/gold/`).
     growth_gold_dir_override: str = field(default_factory=lambda: _text("GROWTH_GOLD_DIR", ""))
+    # Where the markdown mirror of the improvement proposals goes (default:
+    # `docs/melhorias` in the repository).
+    growth_improvements_dir_override: str = field(
+        default_factory=lambda: _text("GROWTH_IMPROVEMENTS_DIR", ""))
 
     # Which ingestion version this process reads and writes — see
     # ACERVO_VERSION above. Validated in __post_init__.
@@ -302,6 +306,12 @@ class Settings:
         if self.growth_gold_dir_override:
             return Path(self.growth_gold_dir_override)
         return self.data_dir / "gold" / self.acervo_version / "books"
+
+    @property
+    def growth_improvements_dir(self) -> Path:
+        if self.growth_improvements_dir_override:
+            return Path(self.growth_improvements_dir_override)
+        return ROOT / "docs" / "melhorias"
 
     @property
     def llm_resolved_model(self) -> str:
