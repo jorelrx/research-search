@@ -25,6 +25,7 @@ from domain.documents.ports import (
     NoteReader,
 )
 from domain.annotation.ports import ConceptLexicon, ConceptVectorIndex
+from domain.evaluation.ports import GoldCorpus
 from domain.jobs.ports import JobStore
 from domain.vector_store.ports import BookVectorWriter, VectorInventory, VectorWriter
 from infrastructure.persistence.postgres.repositories.book_repository import (
@@ -32,6 +33,9 @@ from infrastructure.persistence.postgres.repositories.book_repository import (
 )
 from infrastructure.persistence.postgres.repositories.fragment_repository import (
     FragmentRepository,
+)
+from infrastructure.persistence.postgres.repositories.gold_corpus import (
+    PostgresGoldCorpus,
 )
 from infrastructure.persistence.postgres.repositories.ingestion_repository import (
     IngestionStateRepository,
@@ -67,6 +71,7 @@ PAIRS = [
     (BookMetadataReader, BookRepository),
     (ConceptLexicon, ConceptReader),
     (ConceptVectorIndex, ConceptVectorRepository),
+    (GoldCorpus, PostgresGoldCorpus),
 ]
 
 

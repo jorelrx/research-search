@@ -49,6 +49,7 @@ from application.evaluation.replay import (                            # noqa: E
 from application.retrieval.prepare_query import PrepareQuery          # noqa: E402
 from application.retrieval.search_acervo import SearchAcervo          # noqa: E402
 from domain.retrieval.filters import Filters                          # noqa: E402
+from infrastructure.config.search_params import replay_defaults       # noqa: E402
 from infrastructure.config.settings import settings                   # noqa: E402
 from infrastructure.persistence.postgres.repositories.passage_hydration_repository import (  # noqa: E402,E501
     PassageHydrationRepository,
@@ -199,20 +200,10 @@ class CachingReranker:
         return [self.cache[self._key(question, t)] for t in texts]
 
 
-def _defaults(s) -> ReplayDefaults:
-    """The eight search settings a replay runs under, read off `settings()`."""
-    return ReplayDefaults(
-        weights=s.weights, rrf_k=s.rrf_k, strategy_limit=s.strategy_limit,
-        strategy_timeout=s.strategy_timeout, default_top=s.default_top,
-        rerank_candidates=s.rerank_candidates,
-        rerank_min_top_score=s.rerank_min_top_score,
-        sparse_min_top_score=s.sparse_min_top_score)
-
-
 def build(config: dict, rankings: dict, hydrator, reranker) -> SearchAcervo:
     s = settings()
     return replay_search(
-        rankings, config["strategies"], _defaults(s), hydrator,
+        rankings, config["strategies"], replay_defaults(s), hydrator,
         weights=config.get("weights"),
         sparse_floor=(s.sparse_min_top_score if config.get("sparse_floor", True)
                       else None),
