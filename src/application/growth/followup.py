@@ -78,7 +78,7 @@ class GrowthFollowup:
             # already acted. A completed attempt left unchecked is rechecked
             # by the cycle's step 0, never here.
             return {"attempt": attempt.id, "note": "already followed"}
-        job =self.jobs.get(params["ingest_job_id"])
+        job = self.jobs.get(params["ingest_job_id"])
         if job is None or job.state not in TERMINAL_STATES:
             return self._wait(attempt, params)
         if job.state == JobState.COMPLETED:
