@@ -442,3 +442,54 @@ curl -s localhost:8001/growth/gaps/1
 O ciclo vem desligado (`enabled` falso); `POST /growth/run` roda um agora e
 devolve um job para acompanhar em `GET /jobs/{id}`. O juiz usa a LLM
 configurada e gasta cota: `judge_sample` limita quantas buscas por ciclo.
+
+## 14. O crescimento: trazer livros
+
+Com as lacunas medidas, o mesmo ciclo diagnostica cada uma (o acervo não tem a
+resposta, ou tem e a busca a enterrou) e, para as que faltam, um bibliotecário
+LLM escolhe um livro no Gutendex. O ciclo só enfileira: um `ingest` e, logo
+atrás, um `growth_followup` que confere se a lacuna fechou; no fim, um
+`growth_mind` anota e relaciona os livros novos. Acompanhe tudo em
+`GET /jobs`:
+
+```bash
+curl -s -X PATCH localhost:8001/growth/settings \
+  -H "content-type: application/json" \
+  -d '{"daily_limit": 1, "max_book_attempts": 3, "max_llm_calls": 80,
+       "diagnose_questions": 3, "invent_every": 3, "invent_count": 5}'
+curl -s -X POST localhost:8001/growth/run
+curl -s "localhost:8001/jobs?kind=growth_followup&limit=5"
+curl -s "localhost:8001/growth/gaps?state=diagnosed"
+curl -s "localhost:8001/growth/gaps?state=stuck"
+```
+
+Para pedir um livro você mesmo — ele passa na frente de todas as lacunas, não
+conta no `daily_limit` e já é anotado no ingest:
+
+```bash
+curl -s -X POST localhost:8001/growth/requests \
+  -H "content-type: application/json" \
+  -d '{"description": "Alice e a toca do coelho", "run_now": true}'
+```
+
+Uma lacuna que esgotou `max_book_attempts` sem fechar vira `stuck`; uma
+`stuck` ou `closed` volta à fila com:
+
+```bash
+curl -s -X POST localhost:8001/growth/gaps/7/reopen
+```
+
+O bibliotecário e o inventor de perguntas têm provider e modelo próprios
+(`librarian_provider`/`librarian_model`, `inventor_provider`/`inventor_model`;
+vazio herda `RESEARCH_LLM_PROVIDER`). Juiz, bibliotecário e inventor gastam do
+mesmo `max_llm_calls` por ciclo; esgotado, o ciclo para onde está e termina
+`completed` com a nota `budget exhausted`.
+
+Para ver o laço inteiro sem gastar cota nem tocar a rede, numa instância
+descartável:
+
+```powershell
+$env:ACERVO_VERSION='0.0.98'; $env:API_PORT='8098'; $env:PYTHONPATH='src;tools'
+python tools/test_instance.py up
+python tools/growth_rehearsal.py --request "Alice e a toca do coelho" --daily-limit 1
+```

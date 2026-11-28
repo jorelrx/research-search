@@ -143,6 +143,8 @@ GET      /divisions/search
 GET      /fragments
 GET      /growth/gaps
 GET      /growth/gaps/{gap_id}
+POST     /growth/gaps/{gap_id}/reopen
+POST     /growth/requests
 POST     /growth/run
 GET      /growth/settings
 PATCH    /growth/settings
@@ -825,11 +827,14 @@ inteiros, e grava a planilha com `"human": null`. Uma pessoa preenche `agree` ou
 `disagree` em cada item; o segundo dá a concordância geral e por relação, e
 sai com código 1 enquanto faltar julgamento. Corte da Fase 3: ≥ 80%.
 
-## O crescimento (Fase 1: a medida)
+## O crescimento (Fases 1 e 2)
 
 Cada busca é registrada; um juiz LLM (só dentro do job) e o aviso de quem
-buscou dizem se ela serviu; as ruins viram lacunas. Ver `CLAUDE.md`, "O
-crescimento". Nada aqui ingere livros.
+buscou dizem se ela serviu; as ruins viram lacunas. O ciclo diário diagnostica
+cada lacuna e, para as que o acervo não cobre, enfileira o ingest de um livro
+escolhido no Gutendex por um bibliotecário LLM — no máximo `daily_limit` por
+dia, com um orçamento de `max_llm_calls` por ciclo. Ver `CLAUDE.md`, "O
+crescimento".
 
 ### `GET /search` — agora devolve `search_id`
 
@@ -869,17 +874,75 @@ Campos: `enabled` (falso por padrão), `daily_at` (HH:MM local), `judge_sample`,
 herda `RESEARCH_LLM_PROVIDER`/`RESEARCH_LLM_MODEL`). O que ficar de fora
 mantém o valor; valor inválido é 422 e nada muda.
 
+Os campos da Fase 2:
+
+```bash
+curl -s -X PATCH localhost:8001/growth/settings \
+  -H "content-type: application/json" \
+  -d '{"daily_limit": 1, "max_book_attempts": 3, "invent_every": 3,
+       "invent_count": 5, "diagnose_questions": 3,
+       "librarian_provider": "", "librarian_model": "",
+       "inventor_provider": "", "inventor_model": ""}'
+```
+
+| campo | padrão | faixa | o que controla |
+|---|---|---|---|
+| `daily_limit` | 1 | 0–20 | livros que o crescimento traz por dia (pedido do usuário não conta) |
+| `max_book_attempts` | 3 | 1–20 | livros tentados antes de a lacuna virar `stuck` |
+| `invent_every` | 3 | 1–365 | o inventor roda a cada N ciclos (ou quando as citações não rendem) |
+| `invent_count` | 5 | 0–20 | perguntas inventadas por vez (0 desliga o inventor) |
+| `diagnose_questions` | 3 | 1–10 | perguntas por lacuna no diagnóstico |
+| `librarian_provider`/`librarian_model` | `""` | | o bibliotecário (vazio herda) |
+| `inventor_provider`/`inventor_model` | `""` | | o inventor (vazio herda) |
+
 ### `POST /growth/run` — um ciclo agora
 
 ```bash
 curl -s -X POST localhost:8001/growth/run
 ```
 
-202 com `job_id`; acompanhe em `GET /jobs/{id}`. Etapas: `1/3 import backlog`,
-`2/3 judge sample`, `3/3 group gaps`. Não reserva o dia do relógio. A fila
-herdada (`dados/unanswered_questions.txt`, `dados/respostas_ruins.jsonl`) é
-importada uma vez só por versão; depois a etapa 1 devolve
-`"already_imported": true`.
+202 com `job_id`; acompanhe em `GET /jobs/{id}`. Etapas: `1/5 import backlog`,
+`2/5 judge sample`, `3/5 group gaps`, `4/5 diagnose`, `5/5 grow`. Não reserva
+o dia do relógio. A fila herdada (`dados/unanswered_questions.txt`,
+`dados/respostas_ruins.jsonl`) é importada uma vez só por versão; depois a
+etapa 1 devolve `"already_imported": true`.
+
+O ciclo não ingere dentro dele: a etapa 5 enfileira, para cada livro escolhido,
+um `ingest` (`params.annotate=false`, ou `true` num pedido do usuário) e um
+`growth_followup`, que roda depois na fila, confere se a lacuna fechou e, se o
+ingest falhou, tenta o próximo candidato. O último ato é enfileirar um
+`growth_mind` (anotar, resolver conceitos, relacionar e projetar os livros
+novos). O resultado do ciclo:
+
+```json
+{"cycle": 3,
+ "backlog": {"imported": 0, "skipped": 0, "already_imported": true},
+ "judge": {"judged": 20, "failed": 0, "served": 0, "partial": 0, "unserved": 20},
+ "gaps": {"assigned": 4, "created": 16},
+ "diagnose": {"diagnosed": 16, "missing": 16, "misranked": 0, "failed": 0},
+ "grow": {"rechecked": 0, "launched": [11, 1658], "no_candidate": [], "stuck": [],
+          "failed": 0, "citation": null, "invented": null},
+ "budget": {"limit": 80, "used": 38},
+ "mind_job_id": "6f1c0e2a9b11"}
+```
+
+(exemplo ilustrativo). Uma etapa que não rodou não tem chave: com o orçamento
+esgotado numa etapa, o ciclo grava `"note": "budget exhausted"` e para ali.
+`mind_job_id` falta quando já havia um `growth_mind` na fila.
+
+### `POST /growth/requests` — pedir um livro
+
+```bash
+curl -s -X POST localhost:8001/growth/requests \
+  -H "content-type: application/json" \
+  -d '{"description": "Alice e a toca do coelho", "run_now": true}'
+```
+
+201 `{"gap_id": 7, "job_id": "..."}`: uma lacuna de origem `user`, já
+diagnosticada `missing`, à frente de todas na fila. `run_now` enfileira um
+`growth_cycle` (senão `job_id` é `null`). O livro trazido para ela não conta
+no `daily_limit` e é anotado no próprio ingest. `description` de 3 a 2000
+caracteres; sem letra nem dígito é 422.
 
 ### `GET /growth/gaps` e `GET /growth/gaps/{id}`
 
@@ -888,8 +951,23 @@ curl -s "localhost:8001/growth/gaps?state=open&limit=50"
 curl -s localhost:8001/growth/gaps/1
 ```
 
-`state`: `open`, `diagnosed`, `closed` ou `stuck` (outro valor é 422). O
-detalhe traz as perguntas da lacuna; id inexistente é 404.
+`state`: `open`, `diagnosed`, `closed` ou `stuck` (outro valor é 422). Cada
+lacuna traz `origin` (`demand`, `invented`, `user`), `diagnosis` (`missing`,
+`misranked` ou `null`) e `book_attempts`. O detalhe traz as perguntas (com a
+`origin` da busca, o aviso e o veredito do juiz), a `evidence` do diagnóstico
+e as tentativas de livro (`book_id`, `state`, `reason`, `outcome`,
+`served`/`total`); id inexistente é 404.
+
+### `POST /growth/gaps/{id}/reopen` — reabrir uma lacuna
+
+```bash
+curl -s -X POST localhost:8001/growth/gaps/7/reopen
+```
+
+Só uma lacuna `stuck` ou `closed` reabre (outro estado é 409; id inexistente,
+404). Volta a `open` (a do usuário, a `diagnosed`/`missing`) com
+`book_attempts` zerado; os livros já tentados continuam fora. Devolve o
+detalhe da lacuna.
 
 ## Jobs (`GET`/`DELETE /jobs...`)
 
@@ -908,7 +986,7 @@ mesmo:
 | parâmetro | valores | o que restringe |
 |---|---|---|
 | `state` | `queued`, `running`, `completed`, `failed`, `cancelled` | o estado |
-| `kind` | `ingest`, `reindex`, `backfill`, `link`, `graph_rebuild`, `annotate`, `annotate_backfill` | o tipo de trabalho |
+| `kind` | `ingest`, `reindex`, `backfill`, `link`, `graph_rebuild`, `annotate`, `annotate_backfill`, `resolve_concepts`, `relate`, `relate_backfill`, `project_mind`, `growth_cycle`, `growth_followup`, `growth_mind` | o tipo de trabalho |
 | `book_id` | um id de livro | os jobs daquele livro |
 
 ```bash

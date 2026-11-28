@@ -38,3 +38,12 @@ def test_tracked_openapi_matches_the_app() -> None:
     tracked = json.loads((ROOT / "openapi.json").read_text(encoding="utf-8"))
     assert tracked == app.openapi(), (
         "openapi.json is stale: regenerate it (CLAUDE.md, Comandos)")
+
+
+def test_growth_phase_two_contract() -> None:
+    schemas, paths = _schemas(), app.openapi()["paths"]
+    assert "/growth/requests" in paths and "/growth/gaps/{gap_id}/reopen" in paths
+    assert {"origin", "diagnosis", "book_attempts"} <= set(schemas["GapOut"]["properties"])
+    assert {"daily_limit", "max_book_attempts", "invent_every", "invent_count",
+            "diagnose_questions", "librarian_provider", "inventor_provider"} <= set(
+        schemas["GrowthSettingsOut"]["properties"])
