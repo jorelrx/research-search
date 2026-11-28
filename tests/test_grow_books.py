@@ -94,6 +94,9 @@ class FakeBooks:
     def failed_books(self):
         return set()
 
+    def pending_books(self):
+        return set()
+
     def start_attempt(self, a):
         self.started.append(a)
         return len(self.started)

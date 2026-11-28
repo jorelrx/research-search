@@ -43,7 +43,10 @@ class ChooseBook:
     max_candidates: int = 10
 
     def _excluded(self, exclude: set[int]) -> set[int]:
-        return set(exclude) | set(self.ingested()) | self.books.failed_books()
+        """The caller's, the acervo's, the books whose ingest failed because of
+        them, and the books an attempt is still bringing in (for any gap)."""
+        return (set(exclude) | set(self.ingested()) | self.books.failed_books()
+                | self.books.pending_books())
 
     def shortlist(self, terms: list[str], exclude: set[int],
                   author: str | None = None) -> Shortlist:

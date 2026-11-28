@@ -13,11 +13,13 @@ from infrastructure.persistence.postgres.connection import connect
 _COLUMNS = ("id", "gap_id", "book_id", "origin", "state", "reason", "shortlist", "questions",
             "cycle_id", "ingest_job_id", "followup_job_id", "error", "preexisting")
 
-# An attempt is pending only while its ingest job is alive: an ingest cancelled
-# by hand must not hold a slot forever.
+# A pending attempt is live while its ingest has not failed nor been cancelled:
+# an ingest cancelled by hand must not hold a slot forever, and one that
+# completed still holds it until its followup records the book (the daily
+# limit and the gap would otherwise not see it in between).
 _LIVE = """
     FROM growth_attempt a JOIN job j ON j.id = a.ingest_job_id
-   WHERE a.state = 'pending' AND j.state IN ('queued', 'running')"""
+   WHERE a.state = 'pending' AND j.state NOT IN ('failed', 'cancelled')"""
 
 
 def _candidate(d: dict) -> Candidate:
@@ -105,6 +107,13 @@ class GrowthBookRepository:
             rows = connection.execute(
                 "SELECT book_id FROM growth_attempt"
                 " WHERE state = 'failed' AND book_id IS NOT NULL").fetchall()
+        return {r[0] for r in rows}
+
+    def pending_books(self) -> set[int]:
+        """The books of live attempts, any origin: none is a candidate again."""
+        with connect() as connection:
+            rows = connection.execute(
+                "SELECT a.book_id" + _LIVE + " AND a.book_id IS NOT NULL").fetchall()
         return {r[0] for r in rows}
 
     def pending_counted(self) -> int:

@@ -27,11 +27,15 @@ class FakeFinder:
 
 
 class FakeBooks:
-    def __init__(self, failed=()):
+    def __init__(self, failed=(), pending=()):
         self._failed = set(failed)
+        self._pending = set(pending)
 
     def failed_books(self):
         return set(self._failed)
+
+    def pending_books(self):
+        return set(self._pending)
 
 
 class FakeLedger:
@@ -57,8 +61,8 @@ class FakeLibrarian:
         return candidates[0].book_id, "because"
 
 
-def choose(finder, ingested=(), failed=()):
-    return ChooseBook(finder, lambda: list(ingested), FakeBooks(failed))
+def choose(finder, ingested=(), failed=(), pending=()):
+    return ChooseBook(finder, lambda: list(ingested), FakeBooks(failed, pending))
 
 
 def test_the_shortlist_excludes_ingested_failed_and_tried_books():
@@ -66,6 +70,15 @@ def test_the_shortlist_excludes_ingested_failed_and_tried_books():
     result = choose(finder, ingested=[1], failed={2}).shortlist(["t"], {3})
     assert [c.book_id for c in result.candidates] == [4]
     assert (result.matched, result.failed_terms) == (4, 0)
+
+
+def test_a_book_with_a_live_attempt_is_no_candidate():
+    """Another gap's ingest of it is still on its way: a second launch would
+    only be skipped, or worse, counted twice."""
+    finder = FakeFinder({"t": [row(1), row(2)]})
+    chooser = choose(finder, pending={1})
+    assert [c.book_id for c in chooser.shortlist(["t"], set()).candidates] == [2]
+    assert [c.book_id for c in chooser.remaining([cand(1), cand(2)], set())] == [2]
 
 
 def test_a_term_that_fails_is_skipped():

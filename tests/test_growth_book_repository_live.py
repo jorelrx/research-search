@@ -130,6 +130,32 @@ def test_pending_counts_only_live_ingests_and_never_user_ones(repos):
     assert repos.has_pending(gap) is True  # the user attempt is still live
 
 
+def test_a_completed_ingest_awaiting_its_followup_still_holds_its_slot(repos):
+    """Between the ingest's end and its followup the attempt is still pending:
+    the daily limit and the gap must still see it."""
+    gap = _gap()
+    before = repos.pending_counted()
+    a = _attempt(repos, gap, 990001)
+    repos.attach_jobs(a, ingest_job_id=_job("test-growth-1", "completed"))
+    assert repos.pending_counted() == before + 1
+    assert repos.has_pending(gap) is True
+    assert 990001 in repos.pending_books()
+    with connect() as c:
+        c.execute("UPDATE job SET state = 'failed' WHERE id = 'test-growth-1'")
+    assert repos.pending_counted() == before
+    assert repos.has_pending(gap) is False and 990001 not in repos.pending_books()
+
+
+def test_pending_books_are_the_books_of_live_attempts_of_any_origin(repos):
+    gap = _gap()
+    a = _attempt(repos, gap, 990001, origin="user")
+    repos.attach_jobs(a, ingest_job_id=_job("test-growth-1", "running"))
+    done = _attempt(repos, gap, 990002)
+    repos.attach_jobs(done, ingest_job_id=_job("test-growth-2", "completed"))
+    repos.finish_attempt(done, "completed")
+    assert {990001} == {b for b in repos.pending_books() if b >= 990000}
+
+
 def test_a_cancelled_ingest_holds_no_slot(repos):
     gap = _gap()
     a = _attempt(repos, gap, 990001)
