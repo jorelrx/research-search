@@ -997,8 +997,9 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   ciclo vale para o próximo. O resultado:
   `{"cycle": n, "backlog": {imported, skipped, failed}, "judge": {judged,
   failed, served, partial, unserved}, "gaps": {assigned, created},
-  "diagnose": {diagnosed, missing, misranked, failed}, "grow": {rechecked,
-  launched, no_candidate, stuck, failed, citation, invented}, "budget":
+  "diagnose": {diagnosed, missing, misranked, failed, reserved?}, "grow":
+  {rechecked, launched, no_candidate, stuck, failed, citation, invented},
+  "budget":
   {limit, used}, "mind_job_id"}` (com a fila já importada, `backlog` é
   `{imported: 0, skipped: 0, already_imported: true}`). **Uma etapa que não
   rodou não tem chave**: quando uma etapa devolve `budget_exhausted: true`, o
@@ -1022,6 +1023,14 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   **As buscas do diagnóstico não são gravadas** em `search_log` (R4):
   chamam o `SearchAcervo` direto, sem `RecordSearch`, e os vereditos ficam em
   `gap.evidence` (`{"relevant": [...], "questions": [search_id...]}`).
+  **A reserva da etapa 5** (`GROW_RESERVE = 15`,
+  `application/growth/diagnose_gaps.py`): antes de cada juízo, se o orçamento
+  do ciclo tem `GROW_RESERVE` chamadas ou menos sobrando, o diagnóstico para,
+  deixa a lacuna da vez `open` e devolve `"reserved": true` — **não**
+  `budget_exhausted`, então o ciclo segue para `5/5 grow`, que pode gastar a
+  reserva (pedido do usuário, conferência adiada, bibliotecário). Com o
+  orçamento já na reserva ao começar, não diagnostica nada. Sem isso, uma fila
+  de lacunas abertas consumia o orçamento inteiro e a etapa 5 nunca rodava.
 - **Busca quebrada** (`application/growth/search_and_judge.py`). Uma regra só
   dentro de `application/growth`, `search_is_broken`: toda estratégia
   configurada avisou e nenhuma passagem voltou — a mesma do contrato 503 de
@@ -1039,10 +1048,12 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   caracteres, sem repetição. `ChooseBook.shortlist` busca cada termo pelo
   `discover` do Gutendex (com o cache em disco, `GutendexFinder`) e monta os
   candidatos: só livro com formato HTML (o único que o parser lê), fora os
-  ingeridos, os já tentados para a lacuna e **os de ingest que falhou para
+  ingeridos, os já tentados para a lacuna (fora as tentativas `error`, que
+  são transitórias), **os de ingest que falhou por causa do livro para
   qualquer lacuna** (D-g, `GrowthBooks.failed_books`: a recusa de cobertura se
-  repetiria), ordenados por quantos termos os acharam e depois
-  `download_count`; os 10 primeiros vão a `choose(questions, candidates)`, que
+  repetiria) e os que uma tentativa viva de qualquer lacuna ainda está
+  trazendo (`GrowthBooks.pending_books`), ordenados por quantos termos os
+  acharam e depois `download_count`; os 10 primeiros vão a `choose(questions, candidates)`, que
   devolve `book_id` e uma linha de motivo. **Um candidato só é escolhido sem
   chamar o modelo** (`reason = "only candidate"`, D-f); um `book_id` fora da
   lista é `ValueError` e a lacuna é pulada no ciclo, nada ingerido. Provider e
@@ -1057,18 +1068,29 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   contam na sequência de 3 falhas seguidas do bibliotecário** (que para o job
   como `AnnotatorUnavailable`): dizem do Gutendex, não do modelo. Custo
   aceito: um termo que sempre levanta mantém a lacuna ou o autor em retentativa.
+  O mesmo vale para o ingest: um HTML que não baixou (`HTML unavailable`, o
+  que uma queda levanta) termina a tentativa `error`, nunca `failed` (ver o
+  par `ingest` + `growth_followup` abaixo), então o livro não entra em
+  `failed_books` e nenhum candidato é queimado durante a queda.
 - **`5/5 grow`** (`GrowBooks`), cada passo lendo o que o anterior deixou:
   0. **conferências adiadas** (D-h): toda tentativa `completed` com
      `checked = false` é conferida de novo antes de escolher livro; lacuna
      ainda aberta depois disso é assentada (`stuck` em `max_book_attempts`);
+     **lacuna cuja conferência foi adiada de novo não recebe livro novo neste
+     ciclo** (o livro que já entrou pode fechá-la);
   1. **vagas**: `daily_limit` menos os livros de crescimento de hoje menos os
-     ingests de crescimento ainda pendentes;
+     ingests de crescimento ainda pendentes (`pending_counted`, inclusive o
+     ingest concluído que espera o seu followup);
   2. **demanda**: cada lacuna da fila (`GapStore.queue`: `diagnosed` +
      `missing`, na ordem de prioridade) recebe termos, lista e escolha; lacuna
      com tentativa pendente é pulada; **lacuna do usuário não ocupa vaga**;
   3. **citação** (6.7.1), só com vaga sobrando e nenhum livro contado lançado;
   4. **inventor** (6.7.2), quando a citação não rendeu nada ou a cada
-     `invent_every` ciclos (`growth_state(cycles, last_invented)`, D-i).
+     `invent_every` ciclos (`growth_state(cycles, last_invented)`, D-i). Uma
+     falha que não é cota, orçamento nem cancelamento (resposta malformada,
+     erro de banco) vira `invented = {"failed": "<erro>"}`, vai para o log e o
+     ciclo segue; `last_invented` é gravado mesmo assim, para um inventor
+     quebrado não tentar de novo a cada ciclo.
   Nada é ingerido dentro do job: `LaunchIngest` grava a tentativa
   (`growth_attempt`, com a lista de candidatos e as perguntas) e enfileira o
   par abaixo. **Sem candidato gasta uma tentativa** (D-c, `state =
@@ -1083,23 +1105,44 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   depois do seu ingest. `GrowthFollowup` (`application/growth/followup.py`,
   etapa `1/1 follow up`) lê o estado terminal do ingest:
   - `completed`: tentativa `completed`, livro gravado em `growth_book` e lacuna
-    conferida; ainda aberta, é assentada. **Ingest `skipped`** (o livro entrou
-    por outro caminho entre a escolha e o ingest, D-j): tentativa `completed`
-    sem `growth_book`, sem `add_book_attempt`, e a conferência roda mesmo
-    assim (o livro está no acervo e pode fechar a lacuna);
-  - `failed`: tentativa `failed`, e o próximo candidato da mesma lista vai a
-    `choose` e ganha o seu `ingest`+`growth_followup`, no máximo `MAX_CHAIN =
-    3` vezes seguidas, do orçamento do mesmo ciclo; um ingest que falhou não
-    conta no limite. **Quando lança essa cadeia, o followup enfileira também um
+    conferida; ainda aberta, é assentada. Livro do usuário cuja etapa 7 teve
+    fragmentos falhados entra `pending`, não `annotated` (a regra do
+    `growth_mind`). **Ingest `skipped`** é D-j (o livro entrou por outro
+    caminho: tentativa `completed` sem `growth_book`, sem `add_book_attempt`,
+    e a conferência roda mesmo assim, porque o livro está no acervo e pode
+    fechar a lacuna) **só quando `growth_attempt.preexisting`** — o
+    `LaunchIngest` grava se o `ingestion` do livro já estava `completed` no
+    lançamento. Sem isso, é este ingest terminando depois de um restart (o
+    livro fica `completed` antes da etapa 6, e o ingest re-enfileirado pula):
+    tratado como `completed`, com `growth_book`, tentativa contada e mente
+    `pending`;
+  - `failed` **por causa do livro** (`domain.growth.books.failed_attempt_state`,
+    a única classificação, sobre o `job.error`: `InsufficientCoverage` —
+    `coverage N% below M%` — ou o `ValueError` `has no indexable fragments`):
+    tentativa `failed`, o livro entra em `failed_books`, e o próximo candidato
+    da mesma lista vai a `choose` e ganha o seu `ingest`+`growth_followup`, no
+    máximo `MAX_CHAIN = 3` vezes seguidas, do orçamento do mesmo ciclo; um
+    ingest que falhou não conta no limite;
+  - `failed` por qualquer outra coisa (rede, Gutendex, Qdrant, Postgres):
+    tentativa `error` (estado transitório, vocabulário `attempt_state`), fora
+    de `failed_books` e de `tried_for_gap`, **sem cadeia** (o próximo
+    candidato falharia igual agora), e a lacuna continua elegível no próximo
+    ciclo. **Quando lança essa cadeia, o followup enfileira também um
     `growth_mind` se nenhum estiver na fila** (P8) — se o `growth_mind` do
     ciclo ainda está na fila, ele está à frente do ingest encadeado na FIFO, e
     a mente desse livro espera o ciclo do dia seguinte;
   - não terminal (um restart re-enfileirou o ingest atrás dele): o followup se
     re-enfileira, no máximo `MAX_FOLLOWUP_WAITS = 3` vezes, e depois marca a
-    tentativa `failed` (`ingest did not finish`). `attach_jobs` com string
+    tentativa `error` (`ingest did not finish`). `attach_jobs` com string
     vazia deixa a coluna como está, então o id do ingest nunca se perde;
-  - `cancelled`: tentativa `failed`, nada segue.
-  Nada roda contra um livro cujo ingest não terminou `completed`.
+  - `cancelled`: tentativa `error` (quem cancelou decidiu sobre esta
+    execução, não sobre o livro), nada segue.
+  Nada roda contra um livro cujo ingest não terminou `completed`. **O
+  followup é idempotente**: com a tentativa já fora de `pending` (um
+  `requeue_running` o rodou de novo depois de um restart) ele devolve
+  `{"attempt": id, "note": "already followed"}` e não faz nada — nem um
+  segundo `add_book_attempt`, nem uma segunda cadeia. Uma tentativa
+  `completed` que ficou sem conferência é o passo 0 do próximo ciclo.
 - **Fechamento, `stuck`, reabertura, prioridade** (6.4). `CheckGap`
   re-executa as perguntas distintas da lacuna (gravadas como `rerun`, com
   `params.of` = a busca original) e as rejulga; pergunta com aviso `useful` do
@@ -1111,9 +1154,13 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   `stuck` (`CheckGap.settle` é a costura onde a Fase 3 põe o ajuste antes do
   `stuck`). `POST /growth/gaps/{id}/reopen` reabre uma `stuck` ou `closed`
   (409 em outro estado); uma pergunta ruim nova que o agrupamento junta a uma
-  `stuck` também a reabre. **Reabrir zera `book_attempts`** (D-e) e volta a
-  lacuna a `open` (a do usuário, a `diagnosed`/`missing`); os livros já
-  tentados continuam excluídos. Prioridade da fila (`gap_priority`): as do
+  `stuck` também a reabre — **só tráfego** (`demand`): uma pergunta inventada
+  nunca cai numa lacuna `stuck` (`GroupGaps.place(origin="invented")` tira
+  as `stuck` dos centroides, `GapCentroid.state`), para o inventor não zerar
+  as tentativas dela. **Reabrir zera `book_attempts`** (D-e), limpa
+  `evidence` e `diagnosed_at` e volta a lacuna a `open` (a do usuário, a
+  `diagnosed`/`missing`, com `diagnosed_at` de agora); os livros já tentados
+  continuam excluídos. Prioridade da fila (`gap_priority`): as do
   usuário primeiro, depois mais perguntas distintas, depois ter aviso de
   cliente, depois a mais antiga.
 - **Citações e o inventor `q1`** (R6). Sem demanda: os autores citados
@@ -1136,8 +1183,11 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   um, projeta o grafo **uma vez**. `mind_phase` anda `pending → annotated →
   related → projected` e é gravada assim que alcançada: parar por cota mantém
   o feito e o próximo run retoma (a anotação retoma pela própria identidade).
-  Livro com fragmentos falhados fica `pending`; Neo4j fora deixa os livros
-  `related`. `AnnotatorUnavailable` e `JobCancelled` sobem; outro erro vai
+  Livro com fragmentos falhados fica `pending` (e com pares falhados na
+  relação, `annotated`), com a contagem em `failed` (`{book_id: "3 fragments
+  failed"}`); Neo4j fora deixa os livros `related`. Livro de `growth_book`
+  que não está mais no acervo (removido à mão) é pulado e listado em
+  `missing`. `AnnotatorUnavailable` e `JobCancelled` sobem; outro erro vai
   para `failed`. Sem teto próprio de orçamento. Livro do usuário já chega
   `annotated` (a etapa 7 do ingest dele rodou).
 - **Orçamento por ciclo, persistido** (R7, D-a, D-b). Um contador só,
@@ -1145,7 +1195,8 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   role, calls)`, `role ∈ judge|librarian|inventor` — o ciclo e os followups
   que ele enfileirou (que chamam juiz e bibliotecário depois do ciclo
   terminar) gastam do mesmo, e um restart não o zera. Ordem de consumo: o juiz
-  da amostra primeiro, depois diagnóstico, bibliotecário, inventor.
+  da amostra primeiro, depois diagnóstico (até a reserva `GROW_RESERVE`),
+  bibliotecário, inventor.
   `LlmBudget.spend` recusa antes de gravar; esgotar não é exceção para o job:
   cada caso de uso captura `BudgetExhausted`, para o laço e devolve
   `"budget_exhausted": true`. Juízo por regra (busca sem passagem) e escolha
@@ -1154,14 +1205,18 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
 - **`daily_limit` e o que conta** (R3). O limite conta as linhas de
   `growth_book(book_id, origin, gap_id, attempt_id, completed_day,
   mind_phase)` com `origin <> 'user'` e `completed_day` = hoje (data local),
-  **mais** os ingests de crescimento ainda pendentes (tentativa `pending` com o
-  ingest `queued`/`running`): um `POST /growth/run` e o ciclo do relógio no
-  mesmo dia não passam do limite. `origin ∈ demand|citation|invented|user`.
+  **mais** os ingests de crescimento ainda pendentes (tentativa `pending` cujo
+  ingest não falhou nem foi cancelado — um ingest concluído que espera o seu
+  followup ainda conta): um `POST /growth/run` e o ciclo do relógio no
+  mesmo dia não passam do limite. O mesmo critério de "viva" vale para
+  `has_pending` e `pending_books`. `origin ∈ demand|citation|invented|user`.
   O livro do usuário não conta, nem um ingest que falhou, nem um `skipped`.
 - **`POST /growth/requests`** (R10, `RequestBook`). `{"description": str
   (3–2000), "run_now": bool}` busca a descrição uma vez (`origin = request`,
   a linha de base) e cria uma lacuna de origem `user` já `diagnosed` como
-  `missing` — prioridade máxima, sem diagnóstico. 201 `{gap_id, job_id}`;
+  `missing` — prioridade máxima, sem diagnóstico. Uma busca de base quebrada
+  (`search_is_broken`) é gravada como 503 e a lacuna é criada assim mesmo (a
+  palavra do usuário é o diagnóstico). 201 `{gap_id, job_id}`;
   `run_now` enfileira um `growth_cycle` (`job_id`, senão `null`). 422 sem
   letra nem dígito; 503 se a busca não pôde ser gravada. O livro ingerido para
   ela tem origem `user`: **não conta no limite e a etapa 7 roda** (anotado no
@@ -1173,10 +1228,12 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   origens `invented`, `request`, `rerun`, só `api`/`backlog` alimentam
   juiz e agrupamento; D-e reabrir zera `book_attempts`, tentados continuam
   excluídos; D-f candidato único sem chamar o modelo; D-g livro com ingest
-  falhado excluído para todas as lacunas; D-h conferência adiada
+  falhado **por causa dele** excluído para todas as lacunas (falha
+  transitória é `error` e não exclui); D-h conferência adiada
   (`checked = false`) refeita no passo 0 do próximo ciclo; D-i cadência do
-  inventor em `growth_state`; D-j ingest `skipped` termina a tentativa
-  `completed` sem `growth_book`.
+  inventor em `growth_state`; D-j ingest `skipped` de um livro que já estava
+  no acervo no lançamento (`preexisting`) termina a tentativa `completed` sem
+  `growth_book`.
 
 ### Rotas e ajustes
 
@@ -1220,7 +1277,9 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   inventor devolve uma pergunta fixa), o buscador por `CachedFinder` (só as
   linhas de `.cache_gutendex/<id>.json` com `<id>-h.html` ao lado), e a
   anotação, resolução, relação e projeção por gravadores. Bloqueia os hosts
-  do Gutendex, do Gutenberg e dos providers LLM no processo todo. `--seed`
+  do Gutendex, do Gutenberg e dos providers LLM no processo todo, **nas
+  chamadas feitas por `requests`** (remenda `HTTPAdapter.send`): uma chamada
+  por `urllib` ou outro cliente HTTP passaria pela guarda. `--seed`
   (1656 por padrão) ingere um livro fora do crescimento antes, para que as
   buscas tenham passagem a julgar. Esvazia a fila com o `JobWorker` real e
   imprime cada job e as tabelas do crescimento.

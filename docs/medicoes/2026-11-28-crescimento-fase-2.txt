@@ -14,7 +14,9 @@ O QUE NÃO FOI EXERCITADO
     (growth_book.mind_phase) foram exercitadas, não o trabalho delas.
   - O Gutendex não foi tocado: o buscador é o CachedFinder (só as 21 linhas de
     .cache_gutendex/<id>.json com <id>-h.html ao lado), e o processo recusa os
-    hosts gutendex.com, gutenberg.org, chatgpt.com, openai.com e anthropic.com.
+    hosts gutendex.com, gutenberg.org, chatgpt.com, openai.com e anthropic.com
+    nas chamadas feitas por `requests` (a guarda remenda HTTPAdapter.send; uma
+    chamada por urllib ou outro cliente HTTP passaria por ela).
     O único acesso externo foi o do huggingface_hub conferindo o BGE-M3 já em
     cache (aviso "unauthenticated requests to the HF Hub" no stderr).
 

@@ -26,7 +26,9 @@ part that would call a model or Gutendex:
 
 A host guard refuses Gutendex, Project Gutenberg and the LLM providers'
 hosts for the whole process, so a stand-in that was missed fails loudly
-instead of spending quota.
+instead of spending quota. It patches `requests` (`HTTPAdapter.send`) and so
+covers only the calls made through `requests`: a call through `urllib` or
+another HTTP client would pass it.
 
 `--seed` (default 1656, *Apology*) ingests one book first, outside the growth,
 when it is not in the acervo yet: without a book every search comes back

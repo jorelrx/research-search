@@ -910,7 +910,10 @@ etapa 1 devolve `"already_imported": true`.
 O ciclo não ingere dentro dele: a etapa 5 enfileira, para cada livro escolhido,
 um `ingest` (`params.annotate=false`, ou `true` num pedido do usuário) e um
 `growth_followup`, que roda depois na fila, confere se a lacuna fechou e, se o
-ingest falhou, tenta o próximo candidato. O último ato é enfileirar um
+ingest falhou por causa do livro (cobertura baixa, nenhum fragmento
+indexável), tenta o próximo candidato; uma falha transitória (rede, banco,
+cancelamento) não exclui o livro, e a lacuna tenta de novo no próximo ciclo. O
+último ato é enfileirar um
 `growth_mind` (anotar, resolver conceitos, relacionar e projetar os livros
 novos). O resultado do ciclo:
 
@@ -927,7 +930,9 @@ novos). O resultado do ciclo:
 ```
 
 (exemplo ilustrativo). Uma etapa que não rodou não tem chave: com o orçamento
-esgotado numa etapa, o ciclo grava `"note": "budget exhausted"` e para ali.
+esgotado numa etapa, o ciclo grava `"note": "budget exhausted"` e para ali. O
+diagnóstico deixa as últimas 15 chamadas do orçamento para a etapa 5: parando
+ali, devolve `"reserved": true` e o ciclo segue para `5/5 grow`.
 `mind_job_id` falta quando já havia um `growth_mind` na fila.
 
 ### `POST /growth/requests` — pedir um livro
