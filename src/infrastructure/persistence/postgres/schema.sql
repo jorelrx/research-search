@@ -808,6 +808,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS search_config_one_active ON search_config (act
 -- No FK: the history of a search does not depend on the configuration table.
 ALTER TABLE search_log ADD COLUMN IF NOT EXISTS config_version INTEGER;
 ALTER TABLE gap ADD COLUMN IF NOT EXISTS tune_attempts INTEGER NOT NULL DEFAULT 0;
+-- The search_config version the tune stage last rechecked the gap under to a
+-- decision (closed or open); NULL: never. No FK, like `config_version`.
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS rechecked_config INTEGER;
 
 CREATE TABLE IF NOT EXISTS schema_version (
   version     TEXT PRIMARY KEY,

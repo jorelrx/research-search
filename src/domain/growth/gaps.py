@@ -68,6 +68,9 @@ class GapSummary:
     created_at: datetime
     book_attempts: int
     tune_attempts: int = 0
+    # The search_config version the tune stage last rechecked the gap under
+    # to a decision (closed or open); None: never.
+    rechecked_config: int | None = None
 
 
 MAX_TUNE_ATTEMPTS = 3

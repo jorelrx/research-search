@@ -21,7 +21,7 @@ In order, each step reading the state the previous one left:
 2. **Demand**: each gap of the queue (user gaps first) gets a shortlist and a
    choice. A gap at `max_book_attempts` gets none: it waits for a real check
    and its settle (or the tune), never a book past the max; a missing one
-   there is listed in `awaiting_tune` (E-j). No candidate spends a book
+   there that has had no tune yet is listed in `awaiting_tune` (E-j). No candidate spends a book
    attempt (D-c); a book search that failed (an outage) spends none and the
    gap waits. A user gap takes no slot.
 3. **Citation** (6.7.1), only when a slot is left and no counted book was
@@ -194,7 +194,7 @@ class GrowBooks:
         streak = 0
         for gap in queue:
             self.progress.detail(gap.label[:60])
-            if waiting_for_tune(gap, gs.max_book_attempts):
+            if waiting_for_tune(gap, gs.max_book_attempts) and gap.tune_attempts == 0:
                 # E-j: books are spent; only the tune stage can still help.
                 out["awaiting_tune"].append(gap.id)
                 self.progress.advance()

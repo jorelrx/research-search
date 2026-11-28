@@ -19,7 +19,8 @@ _REOPEN_SET = """
     state = CASE origin WHEN 'user' THEN 'diagnosed' ELSE 'open' END,
     diagnosis = CASE origin WHEN 'user' THEN 'missing' END,
     diagnosed_at = CASE origin WHEN 'user' THEN now() END,
-    evidence = '{}', book_attempts = 0, tune_attempts = 0, closed_at = NULL, updated_at = now()"""
+    evidence = '{}', book_attempts = 0, tune_attempts = 0, rechecked_config = NULL,
+    closed_at = NULL, updated_at = now()"""
 
 _SUMMARY = """
     SELECT g.id, g.origin, g.state, g.diagnosis, g.label, g.created_at, g.book_attempts,
@@ -27,15 +28,16 @@ _SUMMARY = """
       (SELECT count(DISTINCT l.question_norm) FROM gap_question q
          JOIN search_log l ON l.id = q.search_id WHERE q.gap_id = g.id),
       EXISTS (SELECT 1 FROM gap_question q JOIN search_feedback f ON f.search_id = q.search_id
-              WHERE q.gap_id = g.id)
+              WHERE q.gap_id = g.id),
+      g.rechecked_config
     FROM gap g WHERE {where}"""
 
 
 def _summaries(where: str, params: tuple = ()) -> list[GapSummary]:
     with connect() as connection:
         rows = connection.execute(_SUMMARY.format(where=where), params).fetchall()
-    summaries = [GapSummary(r[0], r[1], r[2], r[3], r[4], r[8], r[9], r[5], r[6], r[7])
-                 for r in rows]
+    summaries = [GapSummary(r[0], r[1], r[2], r[3], r[4], r[8], r[9], r[5], r[6], r[7],
+                            r[10]) for r in rows]
     return sorted(summaries, key=gap_priority)
 
 
@@ -211,6 +213,12 @@ class GapRepository:
             connection.execute(
                 "UPDATE gap SET tune_attempts = tune_attempts + 1, updated_at = now() "
                 "WHERE id = ANY(%s)", (list(gap_ids),))
+
+    def set_rechecked(self, gap_id: int, version: int) -> None:
+        with connect() as connection:
+            connection.execute(
+                "UPDATE gap SET rechecked_config = %s, updated_at = now() WHERE id = %s",
+                (version, gap_id))
 
     def evidence(self, gap_id: int) -> dict:
         with connect() as connection:

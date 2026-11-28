@@ -2,7 +2,9 @@
 gaps that a book and a tune have both failed become `stuck`.
 
 Only a run that measured settles anything: a capture that failed, or a run
-with nothing to measure, changes no gap (Q5).
+with nothing to measure, changes no gap (Q5). And a gap is made `stuck` only
+after a recheck that decided (closed or open) under the active search
+configuration: `rechecked_config` remembers the version.
 """
 from __future__ import annotations
 
@@ -23,12 +25,23 @@ from shared.exceptions import AnnotatorUnavailable, JobCancelled
 
 JUDGE = object()
 T0 = datetime(2026, 11, 1)
+# The active search configuration's version in these tests.
+V = 11
 
 
 def gap(gap_id: int, diagnosis: str = "missing", book_attempts: int = 0,
-        tune_attempts: int = 0, state: str = "diagnosed") -> GapSummary:
+        tune_attempts: int = 0, state: str = "diagnosed",
+        rechecked_config: int | None = None) -> GapSummary:
     return GapSummary(gap_id, "demand", state, diagnosis, f"gap {gap_id}", 1, False, T0,
-                      book_attempts, tune_attempts)
+                      book_attempts, tune_attempts, rechecked_config)
+
+
+class FakeActive:
+    def __init__(self, version=V):
+        self.version = version
+
+    def current(self):
+        return None, self.version
 
 
 class FakeGaps:
@@ -53,6 +66,9 @@ class FakeGaps:
     def set_state(self, gap_id, state):
         self.states.append((gap_id, state))
         self.rows[gap_id] = replace(self.rows[gap_id], state=state)
+
+    def set_rechecked(self, gap_id, version):
+        self.rows[gap_id] = replace(self.rows[gap_id], rechecked_config=version)
 
 
 @dataclass
@@ -91,6 +107,8 @@ class FakeCheckGap:
     def __call__(self, gap_id, judge, budget, attempt_id):
         self.calls.append((gap_id, judge, attempt_id))
         outcome = self.outcomes.get(gap_id, "open")
+        if isinstance(outcome, Exception):
+            raise outcome
         if outcome == "deferred: budget":
             return {"outcome": "deferred", "served": 0, "total": 1, "judged": 0,
                     "budget_exhausted": True}
@@ -118,11 +136,13 @@ class World:
         self.tune = FakeTune(self.gaps, tune_result if tune_result is not None else REJECTED)
         self.concepts = FakeConceptRoute()
         self.check = FakeCheckGap(outcomes)
+        self.active = FakeActive()
         self.budget = LlmBudget(Ledger(), "c9", 50)
 
     def __call__(self, gs: GrowthSettings | None = None, progress=None) -> dict:
         kwargs = {"progress": progress} if progress is not None else {}
-        use_case = TuneGaps(self.gaps, self.tune, self.concepts, self.check, **kwargs)
+        use_case = TuneGaps(self.gaps, self.tune, self.concepts, self.check, self.active,
+                            **kwargs)
         return use_case(gs or GrowthSettings(max_book_attempts=3), JUDGE, self.budget, "c9")
 
 
@@ -142,13 +162,28 @@ def test_the_tune_runs_with_the_settings_and_the_stage_progress():
 
 
 def test_a_rejected_tune_makes_the_gaps_that_had_both_stuck():
-    w = World([gap(4, book_attempts=3), gap(5, book_attempts=1)])
+    # Gap 4 was already rechecked under the active version: no new recheck.
+    w = World([gap(4, book_attempts=3, rechecked_config=V), gap(5, book_attempts=1)])
     out = w()
     assert w.gaps.tuned == [[4, 5]]
     assert w.gaps.states == [(4, "stuck")]
     assert out["stuck"] == [4] and out["closed"] == []
     assert w.check.calls == []
     assert "budget_exhausted" not in out
+
+
+def test_a_rejected_tune_rechecks_a_gap_never_rechecked_under_the_active_config():
+    w = World([gap(4, book_attempts=3, rechecked_config=V - 1)], outcomes={4: "open"})
+    out = w()
+    assert w.check.calls == [(4, JUDGE, None)]
+    assert w.gaps.rows[4].rechecked_config == V
+    assert w.gaps.states == [(4, "stuck")] and out["stuck"] == [4]
+
+
+def test_a_rejected_tune_whose_recheck_closes_the_gap_makes_nothing_stuck():
+    w = World([gap(4, book_attempts=3)], outcomes={4: "closed"})
+    out = w()
+    assert out["closed"] == [4] and out["stuck"] == [] and w.gaps.states == []
 
 
 def test_an_accepted_tune_rechecks_the_eligible_gaps_first():
@@ -165,13 +200,24 @@ def test_an_accepted_tune_that_did_not_close_the_gap_makes_it_stuck():
     w = World([gap(4, book_attempts=3)], ACCEPTED, outcomes={4: "open"})
     out = w()
     assert w.gaps.states == [(4, "stuck")] and out["stuck"] == [4]
+    assert w.gaps.rows[4].rechecked_config == V
 
 
-def test_a_deferred_recheck_leaves_the_gap_for_the_next_tune():
-    w = World([gap(4, book_attempts=3)], ACCEPTED, outcomes={4: "deferred"})
+def test_a_gap_rechecked_under_an_older_config_is_rechecked_under_the_new_one():
+    # Accepted: the active version is new, so an earlier decision does not count.
+    w = World([gap(4, book_attempts=3, rechecked_config=V - 1)], ACCEPTED,
+              outcomes={4: "closed"})
+    out = w()
+    assert w.check.calls == [(4, JUDGE, None)] and out["closed"] == [4]
+
+
+@pytest.mark.parametrize("tune", [ACCEPTED, REJECTED])
+def test_a_deferred_recheck_leaves_the_gap_for_the_next_tune(tune):
+    w = World([gap(4, book_attempts=3)], tune, outcomes={4: "deferred"})
     out = w()
     assert w.check.calls == [(4, JUDGE, None)]
     assert w.gaps.states == [] and out["stuck"] == [] and out["closed"] == []
+    assert w.gaps.rows[4].rechecked_config is None       # not a decision
     assert "budget_exhausted" not in out
 
 
@@ -181,6 +227,23 @@ def test_a_recheck_that_ran_out_of_budget_stops_the_loop():
     out = w()
     assert w.check.calls == [(4, JUDGE, None)]
     assert w.gaps.states == [] and out["budget_exhausted"] is True
+
+
+def test_a_failing_recheck_is_counted_and_the_next_gap_is_settled():
+    w = World([gap(4, book_attempts=3), gap(5, book_attempts=3)],
+              outcomes={4: RuntimeError("store down"), 5: "open"})
+    out = w()
+    assert [c[0] for c in w.check.calls] == [4, 5]
+    assert out["failed"] == 1 and out["stuck"] == [5]
+    assert w.gaps.states == [(5, "stuck")]
+
+
+@pytest.mark.parametrize("error", [AnnotatorUnavailable("quota"), JobCancelled("j")])
+def test_quota_and_cancellation_in_a_recheck_rise(error):
+    w = World([gap(4, book_attempts=3)], outcomes={4: error})
+    with pytest.raises(type(error)):
+        w()
+    assert w.gaps.states == []
 
 
 def test_a_misranked_gap_is_stuck_after_three_tunes():
@@ -229,15 +292,35 @@ def test_an_exhausted_budget_in_the_tune_is_reported():
     assert w.gaps.states == [] and out["stuck"] == []
 
 
-def test_a_rejected_tune_with_an_exhausted_budget_still_settles():
-    w = World([gap(4, book_attempts=3)], {**REJECTED, "budget_exhausted": True})
+def test_a_recheck_skipped_by_the_budget_comes_first_in_the_next_cycle():
+    """Cycle 1 accepts a config but has no budget left to recheck under it;
+    cycle 2 rejects its candidate, and still rechecks before deciding."""
+    w = World([gap(4, book_attempts=3)], {**ACCEPTED, "budget_exhausted": True},
+              outcomes={4: "open"})
+    w()
+    assert w.check.calls == [] and w.gaps.states == []
+
+    w.tune.result = REJECTED                      # cycle 2: the active version is still V
     out = w()
+    assert w.check.calls == [(4, JUDGE, None)]
+    assert w.gaps.states == [(4, "stuck")] and out["stuck"] == [4]
+
+
+def test_a_rejected_tune_with_an_exhausted_budget_decides_only_what_was_rechecked():
+    w = World([gap(4, book_attempts=3, rechecked_config=V), gap(5, book_attempts=3)],
+              {**REJECTED, "budget_exhausted": True})
+    out = w()
+    # Gap 4 was decided under V and needs no call; gap 5 waits for its recheck.
+    assert w.check.calls == []
     assert w.gaps.states == [(4, "stuck")] and out["budget_exhausted"] is True
 
 
-def test_a_tune_that_fails_unexpectedly_does_not_fail_the_stage():
+def test_a_tune_that_fails_unexpectedly_does_not_fail_the_stage(caplog):
     w = World([gap(4, book_attempts=3, tune_attempts=1)], RuntimeError("store down"))
-    out = w()
+    with caplog.at_level("WARNING", logger="application.growth.tune_gaps"):
+        out = w()
+    [record] = caplog.records
+    assert record.exc_info is not None                   # the traceback is logged
     assert out["tune"]["measured"] is False and "store down" in out["tune"]["error"]
     assert w.gaps.states == [] and w.check.calls == []
     assert len(w.concepts.calls) == 1
@@ -260,8 +343,9 @@ def test_quota_and_cancellation_in_the_tune_rise(error):
 # The real TuneSearch underneath (Q3, Q5): only what it counts settles.
 
 def _real_tune(gaps: FakeGaps, measure):
-    from test_tune_search import P, FakeActive, FakeConfigs, FakeJudgeSearch
-    return TuneSearch(measure, FakeConfigs(), FakeActive(P, 2), FakeJudgeSearch(), gaps)
+    from test_tune_search import P, FakeConfigs, FakeJudgeSearch
+    from test_tune_search import FakeActive as TuneActive
+    return TuneSearch(measure, FakeConfigs(), TuneActive(P, 2), FakeJudgeSearch(), gaps)
 
 
 def test_a_covered_missing_gap_without_a_book_attempt_keeps_its_tune_attempts_at_zero():
@@ -274,9 +358,9 @@ def test_a_covered_missing_gap_without_a_book_attempt_keeps_its_tune_attempts_at
                           default=active)
     gaps = FakeGaps([gap(4, book_attempts=3), gap(7, book_attempts=0)])
     budget = LlmBudget(Ledger(), "c9", 50)
-    out = TuneGaps(gaps, _real_tune(gaps, measure), FakeConceptRoute(),
-                   FakeCheckGap({4: "open"}))(GrowthSettings(max_book_attempts=3), JUDGE,
-                                              budget, "c9")
+    tune = _real_tune(gaps, measure)
+    out = TuneGaps(gaps, tune, FakeConceptRoute(), FakeCheckGap({4: "open"}), tune.active)(
+        GrowthSettings(max_book_attempts=3), JUDGE, budget, "c9")
 
     assert out["tune"]["measured"] is True and out["tune"]["tuned_gaps"] == [4]
     assert gaps.rows[7].tune_attempts == 0 and gaps.rows[4].tune_attempts == 1
@@ -290,7 +374,8 @@ def test_a_real_capture_failure_changes_no_gap():
     measure = FakeMeasure(qs, capture_error=CaptureFailed("qdrant down"))
     gaps = FakeGaps([gap(4, book_attempts=3, tune_attempts=1)])
     check = FakeCheckGap()
-    out = TuneGaps(gaps, _real_tune(gaps, measure), FakeConceptRoute(), check)(
+    tune = _real_tune(gaps, measure)
+    out = TuneGaps(gaps, tune, FakeConceptRoute(), check, tune.active)(
         GrowthSettings(max_book_attempts=3), JUDGE, LlmBudget(Ledger(), "c9", 50), "c9")
 
     assert out["tune"]["measured"] is False and out["tune"]["captured"] is False

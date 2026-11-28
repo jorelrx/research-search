@@ -10,17 +10,22 @@ diagnosed, misranked, or missing with at least one book attempt). Then:
 3. **The settle** (E-i), only when the tune measured (Q5): the targets are
    read again (their `tune_attempts` just changed), and each one that
    `stuck_after_tune` (books spent and a tune run, or a misranked gap tuned
-   `MAX_TUNE_ATTEMPTS` times) is decided. With the candidate accepted, the
-   gap is checked again under the new configuration (no book attempt is
-   recorded): `closed` closes it, `open` makes it `stuck`, `deferred` leaves
-   it for the next tune. Not accepted: `stuck`. Accepted but out of budget:
-   nothing, the recheck waits for the next cycle.
+   `MAX_TUNE_ATTEMPTS` times) is decided under the **active** search
+   configuration, whether this run's candidate was accepted or not. A gap
+   is made `stuck` only after a recheck that decided under the active
+   version (`rechecked_config`): one not rechecked under it yet is rechecked
+   first (`CheckGap` without an attempt, from the cycle's budget) and the
+   version is recorded when the check decides. `closed` closes it; `open`
+   makes it `stuck`; `deferred`, a failing check or no budget left leaves it
+   `open` for the next cycle, so an accepted configuration whose recheck had
+   to wait is still rechecked before a later rejected tune can decide.
 
 A tune that failed in any other way than quota or cancellation (a failed
 capture returns `measured: False`; an unexpected error is caught here) never
-fails the stage and changes no gap. `AnnotatorUnavailable` and `JobCancelled`
-rise. Running out of budget, in the tune or in a recheck, ends the stage
-with `budget_exhausted`.
+fails the stage and changes no gap. A recheck that fails the same way is
+counted in `failed` and the next gap is settled. `AnnotatorUnavailable` and
+`JobCancelled` rise. Running out of budget, in the tune or in a recheck,
+ends the stage with `budget_exhausted`.
 """
 from __future__ import annotations
 
@@ -31,8 +36,9 @@ from application.growth.budget import LlmBudget
 from application.growth.check_gap import CheckGap
 from application.growth.concept_route import ConceptRoute
 from application.growth.tune_search import TuneSearch
+from application.retrieval.active_config import ActiveSearchConfig
 from domain.growth.budget import BudgetExhausted
-from domain.growth.gaps import stuck_after_tune
+from domain.growth.gaps import GapSummary, stuck_after_tune
 from domain.growth.ports import GapStore, RelevanceJudge
 from domain.growth.settings import GrowthSettings
 from shared.contracts.progress import NullProgress, ProgressReporter
@@ -49,6 +55,7 @@ class TuneGaps:
     tune: TuneSearch
     concept_route: ConceptRoute
     check_gap: CheckGap
+    active: ActiveSearchConfig
     progress: ProgressReporter = field(default_factory=NullProgress)
 
     def __call__(self, gs: GrowthSettings, judge: RelevanceJudge, budget: LlmBudget,
@@ -56,13 +63,13 @@ class TuneGaps:
         targets = self.gaps.tune_targets()
         if not targets:
             return {"ran": False, "reason": "no gap to tune"}
-        out: dict = {"ran": True, "closed": [], "stuck": []}
+        out: dict = {"ran": True, "closed": [], "stuck": [], "failed": 0}
         out["tune"] = self._tune(gs, judge, budget, run_id)
         out["concepts"] = replace(self.concept_route, progress=self.progress)(
             targets, gs.diagnose_questions)
         exhausted = bool(out["tune"].get("budget_exhausted"))
         if out["tune"].get("measured"):
-            exhausted = self._settle(gs, judge, budget, out) or exhausted
+            exhausted = self._settle(gs, judge, budget, exhausted, out) or exhausted
         if exhausted:
             out["budget_exhausted"] = True
         return out
@@ -78,32 +85,51 @@ class TuneGaps:
             return {"ran": True, "measured": False, "accepted": False,
                     "budget_exhausted": True}
         except Exception as exc:                                  # noqa: BLE001
-            log.warning("tuning the search failed: %s", exc)
+            log.warning("tuning the search failed: %s", exc, exc_info=True)
             return {"ran": True, "measured": False, "accepted": False,
                     "error": str(exc) or type(exc).__name__}
 
     def _settle(self, gs: GrowthSettings, judge: RelevanceJudge, budget: LlmBudget,
-                out: dict) -> bool:
+                exhausted: bool, out: dict) -> bool:
         """Settles the targets the tune has had its turn on; True when a
-        recheck ran out of budget."""
-        accepted = bool(out["tune"].get("accepted"))
-        if accepted and out["tune"].get("budget_exhausted"):
-            # The new configuration is active; its recheck waits for the next cycle.
+        recheck ran out of budget. With the budget already spent, only the
+        gaps decided under the active version are settled."""
+        _params, version = self.active.current()
+        if version is None:
             return False
         for g in self.gaps.tune_targets():
             if not stuck_after_tune(g, gs.max_book_attempts):
                 continue
-            if not accepted:
-                self.gaps.set_state(g.id, "stuck")
-                out["stuck"].append(g.id)
-                continue
-            self.progress.detail(f"checking gap {g.id} under the new search")
+            if g.rechecked_config != version:
+                if exhausted:
+                    continue                    # its recheck waits for the next cycle
+                outcome = self._recheck(g, judge, budget, version, out)
+                if outcome == "budget_exhausted":
+                    exhausted = True
+                    continue
+                if outcome == "closed":
+                    out["closed"].append(g.id)
+                if outcome != "open":
+                    continue
+            self.gaps.set_state(g.id, "stuck")
+            out["stuck"].append(g.id)
+        return exhausted
+
+    def _recheck(self, g: GapSummary, judge: RelevanceJudge, budget: LlmBudget,
+                 version: int, out: dict) -> str:
+        """`closed`/`open` (recorded under `version`), `deferred`,
+        `budget_exhausted` or `failed`."""
+        self.progress.detail(f"checking gap {g.id} under search config {version}")
+        try:
             check = self.check_gap(g.id, judge, budget, None)
-            if check.get("budget_exhausted"):
-                return True
-            if check["outcome"] == "closed":
-                out["closed"].append(g.id)
-            elif check["outcome"] == "open":
-                self.gaps.set_state(g.id, "stuck")
-                out["stuck"].append(g.id)
-        return False
+        except (AnnotatorUnavailable, JobCancelled):
+            raise
+        except Exception as exc:                                  # noqa: BLE001
+            log.warning("rechecking gap %s failed: %s", g.id, exc, exc_info=True)
+            out["failed"] += 1
+            return "failed"
+        if check.get("budget_exhausted"):
+            return "budget_exhausted"
+        if check["outcome"] in ("closed", "open"):
+            self.gaps.set_rechecked(g.id, version)
+        return check["outcome"]

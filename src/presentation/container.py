@@ -19,6 +19,7 @@ from application.ingestion.remove_book import RemoveBook
 from application.parsing.parse_document import ParseDocument
 from application.growth.check_gap import CheckGap
 from application.growth.choose_book import ChooseBook
+from application.growth.concept_route import ConceptRoute
 from application.growth.diagnose_gaps import DiagnoseGaps
 from application.growth.followup import GrowthFollowup
 from application.growth.group_gaps import GroupGaps
@@ -30,7 +31,6 @@ from application.growth.launch_ingest import LaunchIngest
 from application.growth.record_search import RecordSearch
 from application.growth.request_book import RequestBook
 from application.growth.run_cycle import RunGrowthCycle
-from application.growth.concept_route import ConceptRoute
 from application.growth.search_and_judge import SearchAndJudge
 from application.growth.tune_gaps import TuneGaps
 from application.growth.tune_measure import TuneMeasure
@@ -484,7 +484,7 @@ def build(progress: ProgressReporter | None = None,
         ledger=ledger, librarian_factory=librarian_factory,
         inventor_factory=inventor_factory, jobs=jobs,
         tune_gaps=TuneGaps(gaps=gaps, tune=tune_search, concept_route=concept_route,
-                           check_gap=check_gap),
+                           check_gap=check_gap, active=active_search_config),
         progress=progress)
 
     generate_growth_gold = GenerateGrowthGold(

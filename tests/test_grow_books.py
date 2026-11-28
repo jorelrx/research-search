@@ -351,6 +351,13 @@ def test_a_gap_waiting_for_its_tune_gets_no_book() -> None:
     assert out["awaiting_tune"] == [4]
 
 
+def test_a_gap_already_tuned_is_not_listed_as_awaiting_its_tune() -> None:
+    w = World(queue=[replace(gap(4, book_attempts=3), tune_attempts=1)])
+    out = w.grow(GrowthSettings(max_book_attempts=3))
+
+    assert w.launch.calls == [] and out["awaiting_tune"] == []
+
+
 def test_a_gap_without_candidates_below_the_attempt_limit_stays_open() -> None:
     w = World(queue=[gap(4, book_attempts=0)], rows={})
     out = w.grow(GrowthSettings(max_book_attempts=3))

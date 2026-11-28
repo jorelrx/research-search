@@ -237,3 +237,17 @@ def test_evidence_is_merged_not_replaced(repos):
     gaps.set_diagnosis(g, "misranked", {"relevant": ["1:a"]})
     gaps.add_evidence(g, {"concept_route": True})
     assert gaps.evidence(g) == {"relevant": ["1:a"], "concept_route": True}
+
+
+def test_the_config_a_gap_was_rechecked_under_is_kept_and_reset_on_reopen(repos):
+    log, gaps = repos
+    g = _gap(log, gaps, "rc", "misranked")
+    summary = next(s for s in gaps.tune_targets() if s.id == g)
+    assert summary.rechecked_config is None              # never rechecked
+    gaps.set_rechecked(g, 7)
+    gaps.set_rechecked(g, 9)                             # the last decision wins
+    assert next(s for s in gaps.tune_targets() if s.id == g).rechecked_config == 9
+    assert next(s for s in gaps.measured(("diagnosed",)) if s.id == g).rechecked_config == 9
+    gaps.set_state(g, "stuck")
+    assert gaps.reopen(g)
+    assert next(s for s in gaps.measured(("open",)) if s.id == g).rechecked_config is None
