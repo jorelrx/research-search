@@ -50,6 +50,7 @@ class Container:
             {"merged_vector": 1}, plan=["1/2 label vectors", "2/2 resolve pairs"])
         self.relate_book_inline = Recorder({"failed": 0}, plan=["1/1 relate"])
         self.project_mind_inline = Recorder({"Claim": 3}, plan=["1/1 project"])
+        self.book_ids = lambda: [11]
 
 
 class Progress:

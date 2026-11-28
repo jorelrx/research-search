@@ -210,6 +210,18 @@ def test_a_user_book_annotated_on_ingest_starts_annotated():
     assert check.calls == []                         # no gap to check
 
 
+def test_a_user_book_with_failed_fragments_starts_pending():
+    """Same rule as GrowMind: failed fragments leave the book `pending`, so
+    the mind job annotates what is left."""
+    books = FakeBooks(attempt(origin="user", gap_id=None))
+    use_case, _ = followup(ingest("completed", {"annotation": {"claims": 5, "failed": 2}}),
+                           books)
+
+    use_case(params())
+
+    assert books.recorded[0][-1] == "pending"
+
+
 def test_a_user_book_whose_annotation_failed_starts_pending():
     books = FakeBooks(attempt(origin="user"))
     use_case, _ = followup(ingest("completed", {"annotation": "failed: quota"}), books)

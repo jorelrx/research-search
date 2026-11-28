@@ -110,7 +110,11 @@ class GrowthFollowup:
             self.books.finish_attempt(attempt.id, "completed", "already in the acervo")
         else:
             self.books.finish_attempt(attempt.id, "completed")
-            annotated = attempt.origin == "user" and isinstance(result.get("annotation"), dict)
+            # Stage 7 ran for a user book; failed fragments leave it `pending`
+            # (the rule GrowMind applies), so the mind job annotates the rest.
+            annotation = result.get("annotation")
+            annotated = (attempt.origin == "user" and isinstance(annotation, dict)
+                         and not annotation.get("failed"))
             self.books.record_book(attempt.book_id, attempt.origin, attempt.gap_id, attempt.id,
                                    self.today(), "annotated" if annotated else "pending")
         if attempt.gap_id is None:

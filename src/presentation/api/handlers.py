@@ -265,6 +265,7 @@ def build_handlers(container) -> dict:
             resolve=_with_progress(container.resolve_concepts, inner),
             relate=_with_progress(container.relate_book_inline, inner),
             project=_with_progress(container.project_mind_inline, inner),
+            ingested=container.book_ids,
             progress=progress)()
 
     return {JobKind.INGEST: ingest, JobKind.REINDEX: reindex,

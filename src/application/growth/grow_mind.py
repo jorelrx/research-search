@@ -6,14 +6,17 @@ or a crash keeps what was done and the next run resumes from there (annotation
 resumes by its own identity). Resolving concepts and projecting the graph are
 global, so each runs once per batch, not once per book.
 
-A book whose annotation left failed fragments stays `pending`. A graph outage
-leaves the books `related`: the projection is derived and runs again later.
-`AnnotatorUnavailable` and `JobCancelled` rise; any other error is recorded.
+A book whose annotation left failed fragments stays `pending` (and one whose
+relation left failed pairs stays `annotated`), with the count in `failed`. A
+graph outage leaves the books `related`: the projection is derived and runs
+again later. A growth book no longer in the acervo (removed by hand) is
+skipped and listed in `missing`. `AnnotatorUnavailable` and `JobCancelled`
+rise; any other error is recorded.
 """
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
@@ -33,13 +36,18 @@ class GrowMind:
     resolve: Callable[[], dict]
     relate: Callable[[int], dict]
     project: Callable[[], dict]
+    # The ids of the books in the acervo now.
+    ingested: Callable[[], Iterable[int]]
     progress: ProgressReporter = field(default_factory=NullProgress)
 
     def __call__(self) -> dict:
-        pending = self.books.mind_pending()
+        everything = self.books.mind_pending()
+        in_acervo = set(self.ingested())
+        pending = [(b, p) for b, p in everything if b in in_acervo]
         phases = dict(pending)
         result: dict = {"books": [b for b, _ in pending], "annotated": [], "related": [],
-                        "projected": [], "failed": {}}
+                        "projected": [], "failed": {},
+                        "missing": [b for b, _ in everything if b not in in_acervo]}
         self.progress.plan(list(STAGES))
 
         with self._stage(STAGES[0], sum(1 for p in phases.values() if p == "pending")):
@@ -86,7 +94,7 @@ class GrowMind:
             log.warning("annotating book %s failed: %s", book_id, exc)
             result["failed"][book_id] = str(exc)
             return False
-        return not outcome.get("failed")
+        return _clean(outcome, book_id, "fragments", result)
 
     def _relate(self, book_id: int, result: dict) -> bool:
         try:
@@ -97,7 +105,7 @@ class GrowMind:
             log.warning("relating book %s failed: %s", book_id, exc)
             result["failed"][book_id] = str(exc)
             return False
-        return not outcome.get("failed")
+        return _clean(outcome, book_id, "pairs", result)
 
     @staticmethod
     def _once(key: str, step: Callable[[], dict], result: dict) -> bool:
@@ -118,3 +126,11 @@ class GrowMind:
             yield
         finally:
             self.progress.end_stage()
+
+
+def _clean(outcome: dict, book_id: int, unit: str, result: dict) -> bool:
+    """Whether a step left nothing failed; a partial one is recorded with its count."""
+    failed = outcome.get("failed")
+    if failed:
+        result["failed"][book_id] = f"{failed} {unit} failed"
+    return not failed

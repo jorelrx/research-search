@@ -33,6 +33,7 @@ class FakeContainer:
         self.annotate_book_inline = Recorder(result={"failed": 0})
         self.relate_book_inline = Recorder(result={"failed": 0})
         self.resolve_concepts = Recorder(result={"merged_vector": 0})
+        self.book_ids = lambda: []
 
 
 class _NoGrowthBooks:

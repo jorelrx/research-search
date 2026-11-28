@@ -23,6 +23,7 @@ class Recorder:
     def __init__(self):
         self.calls: list[tuple] = []
         self.annotate_result = {"failed": 0}
+        self.relate_result = {"failed": 0}
         self.annotate_raises: dict[int, Exception] = {}
         self.project_raises: Exception | None = None
 
@@ -38,7 +39,7 @@ class Recorder:
 
     def relate(self, book_id):
         self.calls.append(("relate", book_id))
-        return {"failed": 0}
+        return dict(self.relate_result)
 
     def project(self):
         self.calls.append(("project",))
@@ -66,11 +67,13 @@ class FakeProgress:
     def note(self, text): ...
 
 
-def make(pending, rec=None, progress=None):
+def make(pending, rec=None, progress=None, ingested=None):
     rec = rec or Recorder()
     books = FakeBooks(pending)
     kwargs = {"progress": progress} if progress else {}
-    mind = GrowMind(books, rec.annotate, rec.resolve, rec.relate, rec.project, **kwargs)
+    in_acervo = [b for b, _ in pending] if ingested is None else list(ingested)
+    mind = GrowMind(books, rec.annotate, rec.resolve, rec.relate, rec.project,
+                    lambda: list(in_acervo), **kwargs)
     return mind, books, rec
 
 
@@ -105,6 +108,28 @@ def test_a_book_with_failed_fragments_stays_pending():
     assert ("resolve",) not in rec.calls
     assert ("relate", 11) not in rec.calls
     assert ("project",) not in rec.calls
+    assert result["failed"] == {11: "2 fragments failed"}
+
+
+def test_a_book_with_failed_pairs_stays_annotated_and_says_so():
+    rec = Recorder()
+    rec.relate_result = {"failed": 3}
+    mind, books, _ = make([(11, "annotated")], rec)
+    result = mind()
+    assert books.phases == []
+    assert result["related"] == [] and result["failed"] == {11: "3 pairs failed"}
+
+
+def test_a_growth_book_missing_from_the_acervo_is_skipped_and_reported():
+    """Removed by hand after the growth brought it in: annotating it would fail."""
+    mind, books, rec = make([(11, "pending"), (12, "annotated"), (13, "pending")],
+                            ingested=[13])
+    result = mind()
+    assert result["missing"] == [11, 12]
+    assert ("annotate", 11) not in rec.calls and ("relate", 12) not in rec.calls
+    assert rec.calls[0] == ("annotate", 13)
+    assert all(b == 13 for b, _p in books.phases)
+    assert result["failed"] == {}
 
 
 def test_a_book_whose_annotation_raises_is_recorded_and_the_others_continue():
@@ -152,4 +177,4 @@ def test_four_stages_always_open_and_close():
     assert [e for e in progress.events if e[0] == "begin"] == [("begin", s) for s in STAGES]
     assert len([e for e in progress.events if e[0] == "end"]) == 4
     assert len(STAGES) == 4
-    assert result["books"] == []
+    assert result["books"] == [] and result["missing"] == []
