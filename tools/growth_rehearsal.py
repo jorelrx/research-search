@@ -81,12 +81,13 @@ def scratch_improvements_dir(environ: MutableMapping[str, str], version: str) ->
     """Where this rehearsal's proposal mirror goes: `GROWTH_IMPROVEMENTS_DIR`
     when set, else (set in `environ`, read by the settings) a directory per
     version under the system's temporary directory. `ValueError` for the
-    repository's `docs/melhorias`: a rehearsal never writes there."""
+    repository's `docs/melhorias` or any directory inside it: a rehearsal
+    never writes there."""
     if not environ.get(IMPROVEMENTS_ENV):
         environ[IMPROVEMENTS_ENV] = str(
             Path(tempfile.gettempdir()) / f"growth-rehearsal-{version}" / "melhorias")
     directory = Path(environ[IMPROVEMENTS_ENV])
-    if directory.resolve() == _REPOSITORY_IMPROVEMENTS.resolve():
+    if directory.resolve().is_relative_to(_REPOSITORY_IMPROVEMENTS.resolve()):
         raise ValueError(f"{IMPROVEMENTS_ENV}={directory} is the repository's docs/melhorias")
     return directory
 

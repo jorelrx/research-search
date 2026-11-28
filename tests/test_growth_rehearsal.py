@@ -194,7 +194,15 @@ def test_an_explicit_proposals_directory_is_kept(tmp_path) -> None:
     assert environ == {"GROWTH_IMPROVEMENTS_DIR": str(tmp_path)}
 
 
-def test_the_repository_proposals_directory_is_refused() -> None:
-    environ = {"GROWTH_IMPROVEMENTS_DIR": str(rehearsal.ROOT / "docs" / "melhorias")}
+@pytest.mark.parametrize("inside", [(), ("rehearsal",), ("a", "b")])
+def test_the_repository_proposals_directory_is_refused(inside) -> None:
+    target = rehearsal.ROOT.joinpath("docs", "melhorias", *inside)
+    environ = {"GROWTH_IMPROVEMENTS_DIR": str(target)}
     with pytest.raises(ValueError, match="docs"):
         rehearsal.scratch_improvements_dir(environ, "0.0.98")
+
+
+def test_a_path_that_climbs_into_the_repository_proposals_is_refused() -> None:
+    target = rehearsal.ROOT / "tools" / ".." / "docs" / "melhorias" / "x"
+    with pytest.raises(ValueError):
+        rehearsal.scratch_improvements_dir({"GROWTH_IMPROVEMENTS_DIR": str(target)}, "0.0.98")

@@ -263,19 +263,21 @@ def build_handlers(container) -> dict:
         """`GrowMind` owns the job's four stages. The use cases inside report
         through `_DetailOnly`: `ResolveConcepts` opens two stages of its own,
         and the others plan theirs, none of which belong on this panel. The
-        diary gets one event per phase a book moved into in this run."""
+        diary gets one event per phase a book moved into in this run, also
+        when quota or a cancellation stops it: those phases are written."""
         inner = _DetailOnly(progress)
-        result = GrowMind(
-            books=container.growth_books,
-            annotate=_with_progress(container.annotate_book_inline, inner),
-            resolve=_with_progress(container.resolve_concepts, inner),
-            relate=_with_progress(container.relate_book_inline, inner),
-            project=_with_progress(container.project_mind_inline, inner),
-            ingested=container.book_ids,
-            progress=progress)()
-        container.growth_diary.write(job.params.get("cycle_id", ""), mind_events,
-                                     result["moved"])
-        return result
+        moved: dict[str, list[int]] = {}
+        try:
+            return GrowMind(
+                books=container.growth_books,
+                annotate=_with_progress(container.annotate_book_inline, inner),
+                resolve=_with_progress(container.resolve_concepts, inner),
+                relate=_with_progress(container.relate_book_inline, inner),
+                project=_with_progress(container.project_mind_inline, inner),
+                ingested=container.book_ids,
+                progress=progress, moved=moved)()
+        finally:
+            container.growth_diary.write(job.params.get("cycle_id", ""), mind_events, moved)
 
     def tune_search(job: Job, progress: JobProgress) -> dict:
         """The manual tune (`POST /search/config/tune`): one stage of its own;

@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from application.growth.grow_mind import STAGES, GrowMind
-from shared.exceptions import AnnotatorUnavailable
+from shared.exceptions import AnnotatorUnavailable, JobCancelled
 
 
 class FakeBooks:
@@ -167,9 +167,24 @@ def test_quota_stops_the_job_and_keeps_what_was_done():
     rec = Recorder()
     rec.annotate_raises[12] = AnnotatorUnavailable("quota")
     mind, books, _ = make([(11, "pending"), (12, "pending")], rec)
-    with pytest.raises(AnnotatorUnavailable):
+    with pytest.raises(AnnotatorUnavailable) as raised:
         mind()
     assert books.phases == [(11, "annotated")]
+    # The result so far rides on the exception: what was moved is reportable.
+    assert raised.value.partial["moved"] == {"annotated": [11], "related": [],
+                                             "projected": []}
+
+
+def test_a_cancelled_run_leaves_what_it_moved_in_the_callers_dict():
+    rec = Recorder()
+    rec.annotate_raises[12] = JobCancelled("stop")
+    moved: dict = {}
+    books = FakeBooks([(11, "pending"), (12, "pending")])
+    mind = GrowMind(books, rec.annotate, rec.resolve, rec.relate, rec.project,
+                    lambda: [11, 12], moved=moved)
+    with pytest.raises(JobCancelled):
+        mind()
+    assert moved == {"annotated": [11], "related": [], "projected": []}
 
 
 def test_a_graph_outage_leaves_books_related():

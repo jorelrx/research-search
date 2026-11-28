@@ -3,11 +3,14 @@ and `growth_mind` owns the job's panel while the use cases inside stay hidden.
 The followup and the mind write their diaries under the cycle that queued them."""
 from __future__ import annotations
 
+import pytest
+
 from application.growth.diary import GrowthDiary
 from application.growth.grow_mind import STAGES as MIND_STAGES
 from domain.growth.diary import GrowthEvent
 from domain.jobs.job import Job, JobKind, JobState
 from presentation.api.handlers import build_handlers
+from shared.exceptions import AnnotatorUnavailable, JobCancelled
 
 
 class Recorder:
@@ -155,6 +158,32 @@ def test_the_mind_handler_writes_the_mind_phases():
         (11, "annotated"), (11, "related"), (12, "related"),
         (11, "projected"), (12, "projected")]
     assert {e.kind for e in events} == {"mind_phase"}
+
+
+class StopsAt:
+    """An annotator that raises on one book, after annotating the others."""
+
+    def __init__(self, book_id: int, error: Exception) -> None:
+        self.book_id, self.error, self.progress = book_id, error, None
+
+    def __call__(self, book_id):
+        if book_id == self.book_id:
+            raise self.error
+        return {"failed": 0}
+
+
+@pytest.mark.parametrize("error", [AnnotatorUnavailable("usage limit"), JobCancelled("stop")])
+def test_a_stopped_mind_run_still_writes_the_phases_it_moved(error):
+    container, progress = Container(), Progress()
+    container.growth_books = FakeGrowthBooks([(11, "pending"), (12, "pending")])
+    container.book_ids = lambda: [11, 12]
+    container.annotate_book_inline = StopsAt(12, error)
+    with pytest.raises(type(error)):
+        build_handlers(container)[JobKind.GROWTH_MIND](
+            _job(JobKind.GROWTH_MIND, {"cycle_id": "c7"}), progress)
+    assert container.growth_books.phases == [(11, "annotated")]
+    assert container.events.saved == [
+        ("c7", [GrowthEvent("mind_phase", book_id=11, data={"phase": "annotated"})])]
 
 
 def test_a_mind_run_that_moved_nothing_writes_no_diary():

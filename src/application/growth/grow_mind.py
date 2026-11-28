@@ -44,16 +44,32 @@ class GrowMind:
     # The ids of the books in the acervo now.
     ingested: Callable[[], Iterable[int]]
     progress: ProgressReporter = field(default_factory=NullProgress)
+    # Filled in as the phases are written, when the caller passes one: what
+    # moved before a `JobCancelled` (which carries nothing) stays readable.
+    moved: dict[str, list[int]] | None = None
 
     def __call__(self) -> dict:
+        """The result; `AnnotatorUnavailable` rises with `partial` set to the
+        result so far (its `moved` names the phases already written)."""
         everything = self.books.mind_pending()
         in_acervo = set(self.ingested())
         pending = [(b, p) for b, p in everything if b in in_acervo]
-        phases = dict(pending)
+        moved = self.moved if self.moved is not None else {}
+        for phase in ("annotated", "related", "projected"):
+            moved.setdefault(phase, [])
         result: dict = {"books": [b for b, _ in pending], "annotated": [], "related": [],
                         "projected": [], "failed": {},
                         "missing": [b for b, _ in everything if b not in in_acervo],
-                        "moved": {"annotated": [], "related": [], "projected": []}}
+                        "moved": moved}
+        try:
+            self._walk(pending, result)
+        except AnnotatorUnavailable as exc:
+            exc.partial = result
+            raise
+        return result
+
+    def _walk(self, pending: list[tuple[int, str]], result: dict) -> None:
+        phases = dict(pending)
         self.progress.plan(list(STAGES))
 
         with self._stage(STAGES[0], sum(1 for p in phases.values() if p == "pending")):
@@ -88,8 +104,6 @@ class GrowMind:
                 result["projected"] = list(related)
             if related:
                 self.progress.advance()
-
-        return result
 
     def _move(self, book_id: int, phase: str, result: dict) -> None:
         self.books.set_mind_phase(book_id, phase)

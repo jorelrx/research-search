@@ -9,7 +9,8 @@
    `closed` is reported in `closed`; `deferred` (a broken rerun, too few
    verdicts) leaves the gap untouched and is reported in `deferred`. Running
    out of budget stops the reruns (that gap is neither deferred nor counted);
-   a budget already spent when the stage starts runs none of them.
+   a budget already spent when the stage starts (or one that cannot be read)
+   runs none of them, and no draft either.
 2. **The rows** (`ProposeImprovements.collect`), always: they cost no LLM.
 3. **The drafts** (`ProposeImprovements.draft`), only when the reruns left
    budget: the judge spends before the writer.
@@ -63,7 +64,7 @@ class CloseAndPropose:
         accepted = bool(tune and tune.get("measured") and tune.get("accepted"))
         # A spent budget runs no rerun: the check would record a rerun search
         # it could not judge.
-        exhausted = accepted and (budget.remaining() == 0 or self._rerun(
+        exhausted = accepted and (self._spent(budget) or self._rerun(
             set(tune.get("covered_gaps", [])), judge, budget, out))
 
         propose = replace(self.propose, progress=self.progress)
@@ -78,6 +79,18 @@ class CloseAndPropose:
         if exhausted:
             out["budget_exhausted"] = True
         return out
+
+    @staticmethod
+    def _spent(budget: LlmBudget) -> bool:
+        """Whether no call is left; a budget that cannot be read counts as
+        spent (no rerun, no draft), the rows are still written."""
+        try:
+            return budget.remaining() == 0
+        except JobCancelled:
+            raise
+        except Exception as exc:                                  # noqa: BLE001
+            log.warning("budget not read, no rerun: %s", exc, exc_info=True)
+            return True
 
     def _rerun(self, covered: set[int], judge: RelevanceJudge, budget: LlmBudget,
                out: dict) -> bool:

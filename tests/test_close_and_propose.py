@@ -219,6 +219,28 @@ def test_a_spent_budget_skips_the_reruns_and_still_writes_the_rows():
     assert [i["id"] for i in out["improvements"]["written"]] == [9]
 
 
+def test_a_budget_that_cannot_be_read_skips_the_reruns_and_still_writes_the_rows():
+    class Unreadable:
+        def remaining(self):
+            raise RuntimeError("ledger read failed")
+
+    w = World([gap(4)], written=[imp(9, gap_id=4)])
+    out = w(budget=Unreadable())
+    assert w.check.calls == [] and w.order == ["collect"]
+    assert out["budget_exhausted"] is True
+    assert [i["id"] for i in out["improvements"]["written"]] == [9]
+
+
+def test_a_cancelled_budget_read_stops_the_job():
+    class Cancelled:
+        def remaining(self):
+            raise JobCancelled("stop")
+
+    w = World([gap(4)])
+    with pytest.raises(JobCancelled):
+        w(budget=Cancelled())
+
+
 def test_without_an_active_version_every_covered_gap_is_rerun_and_none_recorded():
     # No version to compare with: a gap rechecked before is not skipped, and
     # a decided check has no version to record.
