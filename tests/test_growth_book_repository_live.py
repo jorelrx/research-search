@@ -1,0 +1,211 @@
+"""Growth book, ledger and citation repositories against the throwaway
+instance (ACERVO_VERSION=0.0.98)."""
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pytest
+
+from domain.growth.books import Attempt, Candidate
+from domain.growth.ports import CitationSource, GrowthBooks, GrowthLedger
+from infrastructure.persistence.postgres.connection import connect
+from infrastructure.persistence.postgres.repositories.citation_repository import (
+    CitationRepository,
+)
+from infrastructure.persistence.postgres.repositories.growth_book_repository import (
+    GrowthBookRepository,
+)
+from infrastructure.persistence.postgres.repositories.growth_ledger_repository import (
+    GrowthLedgerRepository,
+)
+
+pytestmark = pytest.mark.live
+
+TODAY = date.today()
+CANDIDATE = Candidate(990001, "T", ("A",), (), ("en",), "", 3)
+
+
+def _clean():
+    with connect() as c:
+        c.execute("DELETE FROM growth_book WHERE book_id >= 990000")
+        c.execute("DELETE FROM growth_attempt WHERE book_id >= 990000")
+        c.execute("DELETE FROM job WHERE id LIKE 'test-growth-%'")
+        c.execute("DELETE FROM gap WHERE label = 'test-growth'")
+        c.execute("DELETE FROM growth_llm_call WHERE cycle_id LIKE 'test-%'")
+        c.execute("DELETE FROM growth_author_skip WHERE key LIKE 'test %'")
+
+
+@pytest.fixture
+def repos(isolated_instance):
+    _clean()
+    yield GrowthBookRepository()
+    _clean()
+
+
+@pytest.fixture
+def ledger(isolated_instance):
+    _clean()
+    yield GrowthLedgerRepository()
+    _clean()
+
+
+@pytest.fixture
+def citations(isolated_instance):
+    _clean()
+    yield CitationRepository()
+    _clean()
+
+
+def _gap(state: str = "open") -> int:
+    with connect() as c:
+        return c.execute(
+            "INSERT INTO gap (label, centroid, state) VALUES ('test-growth', '{0}', %s)"
+            " RETURNING id", (state,)).fetchone()[0]
+
+
+def _job(job_id: str, state: str = "queued") -> str:
+    with connect() as c:
+        c.execute("INSERT INTO job (id, kind, state) VALUES (%s, 'test', %s)",
+                  (job_id, state))
+    return job_id
+
+
+def _attempt(repos, gap_id, book_id, origin="demand") -> int:
+    return repos.start_attempt(Attempt(gap_id, book_id, origin, cycle_id="test-c"))
+
+
+def test_repositories_implement_their_ports():
+    for impl, port in ((GrowthBookRepository, GrowthBooks), (GrowthLedgerRepository, GrowthLedger),
+                       (CitationRepository, CitationSource)):
+        missing = [m for m in vars(port) if not m.startswith("_") and not hasattr(impl, m)]
+        assert missing == []
+
+
+def test_an_attempt_round_trips_with_its_shortlist(repos):
+    attempt_id = repos.start_attempt(Attempt(None, 990001, "citation", shortlist=(CANDIDATE,),
+                                             questions=("q",), cycle_id="test-c"))
+    got = repos.attempt(attempt_id)
+    assert got.shortlist == (CANDIDATE,)
+    assert got.questions == ("q",)
+    assert got.state == "pending" and got.cycle_id == "test-c"
+    assert repos.attempt(attempt_id + 10_000_000) is None
+
+
+def test_attach_jobs_with_only_the_followup_keeps_the_ingest_id(repos):
+    attempt_id = _attempt(repos, None, 990001)
+    repos.attach_jobs(attempt_id, ingest_job_id="test-growth-i")
+    repos.attach_jobs(attempt_id, followup_job_id="test-growth-f")
+    got = repos.attempt(attempt_id)
+    assert (got.ingest_job_id, got.followup_job_id) == ("test-growth-i", "test-growth-f")
+
+
+def test_finish_attempt_records_state_and_error(repos):
+    attempt_id = _attempt(repos, None, 990001)
+    repos.finish_attempt(attempt_id, "failed", "boom")
+    got = repos.attempt(attempt_id)
+    assert (got.state, got.error) == ("failed", "boom")
+    with connect() as c:
+        assert c.execute("SELECT finished_at IS NOT NULL FROM growth_attempt WHERE id = %s",
+                         (attempt_id,)).fetchone()[0]
+
+
+def test_pending_counts_only_live_ingests_and_never_user_ones(repos):
+    gap = _gap()
+    a = _attempt(repos, gap, 990001)
+    repos.attach_jobs(a, ingest_job_id=_job("test-growth-1"))
+    user = _attempt(repos, gap, 990002, origin="user")
+    repos.attach_jobs(user, ingest_job_id=_job("test-growth-2", "running"))
+    assert repos.pending_counted() == 1
+    assert repos.has_pending(gap) is True
+    with connect() as c:
+        c.execute("UPDATE job SET state = 'cancelled' WHERE id = 'test-growth-1'")
+    assert repos.pending_counted() == 0
+    assert repos.has_pending(gap) is True  # the user attempt is still live
+
+
+def test_a_cancelled_ingest_holds_no_slot(repos):
+    gap = _gap()
+    a = _attempt(repos, gap, 990001)
+    repos.attach_jobs(a, ingest_job_id=_job("test-growth-1", "cancelled"))
+    assert repos.has_pending(gap) is False
+
+
+def test_the_daily_count_reads_completed_day_and_skips_user_books(repos):
+    repos.record_book(990001, "demand", None, None, TODAY, "pending")
+    repos.record_book(990002, "user", None, None, TODAY, "annotated")
+    repos.record_book(990003, "citation", None, None, TODAY - timedelta(days=1), "pending")
+    repos.record_book(990001, "citation", None, None, TODAY - timedelta(days=1), "pending")
+    assert repos.counted_on(TODAY) == 1
+
+
+def test_failed_and_tried_books(repos):
+    gap = _gap()
+    first = _attempt(repos, gap, 990001)
+    _attempt(repos, gap, 990002)
+    _attempt(repos, gap, None)
+    repos.finish_attempt(first, "failed", "x")
+    assert repos.tried_for_gap(gap) == {990001, 990002}
+    assert 990001 in repos.failed_books()
+    assert 990002 not in repos.failed_books()
+
+
+def test_mind_pending_skips_projected_books(repos):
+    repos.record_book(990001, "demand", None, None, TODAY, "pending")
+    repos.record_book(990002, "demand", None, None, TODAY, "projected")
+    pending = [p for p in repos.mind_pending() if p[0] >= 990000]
+    assert pending == [(990001, "pending")]
+    repos.set_mind_phase(990001, "projected")
+    assert [p for p in repos.mind_pending() if p[0] >= 990000] == []
+
+
+def test_unchecked_lists_completed_attempts_not_yet_checked(repos):
+    gap = _gap()
+    a = _attempt(repos, gap, 990001)
+    assert a not in [x.id for x in repos.unchecked()]  # still pending
+    repos.finish_attempt(a, "completed")
+    assert a in [x.id for x in repos.unchecked()]
+    repos.check_attempt(a, "deferred", 0, 3)
+    assert a in [x.id for x in repos.unchecked()]
+    repos.check_attempt(a, "open", 1, 3)
+    assert a not in [x.id for x in repos.unchecked()]
+
+
+def test_unchecked_skips_closed_gaps(repos):
+    gap = _gap("closed")
+    a = _attempt(repos, gap, 990001)
+    repos.finish_attempt(a, "completed")
+    assert a not in [x.id for x in repos.unchecked()]
+
+
+def test_the_ledger_counts_cycles_and_calls_per_role(ledger):
+    n = ledger.next_cycle()
+    assert ledger.next_cycle() == n + 1
+    ledger.add_llm_call("test-c", "judge")
+    ledger.add_llm_call("test-c", "judge")
+    ledger.add_llm_call("test-c", "librarian")
+    assert ledger.llm_used("test-c") == 3
+    assert ledger.llm_used("test-none") == 0
+
+
+def test_last_invented_round_trips(ledger):
+    before = ledger.last_invented()
+    try:
+        ledger.set_last_invented(before + 7)
+        assert ledger.last_invented() == before + 7
+    finally:
+        ledger.set_last_invented(before)
+
+
+def test_author_skips_round_trip(citations):
+    citations.skip_author("test nobody", "Test Nobody", "no gutendex book")
+    citations.skip_author("test nobody", "Test Nobody", "again")
+    assert "test nobody" in citations.skipped_authors()
+    with connect() as c:
+        assert c.execute("SELECT count(*) FROM growth_author_skip WHERE key = 'test nobody'"
+                         ).fetchone()[0] == 1
+
+
+def test_citation_reads_return_plain_collections(citations):
+    assert isinstance(citations.quoted_counts(), dict)
+    assert isinstance(citations.catalogue_authors(), set)
+    assert citations.quotes_of("Zzyzx Nobodyname", 5) == []
