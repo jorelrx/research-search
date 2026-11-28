@@ -145,3 +145,19 @@ def test_a_recorder_reports_one_fragment_annotated_and_counts_its_calls() -> Non
     assert recorder() == {"annotated": 1, "failed": 0}
     assert calls["annotate"] == 2
     assert hasattr(recorder, "progress")
+
+
+def test_script_swaps_every_judge_including_the_manual_tune(tmp_path) -> None:
+    from types import SimpleNamespace
+
+    _cache(tmp_path, {}, html=set())
+    blank = lambda: SimpleNamespace()  # noqa: E731
+    container = SimpleNamespace(
+        run_growth_cycle=blank(), growth_followup=blank(), tune_search_job=blank(),
+        choose_book=blank(), ingest_book=blank(), book_ids=lambda: [])
+    calls: Counter = Counter()
+    rehearsal.script(container, rehearsal.CachedFinder(tmp_path), calls)
+
+    for owner in (container.run_growth_cycle, container.growth_followup,
+                  container.tune_search_job):
+        assert isinstance(owner.judge_factory(None), rehearsal.ScriptedJudge)

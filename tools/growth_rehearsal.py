@@ -11,8 +11,8 @@ rehearsal is the worker for as long as it runs.
 It builds the real container and swaps, in the objects already built, every
 part that would call a model or Gutendex:
 
-- the judge, librarian and inventor of the cycle and of `growth_followup` by
-  scripted roles: the judge says `relevant` for a passage of a book in
+- the judge, librarian and inventor of the cycle and of `growth_followup`
+  (and the judge of the manual `tune_search`) by scripted roles: the judge says `relevant` for a passage of a book in
   `growth_book` and `irrelevant` for any other (so `unserved` on the first
   pass); the librarian hands out, as the one search term, the title of the
   cached book that shares most words with the questions (each book once per
@@ -35,8 +35,9 @@ when it is not in the acervo yet: without a book every search comes back
 empty, and an empty search is judged `unserved` by rule, never by the judge.
 
 Then it queues a `growth_cycle` (after `POST /growth/requests`' use case when
-`--request` is given), drains the queue with the real `JobWorker`, prints each
-job (kind, state, params, result) and the growth tables.
+`--request` is given), drains the queue with the real `JobWorker` — then,
+with `--tune`, a manual `tune_search` — prints each job (kind, state, params,
+result), the growth tables, `search_config` and the growth gold files.
 """
 from __future__ import annotations
 
@@ -218,6 +219,7 @@ def script(container, finder: CachedFinder, calls: Counter) -> None:
     cycle.inventor_factory = inventor
     container.growth_followup.judge_factory = judge
     container.growth_followup.librarian_factory = librarian
+    container.tune_search_job.judge_factory = judge
     container.choose_book.finder = finder
     container.annotate_book_inline = Recorder("annotate", calls)
     container.resolve_concepts = Recorder("resolve_concepts", calls)
@@ -244,6 +246,7 @@ def _drain(worker, store, ran: list) -> None:
 
 
 def _report(cycle_ids: list[str], first_attempt: int, calls: Counter) -> None:
+    from infrastructure.config.settings import settings
     from infrastructure.persistence.postgres.connection import connect
 
     today = date.today()
@@ -263,11 +266,20 @@ def _report(cycle_ids: list[str], first_attempt: int, calls: Counter) -> None:
                   "served={}/{} error={!r}".format(*row))
         print("\n=== gap")
         for row in c.execute(
-                "SELECT id, origin, state, diagnosis, book_attempts, size, label FROM gap "
-                "ORDER BY id"):
-            print("  gap {} origin={} state={} diagnosis={} book_attempts={} size={} "
-                  "label={!r}".format(*row[:6], row[6][:50]))
-        print("\n=== growth_llm_call (this run's cycles)")
+                "SELECT id, origin, state, diagnosis, book_attempts, tune_attempts, "
+                "rechecked_config, size, label FROM gap ORDER BY id"):
+            print("  gap {} origin={} state={} diagnosis={} book_attempts={} "
+                  "tune_attempts={} rechecked_config={} size={} label={!r}".format(
+                      *row[:8], row[8][:50]))
+        print("\n=== search_config")
+        for version, origin, active, measures in c.execute(
+                "SELECT version, origin, active, measures FROM search_config "
+                "ORDER BY version"):
+            print(f"  version {version} origin={origin} active={active} "
+                  f"net_wins={measures.get('net_wins')} "
+                  f"accepted={measures.get('accepted')} "
+                  f"reasons={json.dumps(measures.get('reasons'), ensure_ascii=False)}")
+        print("\n=== growth_llm_call (this run's cycles and tunes)")
         for row in c.execute(
                 "SELECT cycle_id, role, calls FROM growth_llm_call WHERE cycle_id = ANY(%s) "
                 "ORDER BY cycle_id, role", (cycle_ids,)):
@@ -276,6 +288,14 @@ def _report(cycle_ids: list[str], first_attempt: int, calls: Counter) -> None:
         for row in c.execute(
                 "SELECT origin, status, count(*) FROM search_log GROUP BY 1, 2 ORDER BY 1, 2"):
             print("  {} status={}: {}".format(*row))
+    gold_dir = settings().growth_gold_dir
+    print(f"\n=== growth gold ({gold_dir})")
+    files = sorted(gold_dir.glob("*.json")) if gold_dir.is_dir() else []
+    for path in files:
+        queries = json.loads(path.read_text(encoding="utf-8")).get("queries", [])
+        print(f"  {path.name}: {len(queries)} questions")
+    if not files:
+        print("  none")
     print("\n=== scripted calls in this process")
     for name, n in sorted(calls.items()):
         print(f"  {name}: {n}")
@@ -330,7 +350,11 @@ def _rehearse(args) -> int:
         print(f"request: gap {gap_id} for {args.request!r}")
     store.enqueue(JobKind.GROWTH_CYCLE, None, params)
     _drain(worker, store, ran)
-    cycles = [j.id for j in ran if j.kind == JobKind.GROWTH_CYCLE]
+    if args.tune:
+        print("\ntune: a manual tune_search after the cycle")
+        store.enqueue(JobKind.TUNE_SEARCH, None, {"manual": True})
+        _drain(worker, store, ran)
+    cycles = [j.id for j in ran if j.kind in (JobKind.GROWTH_CYCLE, JobKind.TUNE_SEARCH)]
     print(f"\nqueue drained: {len(ran)} jobs")
     _report(cycles, first_attempt, calls)
     return 0
@@ -344,6 +368,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--judge-sample", type=int, help="set growth_settings.judge_sample")
     parser.add_argument("--seed", type=int, default=1656,
                         help="a book ingested first, outside the growth (0: none)")
+    parser.add_argument("--tune", action="store_true",
+                        help="queue a manual tune_search after the cycle")
     args = parser.parse_args(argv)
 
     from infrastructure.config.settings import settings

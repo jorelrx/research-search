@@ -14,6 +14,12 @@ path, not a reimplementation of it.
     python tools/evaluate.py                # ablation over the strategies
     python tools/evaluate.py --rerank       # also the cross-encoder configs
     python tools/evaluate.py --refresh      # re-query the stores
+    python tools/evaluate.py --config active   # under a stored search_config
+
+Without `--config` every replay runs under the process settings. With it, the
+weights, `rrf_k` and sparse floor of that `search_config` version replace the
+settings' (each configuration's own weights still layer on top), and its
+strategy list is the production configuration of the per-book sections.
 
 Needs the acervo up (`acervo infra start`) with the books the gold set names.
 The cache carries the fingerprint of the corpus it was captured from, so
@@ -26,6 +32,7 @@ import argparse
 import hashlib
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +60,9 @@ from infrastructure.config.search_params import replay_defaults       # noqa: E4
 from infrastructure.config.settings import settings                   # noqa: E402
 from infrastructure.persistence.postgres.repositories.passage_hydration_repository import (  # noqa: E402,E501
     PassageHydrationRepository,
+)
+from infrastructure.persistence.postgres.repositories.search_config_repository import (  # noqa: E402,E501
+    SearchConfigRepository,
 )
 import by_book                                                        # noqa: E402
 import gold                                                           # noqa: E402
@@ -200,12 +210,46 @@ class CachingReranker:
         return [self.cache[self._key(question, t)] for t in texts]
 
 
+# The stored `search_config` that `--config` chose; `None` replays under the
+# settings. Set by `use_config`, read by `build` through `_defaults`.
+_STORED = None
+
+
+def use_config(spec: str):
+    """Replay under the stored `search_config` `spec` names ("active" or a version).
+
+    Raises `LookupError` when no such version is stored; nothing changes then."""
+    configs = SearchConfigRepository()
+    if spec == "active":
+        stored = configs.active()
+    elif spec.isdigit():
+        stored = configs.get(int(spec))
+    else:
+        raise LookupError(f"--config takes 'active' or a version number, not {spec!r}")
+    if stored is None:
+        raise LookupError(f"--config {spec}: no such search_config version")
+    global _STORED
+    _STORED = stored
+    return stored
+
+
+def _defaults():
+    """The settings' replay defaults, with the stored version's weights, `rrf_k`
+    and sparse floor swapped in under `--config`."""
+    defaults = replay_defaults(settings())
+    if _STORED is None:
+        return defaults
+    params = _STORED.params
+    return replace(defaults, weights={**defaults.weights, **params.weight_map()},
+                   rrf_k=params.rrf_k, sparse_min_top_score=params.sparse_min_top_score)
+
+
 def build(config: dict, rankings: dict, hydrator, reranker) -> SearchAcervo:
-    s = settings()
+    defaults = _defaults()
     return replay_search(
-        rankings, config["strategies"], replay_defaults(s), hydrator,
+        rankings, config["strategies"], defaults, hydrator,
         weights=config.get("weights"),
-        sparse_floor=(s.sparse_min_top_score if config.get("sparse_floor", True)
+        sparse_floor=(defaults.sparse_min_top_score if config.get("sparse_floor", True)
                       else None),
         reranker=reranker if config.get("rerank") else None,
         rerank_floor=config.get("rerank_floor", True))
@@ -281,12 +325,25 @@ def main() -> int:
     parser.add_argument("--book", type=int, action="append", default=None,
                         help="restrict the per-book sections to this book "
                              "(repeatable)")
+    parser.add_argument("--config", default=None, metavar="active|VERSION",
+                        help="replay under this stored search_config version "
+                             "instead of the settings")
     args = parser.parse_args()
 
     try:
         queries = gold.load_required()
     except gold.GoldError as error:
         parser.error(str(error))
+    global _STORED
+    _STORED = None
+    production = settings().strategies
+    if args.config is not None:
+        try:
+            stored = use_config(args.config)
+        except LookupError as error:
+            parser.error(str(error))
+        production = ",".join(stored.params.strategies)
+        print(f"config: version {stored.version} ({stored.origin})")
     CACHE.mkdir(exist_ok=True)
     captured_path = CACHE / "rankings.json"
 
@@ -333,7 +390,7 @@ def main() -> int:
 
     print("\n" + by_book.render(
         gold.load_by_book(), by_book.ingested_books(), results, configs,
-        settings().strategies, only=args.book))
+        production, only=args.book))
 
     if args.json:
         args.json.write_text(json.dumps(results, indent=1), encoding="utf-8")

@@ -209,6 +209,98 @@ def test_evaluate_main_is_byte_identical(tmp_path, monkeypatch, capsys):
         + f"rankings.json {cache}\nranks.json {ranks}\n", tmp_path))
 
 
+class FakeConfigs:
+    """Stands in for `SearchConfigRepository`: version 1 active (env), version 3 stored."""
+
+    def __init__(self):
+        from domain.retrieval.search_config import SearchConfig, SearchParams
+        self.rows = {
+            1: SearchConfig(1, SearchParams.of(("dense", "lexical"), FIXED.weights, 60,
+                                               0.05, 12), "env", True),
+            3: SearchConfig(3, SearchParams.of(("dense", "sparse", "lexical"),
+                                               {"dense": 1.0, "lexical": 1.4}, 30,
+                                               0.7, 12), "growth", False),
+        }
+
+    def active(self):
+        return next(c for c in self.rows.values() if c.active)
+
+    def get(self, version):
+        return self.rows.get(version)
+
+
+def test_evaluate_with_a_stored_config_uses_its_weights(monkeypatch):
+    monkeypatch.setattr(evaluate, "settings", lambda: FIXED)
+    monkeypatch.setattr(evaluate, "SearchConfigRepository", FakeConfigs)
+    monkeypatch.setattr(evaluate, "_STORED", None)
+    stored = evaluate.use_config("3")
+    assert (stored.version, stored.origin) == (3, "growth")
+    all_ = next(c for c in evaluate.CONFIGS if c["name"] == "all")
+    search = evaluate.build(all_, _captured()["q1"], _Hydrator(), None)
+    assert search.rrf_k == 30
+    # The stored weights win; a strategy the version does not weigh keeps the settings'.
+    assert search.weights == {"dense": 1.0, "sparse": 1.0, "lexical": 1.4}
+    # The stored sparse floor (0.7) drops q1's sparse ranking (top 0.01).
+    sparse = next(s for s in search.strategies if s.name == "sparse")
+    assert sparse.execute(None, None, 10) == []
+    # A configuration's own weights still layer on top of the stored ones.
+    half = next(c for c in evaluate.CONFIGS if c["name"] == "all sparse w=.5")
+    assert evaluate.build(half, _captured()["q0"], _Hydrator(), None).weights["sparse"] == 0.5
+
+
+def test_evaluate_without_a_stored_config_reads_the_settings(monkeypatch):
+    monkeypatch.setattr(evaluate, "settings", lambda: FIXED)
+    monkeypatch.setattr(evaluate, "_STORED", None)
+    all_ = next(c for c in evaluate.CONFIGS if c["name"] == "all")
+    search = evaluate.build(all_, _captured()["q0"], _Hydrator(), None)
+    assert (search.rrf_k, search.weights) == (60, FIXED.weights)
+
+
+def test_evaluate_main_under_a_stored_config(tmp_path, monkeypatch, capsys):
+    """`--config active` prints its line before `corpus:` and measures the
+    stored strategies as the production configuration of the by-book sections."""
+    captured_strategies: list = []
+    monkeypatch.setattr(evaluate, "settings", lambda: FIXED)
+    monkeypatch.setattr(evaluate, "SearchConfigRepository", FakeConfigs)
+    monkeypatch.setattr(evaluate, "_STORED", None)
+    monkeypatch.setattr(evaluate, "PassageHydrationRepository", _Hydrator)
+    monkeypatch.setattr(evaluate, "corpus_fingerprint", lambda: {
+        "11": {"count": 20, "content": "c1", "ingestion": "t", "context": "x"}})
+    monkeypatch.setattr(evaluate, "capture", lambda pending: {
+        e["id"]: _captured()[e["id"]] for e in pending})
+    monkeypatch.setattr(evaluate, "ROOT", tmp_path)
+    monkeypatch.setattr(evaluate, "CACHE", tmp_path / ".cache_evaluation")
+    monkeypatch.setattr(gold, "load_required", lambda: list(QUERIES))
+    monkeypatch.setattr(gold, "load_by_book", _books)
+    monkeypatch.setattr(by_book, "ingested_books", lambda: {11: "Eleven"})
+    real_render = by_book.render
+
+    def render(*args, **kwargs):
+        captured_strategies.append(args[4])
+        return real_render(*args, **kwargs)
+
+    monkeypatch.setattr(by_book, "render", render)
+    monkeypatch.setattr(sys, "argv", ["evaluate.py", "--config", "active"])
+    assert evaluate.main() == 0
+    out = capsys.readouterr().out
+    assert out.startswith("config: version 1 (env)\ncorpus: 1 books")
+    assert captured_strategies == ["dense,lexical"]
+
+
+@pytest.mark.parametrize("spec", ["9", "x"])
+def test_evaluate_refuses_a_config_that_is_not_stored(monkeypatch, capsys, spec):
+    monkeypatch.setattr(evaluate, "settings", lambda: FIXED)
+    monkeypatch.setattr(evaluate, "SearchConfigRepository", FakeConfigs)
+    monkeypatch.setattr(evaluate, "_STORED", None)
+    monkeypatch.setattr(gold, "load_required", lambda: list(QUERIES))
+    monkeypatch.setattr(sys, "argv", ["evaluate.py", "--config", spec])
+    with pytest.raises(SystemExit) as raised:
+        evaluate.main()
+    assert raised.value.code == 2
+    assert "--config" in capsys.readouterr().err
+    assert evaluate._STORED is None
+
+
 def test_evaluate_main_refuses_an_empty_gold_set(tmp_path, monkeypatch, capsys):
     def empty():
         raise gold.GoldError("gold directory contains no questions: <dir>")

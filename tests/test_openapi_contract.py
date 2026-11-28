@@ -47,3 +47,15 @@ def test_growth_phase_two_contract() -> None:
     assert {"daily_limit", "max_book_attempts", "invent_every", "invent_count",
             "diagnose_questions", "librarian_provider", "inventor_provider"} <= set(
         schemas["GrowthSettingsOut"]["properties"])
+
+
+def test_growth_phase_three_contract() -> None:
+    schemas, paths = _schemas(), app.openapi()["paths"]
+    assert {"/search/config", "/search/config/{version}/activate",
+            "/search/config/tune"} <= set(paths)
+    assert {"get", "post"} <= set(paths["/search/config"])
+    assert {"tune_min_net_wins", "tune_judge_calls"} <= set(
+        schemas["GrowthSettingsOut"]["properties"])
+    assert "tune_attempts" in schemas["GapOut"]["properties"]
+    assert {"version", "origin", "active", "params", "measures"} <= set(
+        schemas["SearchConfigOut"]["properties"])
