@@ -83,7 +83,7 @@ Exemplo de saída — `acervo infra status` com os containers derrubados:
   2 service(s) down. run:  acervo infra start
 ```
 
-## Os 33 endpoints, gerados a partir de `app.routes`
+## Os 39 endpoints, gerados a partir de `app.routes`
 
 Tabela gerada rodando o próprio processo, não escrita à mão. Nesta versão do
 FastAPI (0.141) `app.routes` guarda cada `include_router` como um
@@ -141,12 +141,18 @@ GET      /concepts/{concept_id}/positions
 GET      /discover
 GET      /divisions/search
 GET      /fragments
+GET      /growth/gaps
+GET      /growth/gaps/{gap_id}
+POST     /growth/run
+GET      /growth/settings
+PATCH    /growth/settings
 GET      /health
 GET      /jobs
 GET      /jobs/{job_id}
 DELETE   /jobs/{job_id}
 GET      /jobs/{job_id}/events
 GET      /search
+POST     /search/{search_id}/feedback
 ```
 
 (`GET /docs`, `GET /redoc` e `GET /openapi.json` também existem — são o
@@ -818,6 +824,65 @@ com poucas, como `answers`, deixa a sobra para os outros), com os dois trechos
 inteiros, e grava a planilha com `"human": null`. Uma pessoa preenche `agree` ou
 `disagree` em cada item; o segundo dá a concordância geral e por relação, e
 sai com código 1 enquanto faltar julgamento. Corte da Fase 3: ≥ 80%.
+
+## O crescimento (Fase 1: a medida)
+
+Cada busca é registrada; um juiz LLM (só dentro do job) e o aviso de quem
+buscou dizem se ela serviu; as ruins viram lacunas. Ver `CLAUDE.md`, "O
+crescimento". Nada aqui ingere livros.
+
+### `GET /search` — agora devolve `search_id`
+
+```bash
+curl -s "localhost:8001/search?q=o+que+e+coragem"
+```
+
+O corpo ganha `search_id` (inteiro; `null` se o registro falhou — a busca
+responde igual).
+
+### `POST /search/{search_id}/feedback` — a busca serviu?
+
+```bash
+curl -s -X POST localhost:8001/search/42/feedback \
+  -H "content-type: application/json" \
+  -d '{"verdict": "useless", "reason": "nada sobre coragem", "paths": []}'
+```
+
+`verdict`: `useless`, `partial` ou `useful`. 404 se o `search_id` não existe.
+O aviso vence o juiz para a mesma busca.
+
+### `GET /growth/settings` e `PATCH /growth/settings`
+
+```bash
+curl -s localhost:8001/growth/settings
+curl -s -X PATCH localhost:8001/growth/settings \
+  -H "content-type: application/json" \
+  -d '{"enabled": true, "daily_at": "03:00", "judge_sample": 20}'
+```
+
+Campos: `enabled` (falso por padrão), `daily_at` (HH:MM local), `judge_sample`,
+`gap_merge_score`, `max_llm_calls`, `judge_provider`, `judge_model` (vazio
+herda `RESEARCH_LLM_PROVIDER`/`RESEARCH_LLM_MODEL`). O que ficar de fora
+mantém o valor; valor inválido é 422 e nada muda.
+
+### `POST /growth/run` — um ciclo agora
+
+```bash
+curl -s -X POST localhost:8001/growth/run
+```
+
+202 com `job_id`; acompanhe em `GET /jobs/{id}`. Etapas: `1/3 import backlog`,
+`2/3 judge sample`, `3/3 group gaps`. Não reserva o dia do relógio.
+
+### `GET /growth/gaps` e `GET /growth/gaps/{id}`
+
+```bash
+curl -s "localhost:8001/growth/gaps?state=open&limit=50"
+curl -s localhost:8001/growth/gaps/1
+```
+
+`state`: `open`, `diagnosed`, `closed` ou `stuck` (outro valor é 422). O
+detalhe traz as perguntas da lacuna; id inexistente é 404.
 
 ## Jobs (`GET`/`DELETE /jobs...`)
 

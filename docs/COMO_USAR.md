@@ -422,3 +422,23 @@ livro, ou o pensador citado por nome —, livro a livro. `debate` lista as
 relações entre afirmações de autores diferentes (`agrees`, `opposes`,
 `refines`, `answers`), cada uma com a frase literal de cada lado. Um conceito
 fundido em outro responde 308 para o sobrevivente; `curl -L` segue.
+
+## 13. O crescimento: medir as buscas
+
+Toda busca recebe um `search_id`. Diga se ela serviu, e deixe o ciclo diário
+agrupar as ruins em lacunas do acervo:
+
+```bash
+curl -s "localhost:8001/search?q=o+que+e+coragem"
+curl -s -X POST localhost:8001/search/42/feedback \
+  -H "content-type: application/json" -d '{"verdict": "useless"}'
+curl -s -X PATCH localhost:8001/growth/settings \
+  -H "content-type: application/json" -d '{"enabled": true, "daily_at": "03:00"}'
+curl -s -X POST localhost:8001/growth/run
+curl -s "localhost:8001/growth/gaps?state=open"
+curl -s localhost:8001/growth/gaps/1
+```
+
+O ciclo vem desligado (`enabled` falso); `POST /growth/run` roda um agora e
+devolve um job para acompanhar em `GET /jobs/{id}`. O juiz usa a LLM
+configurada e gasta cota: `judge_sample` limita quantas buscas por ciclo.

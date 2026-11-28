@@ -398,7 +398,8 @@ propriedade de etapa.
 ## Jobs (`domain/jobs` + `presentation/api/{worker,progress,registry}.py`)
 
 `ingest`, `reindex`, `backfill`, `link`, `graph_rebuild`, `annotate` e
-`annotate_backfill` rodam num único `JobWorker`, uma thread, um job
+`annotate_backfill` e `growth_cycle` (o ciclo diário do crescimento, ver
+"O crescimento") rodam num único `JobWorker`, uma thread, um job
 por vez — ele compartilha o mesmo BGE-M3 com os handlers de busca, e o
 FlagEmbedding não se declara thread-safe. A serialização mora dentro da
 própria `BgeM3` (`infrastructure/embeddings/bge_m3.py`), um `threading.RLock`
@@ -884,6 +885,72 @@ para o forge.
   termo — "intuição" em Kant e em Steiner lida como a mesma pergunta. Ver
   `docs/medicoes/2026-11-25-relacoes.txt`.
 
+## O crescimento (Fase 1: a medida)
+
+Spec: `docs/superpowers/specs/2026-11-28-crescimento-autonomo-design.md`. A Fase 1
+só **mede**: registra cada busca, junta o aviso de quem buscou e o veredito de
+um juiz LLM, e agrupa as buscas ruins em lacunas (`gap`). Não ingere nada
+sozinha. D1 continua valendo: `GET /search` nunca chama modelo; o juiz só roda
+dentro do job.
+
+- **O que se grava por busca.** `RecordSearch` (`application/growth`) grava
+  `search_log` (pergunta, `question_norm`, parâmetros, `took_ms`, status HTTP,
+  `origin` = `api` ou `backlog`) e um `search_hit` por passagem devolvida
+  (rank, livro, `path`, score, título). `GET /search` devolve `search_id`; se
+  gravar falhar vira linha de log e `search_id: null` — o log nunca quebra nem
+  atrasa a busca. Uma busca 503 também é gravada (status 503).
+- **O aviso de quem buscou.** `POST /search/{search_id}/feedback` com
+  `{"verdict": "useless"|"partial"|"useful", "reason": "", "paths": []}`;
+  404 se o `search_id` não existe. **O aviso do cliente vence o juiz**
+  (`domain.growth.gaps.search_is_bad`): com aviso, a busca é ruim se for
+  `useless` ou `partial`; sem aviso, se o juiz disse `unserved` ou `partial`.
+- **O juiz `j1`** (`infrastructure/growth/llm_relevance_judge.py`,
+  `PROMPT_VERSION = "j1"`, exemplos inventados). Recebe a pergunta e o texto
+  inteiro das passagens e dá um veredito por passagem (`relevant`/`partial`/
+  `irrelevant`) e um da busca: `served` se alguma passagem é `relevant`;
+  `partial` se nenhuma é e a melhor é `partial`; `unserved` no resto. **O
+  critério é responder ao que foi perguntado, não ser do mesmo assunto**: para
+  uma afirmação a conferir, só conta a passagem que a sustenta ou a refuta.
+  Busca sem passagem (ou sem texto no Postgres) é `unserved` **por regra**, sem
+  chamar modelo (`provider` = `rule`). Mesma disciplina de cota da anotação:
+  `LLMAuthError`/`LLMUsageLimitError` viram `AnnotatorUnavailable` e param o
+  job com o progresso gravado; outra falha conta e segue; 3 seguidas também
+  param; nenhum retry. Retomada por `(search_id, prompt_version)`.
+- **A fila herdada.** `ImportBacklog` relê `dados/unanswered_questions.txt` e
+  `dados/respostas_ruins.jsonl`, passa cada pergunta pela busca real e grava
+  como `origin=backlog`. Idempotente: pergunta já importada com essa origem é
+  pulada sem tocar a busca.
+- **O agrupamento.** `GroupGaps` codifica a pergunta de cada busca ruim com o
+  BGE-M3 e a junta à lacuna aberta mais próxima se o cosseno do centroide for
+  ≥ `gap_merge_score` (0,80, **a calibrar** com lacunas reais); senão abre uma
+  nova. Uma busca pertence a no máximo uma lacuna. Estados: `open`,
+  `diagnosed`, `closed`, `stuck` (a Fase 1 só cria `open`).
+- **O `growth_cycle`** (`RunGrowthCycle`, um job no mesmo worker, três etapas:
+  `1/3 import backlog`, `2/3 judge sample`, `3/3 group gaps`). O resultado é
+  `{"backlog": {imported, skipped}, "judge": {judged, failed, served, partial,
+  unserved}, "gaps": {assigned, created}}`. A amostra do juiz é
+  `min(judge_sample, max_llm_calls)`, das buscas das últimas 24 h. Os ajustes
+  são lidos uma vez no começo do ciclo.
+- **O relógio** (`presentation/api/growth_clock.py`) só roda no processo dono
+  do worker lock (um standby não tem relógio). A cada minuto lê os ajustes:
+  **`enabled` é `false` por padrão** (opt-in) e, ligado, só começa o ciclo do dia
+  quando `HH:MM` local ≥ `daily_at` — compara texto zero-padded, então o ciclo
+  nunca começa antes desse minuto, e depois dele, no primeiro tick. O dia é
+  reservado em `growth_run` antes do enfileiramento (a reserva é o lock: um
+  restart depois da hora não repete). **Dia reservado e não enfileirado:** se o
+  enqueue falha, a linha fica com `job_id = ''` (sentinela) e o dia continua
+  tomado; `POST /growth/run` é a saída manual.
+- **Rotas:** `GET`/`PATCH /growth/settings` (PATCH mescla com a linha atual e
+  valida o conjunto: 422 com todos os erros, nada gravado); `POST /growth/run`
+  (202, job `growth_cycle` manual — **não reserva dia**: o ciclo do relógio de
+  hoje ainda roda); `GET /growth/gaps?state=&limit=`; `GET /growth/gaps/{id}`
+  (com as perguntas). Ajustes: `daily_at` (03:00), `judge_sample` (20),
+  `gap_merge_score` (0,80), `max_llm_calls` (80), `judge_provider`/
+  `judge_model` (vazio herda `RESEARCH_LLM_PROVIDER`/`RESEARCH_LLM_MODEL`).
+- **Medido:** `docs/medicoes/2026-11-28-crescimento-fase-1.txt` — o ciclo de
+  ponta a ponta na instância descartável 0.0.98 (sem livros: o juiz LLM não foi
+  exercitado, só a regra `unserved`).
+
 ## A coleção `books`
 
 Uma segunda coleção no Qdrant, `books` (`settings().books_collection`,
@@ -1115,8 +1182,15 @@ acervo.
 
 Postgres schema and column names are **English**, and so are the enumerated data
 values. `schema_version` is now `'5.0'` and
-`infrastructure/persistence/postgres/schema.sql` declares **42 tables**: 27 of
-data and 15 of vocabulary.
+`infrastructure/persistence/postgres/schema.sql` declares **64 tables**: 43 of
+data and 21 of vocabulary (a Fase 3 e a Fase 1 do crescimento acrescentaram as
+que a lista abaixo ainda não nomeia: `concept_merge`, `concept_link`,
+`concept_judgement`, `relation_run`, `relation_pair`, `claim_relation`,
+`relation_kind`, e as 15 de "O crescimento": `feedback_verdict`,
+`search_verdict`, `passage_verdict`, `search_origin`, `gap_state` — vocabulário —
+`search_log`, `search_hit`, `search_feedback`, `search_feedback_path`,
+`search_judgement`, `search_judgement_passage`, `gap`, `gap_question`,
+`growth_settings`, `growth_run`).
 
 **As de dado:** `book`, `author`, `book_author`, `book_language`, `book_shelf`,
 `book_subject`, `book_format`, `book_summary`, `book_toc_entry`, `shelf`,
