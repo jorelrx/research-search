@@ -222,7 +222,8 @@ Recusa (saída 2) uma API de outra versão. n = 20: um tema vale 5 pp, margem
 do cross-encoder dentro do processo (ver "Rerank").
 
 **Instância de teste** — os testes live que **escrevem** rodam num acervo
-descartável, nunca na 1.1.0:
+descartável, nunca num acervo real (a 1.1.0 de produção, a 1.2.0 de
+desenvolvimento):
 
 ```powershell
 $env:ACERVO_VERSION = '0.0.98'
@@ -236,9 +237,11 @@ Remove-Item Env:ACERVO_VERSION
 não comece por `0.0.`. A fixture `isolated_instance` (`tests/conftest.py`)
 pula o teste quando `ACERVO_VERSION` não é `0.0.98`: os testes de
 `tests/test_concepts_isolated_live.py` (conceitos sintéticos, `label_pt_key`,
-`claims_for`, unificação de nomes) nunca gravam na 1.1.0. Os testes live
-antigos que gravam (`test_annotation_repository_live.py`,
-`test_relation_repository_live.py`…) ainda não foram movidos para ela.
+`claims_for`, unificação de nomes) nunca gravam num acervo real. Os testes
+live antigos que gravam (`test_annotation_repository_live.py`,
+`test_relation_repository_live.py`…) ainda não foram movidos para ela: gravam
+na versão do código, que desde 2026-11-28 é a 1.2.0 de desenvolvimento, nunca
+na 1.1.0 de produção.
 
 **`openapi.json`** é versionado e conferido por
 `tests/test_openapi_contract.py` (os campos do contrato com o forge e a
@@ -1747,37 +1750,71 @@ sobre a *cobertura* do acervo; "toda estratégia falhou" diz algo sobre a sua
 
 `ACERVO_VERSION` (`infrastructure/config/settings.py`) escolhe **qual acervo**
 o processo lê e escreve. Cada versão tem o seu database no mesmo Postgres e o
-seu par de coleções no mesmo Qdrant, então reingerir numa versão nova nunca
+seu trio de coleções no mesmo Qdrant, então reingerir numa versão nova nunca
 sobrescreve uma antiga:
 
 | versão | database | coleções |
 |---|---|---|
-| `1.0` | `acervo` | `fragments`, `books` |
-| `1.0.1` | `acervo_v1_0_1` | `fragments_v1_0_1`, `books_v1_0_1` |
-| `1.1.0` | `acervo_v1_1_0` | `fragments_v1_1_0`, `books_v1_1_0` |
+| `1.0` | `acervo` | `fragments`, `books`, `concepts` |
+| `1.0.1` | `acervo_v1_0_1` | `fragments_v1_0_1`, `books_v1_0_1`, `concepts_v1_0_1` |
+| `1.1.0` | `acervo_v1_1_0` | `fragments_v1_1_0`, `books_v1_1_0`, `concepts_v1_1_0` |
+| `1.2.0` | `acervo_v1_2_0` | `fragments_v1_2_0`, `books_v1_2_0`, `concepts_v1_2_0` |
 
-**Hoje (2026-11-21) há dois acervos vivos, com papéis diferentes:**
+**Desde 2026-11-28 (spec 6.13, troca decidida pelo usuário) são três papéis:**
 
-- **`1.0.1` — o do forge.** 41 livros, servido na porta **8000**, que é onde o
-  forge-videos procura (`acervo_url`). Fica intocado enquanto as fases da mente
-  de conhecimento não terminam: nada de ingestão, reindex nem backfill nele a
-  partir do desenvolvimento. Sobe com a versão e a porta explícitas, porque
-  nenhuma das duas é mais o padrão:
+- **`1.1.0` — a de produção.** O forge-videos a lê na porta **8000** (onde
+  procura, `acervo_url`) e o laço do crescimento grava nela. Um subconjunto
+  curado de 30 livros (lista e motivo de cada um em `docs/acervo-1.1.0.md`),
+  para que anotar tudo custe horas de cota, não dias; mesma forma do 1.0.1.
+  Nada de ingestão, reindex nem backfill nela a partir do desenvolvimento.
+  Sobe com a versão e a porta explícitas, porque nenhuma das duas é o padrão:
 
   ```powershell
-  $env:ACERVO_VERSION='1.0.1'; $env:API_PORT='8000'; acervo-api
+  $env:ACERVO_VERSION='1.1.0'; $env:API_PORT='8000'; acervo-api
   ```
 
-- **`1.1.0` — o de desenvolvimento**, a constante `ACERVO_VERSION` do código.
-  Um subconjunto curado de 30 livros (lista e motivo de cada um em
-  `docs/acervo-1.1.0.md`), para que anotar tudo custe horas de cota, não
-  dias. Mesma forma do 1.0.1: a versão nova existe para isolar, não por mudança
-  de parsing. `.env` põe `API_PORT=8001`, então um `acervo-api` sem variáveis
-  serve o 1.1.0 na **8001** e nunca ocupa a porta do forge — esquecer as
-  variáveis do 1.0.1 deixa o forge sem resposta, nunca lendo o acervo errado.
-  Os testes `live`, `tools/evaluate.py` e `tools/evaluate_annotations.py` leem
-  a versão do código, então medem o 1.1.0; `--annotate-gold` usa
-  `127.0.0.1:API_PORT` e se recusa a enfileirar numa API de outra versão.
+  **`growth.enabled` é para ligar só nela** (`PATCH /growth/settings` na
+  8000): é o acervo que o crescimento deve fazer crescer.
+
+- **`1.2.0` — a de desenvolvimento**, a constante `ACERVO_VERSION` do código.
+  Herda a lista da 1.1.0 (`POST /admin/inherit`); mesma forma da 1.1.0. Um
+  `acervo-api` sem variáveis a serve na porta do `API_PORT` do `.env`, que
+  deve ser a **8001**, para nunca ocupar a porta do forge — esquecer as
+  variáveis da 1.1.0 deixa o forge sem resposta, nunca lendo o acervo errado.
+  **Confira o `.env`:** com `API_PORT=8000` nele, um `acervo-api` sem
+  variáveis disputa a porta do forge com a 1.2.0.
+
+- **`1.0.1` — guardada, sem processo.** 41 livros, o acervo que o forge lia
+  até 2026-11-28. Nada a lê nem grava; fica como estava.
+
+**Provisionar a 1.2.0** (uma vez): `acervo infra start` sem variáveis, subir
+o `acervo-api` da 1.2.0 na 8001 e pedir a herança a ele:
+
+```powershell
+acervo infra start      # cria acervo_v1_2_0, o schema e as coleções *_v1_2_0
+acervo-api              # a 1.2.0, na 8001 do .env
+curl -X POST http://127.0.0.1:8001/admin/inherit -H 'Content-Type: application/json' -d '{"from": "1.1.0"}'
+```
+
+`/admin/inherit` só **lê** a 1.1.0 (conexão própria, somente leitura) e
+enfileira um `ingest` por livro que ela tem e a 1.2.0 não.
+
+**Os testes `live`, `tools/evaluate.py`, `tools/evaluate_annotations.py` e
+`tools/evaluate_themes.py` leem a versão do código, então medem a 1.2.0 por
+padrão** — vazia até ser provisionada e herdada como acima. Para medir a
+produção, exporte `$env:ACERVO_VERSION='1.1.0'` (com `$env:API_PORT='8000'`
+ou `--api http://127.0.0.1:8000` nas ferramentas que falam HTTP), **só
+leitura**: nada que grava roda com essa variável a partir do
+desenvolvimento. `--annotate-gold` usa `127.0.0.1:API_PORT` e se recusa a
+enfileirar numa API de outra versão.
+
+**A ordem da troca no dia é do usuário:** parar a 1.0.1 da 8000; rodar
+`acervo infra start` com as variáveis da 1.1.0 e subi-la na 8000; depois
+`acervo infra start` e a 1.2.0 na 8001. Nenhuma task para processos das
+portas 8000/8001. **Antes de reiniciar o `acervo-api` de qualquer versão neste
+código, rode `acervo infra start` com as variáveis daquela versão**
+(`ACERVO_VERSION`, `API_PORT`): as tabelas e colunas do crescimento das Fases
+1–4 são aditivas, e a API nunca aplica o schema.
 
 `1.0` é o legado — tudo o que foi ingerido antes das versões existirem — e
 mantém os nomes originais para que nada precise mudar de lugar. Sem a variável

@@ -6,7 +6,7 @@
     python tools/test_instance.py down    # DROP DATABASE ... WITH (FORCE), collections, graph
 
 The version comes from `ACERVO_VERSION`, like every process of the acervo, and
-only `0.0.*` is accepted: the real acervos (1.0, 1.0.1, 1.1.0) are refused
+only `0.0.*` is accepted: the real acervos (1.0, 1.0.1, 1.1.0, 1.2.0) are refused
 with exit 2 before any connection opens. `down` drops the version's database,
 its Qdrant collections, the Neo4j nodes carrying its `v` and its growth
 gold directory (`dados/gold/<version>`).

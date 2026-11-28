@@ -1,8 +1,8 @@
 """Another acervo version's database, read and never written.
 
-The source of an inheritance may well be the production acervo (1.0.1 serves
-the forge, 1.1.0 is the development one), so this adapter never writes to it
-and never goes through the pool, which belongs to this process's own
+The source of an inheritance may well be the production acervo (since
+2026-11-28 1.1.0 serves the forge and 1.2.0 inherits it), so this adapter
+never writes to it and never goes through the pool, which belongs to this process's own
 version: every connection is its own `psycopg.connect`, read-only for the
 whole session (`default_transaction_read_only`) and for every transaction it
 begins (`read_only`). A version string is validated by `Settings` before it

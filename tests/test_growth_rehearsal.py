@@ -41,7 +41,7 @@ def version(monkeypatch):
     settings.cache_clear()
 
 
-@pytest.mark.parametrize("value", ["1.0", "1.0.1", "1.1.0", "0.1.0", "10.0.98"])
+@pytest.mark.parametrize("value", ["1.0", "1.0.1", "1.1.0", "1.2.0", "0.1.0", "10.0.98"])
 def test_refuses_real_versions_before_any_connection(monkeypatch, version, value) -> None:
     monkeypatch.setattr(rehearsal, "WorkerLock", _Untouchable)
     version(value)
