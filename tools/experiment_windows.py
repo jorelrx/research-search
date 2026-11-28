@@ -191,7 +191,8 @@ def measure(collection: str, queries: list[dict], prepare) -> dict:
     ranks = {}
     for entry in queries:
         passages, _, _ = search(entry["question"], Filters())
-        ranks[entry["id"]] = evaluate.rank_of_hit(entry["expect"], passages)
+        ranks[entry["id"]] = evaluate.rank_of_hit(
+            entry["expect"], passages, entry["anchor_books"])
     return ranks
 
 
