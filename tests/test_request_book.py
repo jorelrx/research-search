@@ -22,12 +22,14 @@ class FakeLog:
 class FakeSearch:
     strategies = ["dense", "lexical"]
 
-    def __init__(self):
+    def __init__(self, broken=False):
         self.calls = []
+        self.broken = broken
 
     def __call__(self, question, filters, top=None):
         self.calls.append((question, top))
-        return [], 0, []
+        warnings = [f"{s}: down" for s in self.strategies] if self.broken else []
+        return [], 0, warnings
 
 
 class FakeGaps:
@@ -45,8 +47,8 @@ class FakeEncoder:
         return [0.5, 0.5]
 
 
-def _request(log: FakeLog):
-    search, gaps = FakeSearch(), FakeGaps()
+def _request(log: FakeLog, broken=False):
+    search, gaps = FakeSearch(broken), FakeGaps()
     return RequestBook(search, RecordSearch(log), gaps, FakeEncoder()), search, gaps
 
 
@@ -56,8 +58,19 @@ def test_a_request_becomes_a_user_gap_already_missing() -> None:
     assert request("livros sobre marés") == 7
     assert search.calls == [("livros sobre marés", None)]
     assert [(r.origin, r.params) for r in log.records] == [("request", {"top": None})]
+    assert log.records[0].status == 200
     assert gaps.created == [(41, "livros sobre marés", [0.5, 0.5], "user", "diagnosed",
                              "missing")]
+
+
+def test_a_broken_baseline_search_is_recorded_as_the_503_it_was() -> None:
+    """The 503 rule: the baseline says the acervo was unwell, not that it was
+    searched and lacked the book. The user's request still becomes a gap."""
+    log = FakeLog()
+    request, _search, gaps = _request(log, broken=True)
+    assert request("livros sobre marés") == 7
+    assert [r.status for r in log.records] == [503]
+    assert len(gaps.created) == 1
 
 
 def test_a_request_that_could_not_be_recorded_fails() -> None:

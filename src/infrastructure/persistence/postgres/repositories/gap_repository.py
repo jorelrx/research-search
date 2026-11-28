@@ -13,11 +13,13 @@ _KEYS = ("id", "state", "label", "size", "created_at", "updated_at", "origin", "
          "book_attempts", "evidence")
 
 # A reopened gap starts over: a user's gap goes straight back to the book
-# queue, any other is diagnosed again.
+# queue (diagnosed `missing` now, as at its creation), any other is diagnosed
+# again. The old diagnosis' evidence goes with it.
 _REOPEN_SET = """
     state = CASE origin WHEN 'user' THEN 'diagnosed' ELSE 'open' END,
     diagnosis = CASE origin WHEN 'user' THEN 'missing' END,
-    book_attempts = 0, closed_at = NULL, updated_at = now()"""
+    diagnosed_at = CASE origin WHEN 'user' THEN now() END,
+    evidence = '{}', book_attempts = 0, closed_at = NULL, updated_at = now()"""
 
 _SUMMARY = """
     SELECT g.id, g.origin, g.state, g.diagnosis, g.label, g.created_at, g.book_attempts,

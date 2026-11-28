@@ -111,6 +111,29 @@ def test_a_stuck_gap_reopens_when_a_bad_question_lands_on_it(repos):
     gaps.attach(gap_id, s2, [1.0, 0.0], 2)
     got = gaps.get(gap_id)
     assert got["state"] == "open" and got["book_attempts"] == 0 and got["diagnosis"] is None
+    # The old diagnosis' evidence does not survive the reopening.
+    assert got["evidence"] == {}
+    with connect() as c:
+        assert c.execute("SELECT diagnosed_at FROM gap WHERE id = %s",
+                         (gap_id,)).fetchone()[0] is None
+
+
+def test_a_reopened_user_gap_is_diagnosed_anew(repos):
+    log, gaps = repos
+    user = gaps.create(_search(log, "ru"), P + "ru", [0.0, 1.0], origin="user",
+                       state="diagnosed", diagnosis="missing")
+    gaps.set_diagnosis(user, "missing", {"relevant": [], "questions": [1]})
+    with connect() as c:
+        c.execute("UPDATE gap SET diagnosed_at = now() - interval '9 days' WHERE id = %s",
+                  (user,))
+    gaps.set_state(user, "stuck")
+    assert gaps.reopen(user) is True
+    got = gaps.get(user)
+    assert got["evidence"] == {}
+    with connect() as c:
+        age = c.execute("SELECT now() - diagnosed_at FROM gap WHERE id = %s",
+                        (user,)).fetchone()[0]
+    assert age.days == 0                              # the user said so again: now
 
 
 def test_reopen_works_from_stuck_or_closed_only(repos):
