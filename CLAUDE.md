@@ -1053,8 +1053,8 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   qualquer lacuna** (D-g, `GrowthBooks.failed_books`: a recusa de cobertura se
   repetiria) e os que uma tentativa viva de qualquer lacuna ainda está
   trazendo (`GrowthBooks.pending_books`), ordenados por quantos termos os
-  acharam e depois `download_count`; os 10 primeiros vão a `choose(questions, candidates)`, que
-  devolve `book_id` e uma linha de motivo. **Um candidato só é escolhido sem
+  acharam e depois `download_count`; os 10 primeiros vão a
+  `choose(questions, candidates)`, que devolve `book_id` e uma linha de motivo. **Um candidato só é escolhido sem
   chamar o modelo** (`reason = "only candidate"`, D-f); um `book_id` fora da
   lista é `ValueError` e a lacuna é pulada no ciclo, nada ingerido. Provider e
   modelo próprios (`librarian_provider`/`librarian_model`, vazio herda).
