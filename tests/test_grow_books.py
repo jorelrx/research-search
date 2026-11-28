@@ -518,6 +518,19 @@ def test_a_store_error_is_not_a_librarian_failure() -> None:
     assert not any(e[0] == "terms" for e in w.events)
 
 
+def test_a_gap_whose_check_is_still_deferred_gets_no_new_book() -> None:
+    """The book already ingested for it may close it once the check can run:
+    a second book now would be spent on a gap that might be served."""
+    w = World(queue=[gap(4), gap(6)], unchecked=[Attempt(4, 11, "demand", "completed", id=9)],
+              check_outcome="deferred", questions={6: ["what of six?"]})
+    out = w.grow(GrowthSettings(daily_limit=2))
+
+    assert w.check_gap.calls == [(4, w.judge, "c", 9)]
+    assert [e for e in w.events if e[0] == "terms"] == [("terms", ("what of six?",))]
+    assert [c[2] for c in w.launch.calls] == [6]
+    assert w.books.started == [] and w.gaps.added == [] and out["stuck"] == []
+
+
 def test_a_recheck_that_ran_out_of_budget_ends_the_stage() -> None:
     w = World(queue=[gap(6)], unchecked=[Attempt(4, 11, "demand", "completed", id=9)],
               check_outcome="deferred: budget", last_invented=0)

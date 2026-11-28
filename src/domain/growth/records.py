@@ -15,7 +15,7 @@ LLM_ROLES = ("judge", "librarian", "inventor")
 GAP_ORIGINS = ("demand", "invented", "user")
 GAP_DIAGNOSES = ("missing", "misranked")
 BOOK_ORIGINS = ("demand", "citation", "invented", "user")
-ATTEMPT_STATES = ("pending", "completed", "failed", "no_candidate")
+ATTEMPT_STATES = ("pending", "completed", "failed", "no_candidate", "error")
 MIND_PHASES = ("pending", "annotated", "related", "projected")
 
 

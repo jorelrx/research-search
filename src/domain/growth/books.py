@@ -1,6 +1,7 @@
 """Candidate books, cited authors and the record of an attempt to bring one in."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 
 from domain.annotation.anchor import concept_key
@@ -97,3 +98,26 @@ class Attempt:
     ingest_job_id: str = ""
     followup_job_id: str = ""
     error: str = ""
+
+
+# What `IngestBook` raises when the book itself is the cause, as the worker
+# stores it (`job.error = str(exc)`): `InsufficientCoverage` ("coverage 42.0%
+# below 90%. ...") and the chunking `ValueError` ("book N has no indexable
+# fragments"). Fetching never lands here: a book without a readable HTML
+# raises "HTML unavailable", which is also what an outage raises.
+_BOOK_CAUSED = (re.compile(r"^coverage \S+% below \S+%"),
+                re.compile(r"has no indexable fragments"))
+
+
+def failed_attempt_state(job_state: str | None, error: str) -> str:
+    """How an attempt whose ingest did not complete ends.
+
+    `failed` (permanent: the book joins `failed_books` and the next candidate
+    may be tried) only when the ingest failed because of the book itself;
+    `error` (transient: nothing excluded, the gap tries again next cycle) for
+    everything else — network, Qdrant, Postgres, a hand cancellation, an
+    ingest that never finished.
+    """
+    if job_state == "failed" and any(p.search(error or "") for p in _BOOK_CAUSED):
+        return "failed"
+    return "error"

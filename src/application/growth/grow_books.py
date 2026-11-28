@@ -4,7 +4,9 @@ In order, each step reading the state the previous one left:
 
 0. **Deferred checks** (D-h): every completed attempt whose gap check was
    deferred is checked again before any book is chosen; a gap still open
-   after it is settled (`stuck` at `max_book_attempts`).
+   after it is settled (`stuck` at `max_book_attempts`). A gap whose check
+   is deferred again gets no new book this cycle: the book already in may
+   close it.
 1. **Slots**: the daily limit, less today's growth books and the growth
    ingests still pending (a second cycle on the same day sees the first one's).
 2. **Demand**: each gap of the queue (user gaps first) gets a shortlist and a
@@ -87,10 +89,10 @@ class GrowBooks:
         out: dict = {"rechecked": 0, "launched": [], "no_candidate": [], "stuck": [],
                      "failed": 0, "citation": None, "invented": None}
         try:
-            self._recheck(gs, judge, budget, out)
+            deferred = self._recheck(gs, judge, budget, out)
             slots = max(0, gs.daily_limit - self.books.counted_on(self.today())
                         - self.books.pending_counted())
-            slots, counted = self._demand(gs, librarian, budget, slots, out)
+            slots, counted = self._demand(gs, librarian, budget, slots, deferred, out)
             citation_ran = slots > 0 and not counted
             if citation_ran:
                 out["citation"] = self._citation(librarian, budget, out)
@@ -107,17 +109,19 @@ class GrowBooks:
         return out
 
     def _recheck(self, gs: GrowthSettings, judge: RelevanceJudge, budget: LlmBudget,
-                 out: dict) -> None:
-        attempts = self.books.unchecked()
-        if not attempts:
-            return
-        for attempt in attempts:
+                 out: dict) -> set[int]:
+        """The gaps whose check is still deferred (their attempt stays unchecked)."""
+        deferred: set[int] = set()
+        for attempt in self.books.unchecked():
             self.progress.detail(f"checking gap {attempt.gap_id} again")
             check = self.check_gap(attempt.gap_id, judge, budget, attempt.id)
             out["rechecked"] += 1
             if check.get("budget_exhausted"):
                 # CheckGap deferred the attempt; the stage ends here (D-b).
                 raise BudgetExhausted("budget exhausted while checking gaps again")
+            if check["outcome"] == "deferred":
+                deferred.add(attempt.gap_id)
+                continue
             if check["outcome"] != "open":
                 continue
             # Read now: an earlier recheck may have settled this gap already.
@@ -127,9 +131,10 @@ class GrowBooks:
             if self.check_gap.settle(attempt.gap_id, summary.book_attempts,
                                      gs.max_book_attempts) == "stuck":
                 out["stuck"].append(attempt.gap_id)
+        return deferred
 
     def _demand(self, gs: GrowthSettings, librarian: Librarian, budget: LlmBudget,
-                slots: int, out: dict) -> tuple[int, bool]:
+                slots: int, deferred: set[int], out: dict) -> tuple[int, bool]:
         """Returns the slots left and whether a counted (non-user) book was launched."""
         queue = self.gaps.queue()
         self.progress.set_total(len(queue))
@@ -137,7 +142,8 @@ class GrowBooks:
         streak = 0
         for gap in queue:
             self.progress.detail(gap.label[:60])
-            if self.books.has_pending(gap.id) or (gap.origin != "user" and slots == 0):
+            if gap.id in deferred or self.books.has_pending(gap.id) \
+                    or (gap.origin != "user" and slots == 0):
                 self.progress.advance()
                 continue
             try:

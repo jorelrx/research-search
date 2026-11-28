@@ -131,11 +131,13 @@ def test_a_cancelled_ingest_holds_no_slot(repos):
 
 
 def test_the_daily_count_reads_completed_day_and_skips_user_books(repos):
+    # The instance may hold a rehearsal's books of today: count from them.
+    before = repos.counted_on(TODAY)
     repos.record_book(990001, "demand", None, None, TODAY, "pending")
     repos.record_book(990002, "user", None, None, TODAY, "annotated")
     repos.record_book(990003, "citation", None, None, TODAY - timedelta(days=1), "pending")
     repos.record_book(990001, "citation", None, None, TODAY - timedelta(days=1), "pending")
-    assert repos.counted_on(TODAY) == 1
+    assert repos.counted_on(TODAY) == before + 1
 
 
 def test_failed_and_tried_books(repos):
@@ -147,6 +149,16 @@ def test_failed_and_tried_books(repos):
     assert repos.tried_for_gap(gap) == {990001, 990002}
     assert 990001 in repos.failed_books()
     assert 990002 not in repos.failed_books()
+
+
+def test_a_transient_error_excludes_the_book_neither_for_good_nor_for_the_gap(repos):
+    gap = _gap()
+    a = _attempt(repos, gap, 990003)
+    repos.finish_attempt(a, "error", "HTML unavailable")
+    assert repos.attempt(a).state == "error"
+    assert 990003 not in repos.failed_books()
+    assert 990003 not in repos.tried_for_gap(gap)
+    assert repos.has_pending(gap) is False
 
 
 def test_mind_pending_skips_projected_books(repos):

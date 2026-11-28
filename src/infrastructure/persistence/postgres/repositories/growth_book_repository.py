@@ -90,13 +90,16 @@ class GrowthBookRepository:
                 (gap_id,)).fetchone()[0]
 
     def tried_for_gap(self, gap_id: int) -> set[int]:
+        """Every book attempted for the gap, except a transient `error`: an
+        outage says nothing about the book, so it is offered again."""
         with connect() as connection:
             rows = connection.execute(
-                "SELECT book_id FROM growth_attempt WHERE gap_id = %s AND book_id IS NOT NULL",
-                (gap_id,)).fetchall()
+                "SELECT book_id FROM growth_attempt WHERE gap_id = %s AND book_id IS NOT NULL"
+                " AND state <> 'error'", (gap_id,)).fetchall()
         return {r[0] for r in rows}
 
     def failed_books(self) -> set[int]:
+        """The books whose ingest failed because of the book (`failed`, never `error`)."""
         with connect() as connection:
             rows = connection.execute(
                 "SELECT book_id FROM growth_attempt"

@@ -8,9 +8,13 @@ whose ingest did not end `completed`:
 - `completed`: the attempt is completed, the book recorded as growth (unless
   the ingest was skipped: the book came in another way, D-j) and the gap
   checked; a gap still open is settled (`stuck` at `max_book_attempts`).
-- `failed`: the next candidate of the shortlist is launched, at most
-  `MAX_CHAIN` times in a row, from the same cycle's LLM budget.
-- `cancelled`: nothing follows; whoever cancelled decided.
+- `failed` because of the book itself (`failed_attempt_state`: a coverage
+  refusal, no indexable fragment): the attempt is `failed`, the book is
+  excluded for good, and the next candidate of the shortlist is launched, at
+  most `MAX_CHAIN` times in a row, from the same cycle's LLM budget.
+- any other end (an outage, a hand cancellation, an ingest that never
+  finished): the attempt is `error`, transient. Nothing is excluded and no
+  candidate is burnt during the outage: the gap tries again next cycle.
 """
 from __future__ import annotations
 
@@ -22,7 +26,7 @@ from application.growth.budget import LlmBudget
 from application.growth.check_gap import CheckGap
 from application.growth.choose_book import ChooseBook
 from application.growth.launch_ingest import LaunchIngest
-from domain.growth.books import Attempt
+from domain.growth.books import Attempt, failed_attempt_state
 from domain.growth.budget import BudgetExhausted
 from domain.growth.ports import (GapStore, GrowthBooks, GrowthLedger, GrowthSettingsStore,
                                  Librarian, RelevanceJudge)
@@ -71,7 +75,8 @@ class GrowthFollowup:
             return self._completed(attempt, job, params)
         if job.state == JobState.FAILED:
             return self._failed(attempt, job, params)
-        self.books.finish_attempt(attempt.id, "failed", "ingest cancelled")
+        self.books.finish_attempt(attempt.id, failed_attempt_state(job.state, ""),
+                                  "ingest cancelled")
         return {"attempt": attempt.id, "ingest": job.state}
 
     def _wait(self, attempt: Attempt, params: dict) -> dict:
@@ -81,7 +86,8 @@ class GrowthFollowup:
                                             {**params, "waits": waits + 1})
             self.books.attach_jobs(attempt.id, followup_job_id=followup_id)
             return {"waiting": True, "followup_job_id": followup_id}
-        self.books.finish_attempt(attempt.id, "failed", "ingest did not finish")
+        self.books.finish_attempt(attempt.id, failed_attempt_state(None, ""),
+                                  "ingest did not finish")
         return {"attempt": attempt.id, "ingest": "unfinished"}
 
     def _completed(self, attempt: Attempt, job: Job, params: dict) -> dict:
@@ -109,10 +115,12 @@ class GrowthFollowup:
         return out
 
     def _failed(self, attempt: Attempt, job: Job, params: dict) -> dict:
-        self.books.finish_attempt(attempt.id, "failed", job.error)
+        state = failed_attempt_state(job.state, job.error)
+        self.books.finish_attempt(attempt.id, state, job.error)
         out: dict = {"attempt": attempt.id, "ingest": job.state, "next": None}
         chain = params.get("chain", 0)
-        if chain >= MAX_CHAIN:
+        if state != "failed" or chain >= MAX_CHAIN:
+            # Transient: the next candidate would fail the same way now.
             return out
         tried = (self.books.tried_for_gap(attempt.gap_id) if attempt.gap_id is not None
                  else {attempt.book_id})

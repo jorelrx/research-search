@@ -15,6 +15,8 @@ from shared.contracts.progress import NullProgress
 
 TODAY = date(2026, 11, 28)
 QUESTIONS = ("what is virtue?", "is virtue taught?")
+# What the worker stores for an `InsufficientCoverage`: the book is the cause.
+COVERAGE = 'coverage 40.0% below 90%. Send {"allow_low_coverage": true} to ingest it anyway.'
 
 
 def cand(book_id):
@@ -226,12 +228,12 @@ def test_a_skipped_ingest_is_not_counted_as_growth():
 def test_a_failed_ingest_launches_the_next_candidate():
     books, check, librarian = FakeBooks(attempt()), FakeCheckGap(), FakeLibrarian(pick=12)
     ledger = FakeLedger()
-    use_case, jobs = followup(ingest("failed", error="coverage 0.4"), books, check=check,
+    use_case, jobs = followup(ingest("failed", error=COVERAGE), books, check=check,
                               librarian=librarian, ledger=ledger)
 
     out = use_case(params())
 
-    assert books.finished == [(1, "failed", "coverage 0.4")]
+    assert books.finished == [(1, "failed", COVERAGE)]
     assert librarian.calls == [(list(QUESTIONS), [12, 13])]
     assert ledger.used == 1                          # the librarian's call, from the cycle
     [launched] = books.started
@@ -245,7 +247,7 @@ def test_a_failed_ingest_launches_the_next_candidate():
 
 def test_a_chained_launch_queues_growth_mind_after_it():
     books = FakeBooks(attempt())
-    use_case, jobs = followup(ingest("failed", error="x"), books)
+    use_case, jobs = followup(ingest("failed", error=COVERAGE), books)
 
     out = use_case(params())
 
@@ -256,7 +258,7 @@ def test_a_chained_launch_queues_growth_mind_after_it():
 
 def test_a_queued_growth_mind_is_not_queued_twice():
     books = FakeBooks(attempt())
-    jobs = FakeJobs(ingest("failed", error="x"), queued_mind=True)
+    jobs = FakeJobs(ingest("failed", error=COVERAGE), queued_mind=True)
     use_case, _ = followup(None, books, jobs=jobs)
 
     use_case(params())
@@ -267,7 +269,7 @@ def test_a_queued_growth_mind_is_not_queued_twice():
 def test_a_failed_ingest_without_a_gap_excludes_only_its_own_book():
     books = FakeBooks(attempt(origin="user", gap_id=None), tried=())
     librarian = FakeLibrarian(pick=13)
-    use_case, _ = followup(ingest("failed", error="x"), books, librarian=librarian)
+    use_case, _ = followup(ingest("failed", error=COVERAGE), books, librarian=librarian)
 
     use_case(params())
 
@@ -277,7 +279,7 @@ def test_a_failed_ingest_without_a_gap_excludes_only_its_own_book():
 
 def test_an_exhausted_budget_leaves_the_gap_for_the_next_cycle():
     books = FakeBooks(attempt())
-    use_case, jobs = followup(ingest("failed", error="x"), books, ledger=FakeLedger(used=7))
+    use_case, jobs = followup(ingest("failed", error=COVERAGE), books, ledger=FakeLedger(used=7))
 
     out = use_case(params())
 
@@ -287,13 +289,33 @@ def test_an_exhausted_budget_leaves_the_gap_for_the_next_cycle():
 
 def test_a_failed_chain_stops_after_three():
     books, librarian = FakeBooks(attempt()), FakeLibrarian()
-    use_case, jobs = followup(ingest("failed", error="x"), books, librarian=librarian)
+    use_case, jobs = followup(ingest("failed", error=COVERAGE), books, librarian=librarian)
 
     out = use_case(params(chain=MAX_CHAIN))
 
     assert MAX_CHAIN == 3
-    assert books.finished == [(1, "failed", "x")]
+    assert books.finished == [(1, "failed", COVERAGE)]
     assert jobs.enqueued == [] and books.started == [] and librarian.calls == []
+    assert out["next"] is None
+
+
+@pytest.mark.parametrize("error", [
+    "HTML unavailable:\n  https://www.gutenberg.org/x -> 503 Server Error",
+    "connection to server at \"localhost\" failed: Connection refused",
+])
+def test_a_transient_ingest_failure_is_an_error_and_chains_nothing(error):
+    """Not the book's fault: the book is not excluded for good, no candidate
+    is burnt during the outage, and the gap waits for the next cycle."""
+    books, check, librarian = FakeBooks(attempt()), FakeCheckGap(), FakeLibrarian()
+    gaps, ledger = FakeGaps(), FakeLedger()
+    use_case, jobs = followup(ingest("failed", error=error), books, gaps, check,
+                              librarian=librarian, ledger=ledger)
+
+    out = use_case(params())
+
+    assert books.finished == [(1, "error", error)]
+    assert jobs.enqueued == [] and books.started == [] and librarian.calls == []
+    assert ledger.used == 0 and gaps.added == [] and check.calls == []
     assert out["next"] is None
 
 
@@ -303,7 +325,8 @@ def test_a_cancelled_ingest_launches_nothing():
 
     use_case(params())
 
-    assert books.finished == [(1, "failed", "ingest cancelled")]
+    # Whoever cancelled decided about this run, not about the book: transient.
+    assert books.finished == [(1, "error", "ingest cancelled")]
     assert jobs.enqueued == [] and books.started == [] and librarian.calls == []
     assert check.calls == [] and books.recorded == []
 
@@ -326,12 +349,12 @@ def test_an_unfinished_ingest_requeues_the_followup_at_most_three_times(state):
     books, check = FakeBooks(attempt()), FakeCheckGap()
     use_case, jobs = followup(job, books, check=check)
     use_case(params(waits=MAX_FOLLOWUP_WAITS))
-    assert books.finished == [(1, "failed", "ingest did not finish")]
+    assert books.finished == [(1, "error", "ingest did not finish")]
     assert jobs.enqueued == [] and check.calls == [] and books.recorded == []
 
 
 def test_the_followup_never_checks_a_book_whose_ingest_did_not_complete():
-    for job in (ingest("failed", error="x"), ingest("cancelled"), ingest("running")):
+    for job in (ingest("failed", error=COVERAGE), ingest("cancelled"), ingest("running")):
         books, gaps, check = FakeBooks(attempt()), FakeGaps(), FakeCheckGap()
         use_case, _ = followup(job, books, gaps, check)
 

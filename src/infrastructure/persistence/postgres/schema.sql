@@ -689,8 +689,12 @@ CREATE TABLE IF NOT EXISTS book_origin (origin TEXT PRIMARY KEY);
 INSERT INTO book_origin (origin) VALUES ('demand'), ('citation'), ('invented'), ('user')
 ON CONFLICT DO NOTHING;
 
+-- `failed`: the ingest failed because of the book (coverage, no indexable
+-- fragment), excluded for good; `error`: a transient end (outage, hand
+-- cancellation, an ingest that never finished), nothing excluded.
 CREATE TABLE IF NOT EXISTS attempt_state (state TEXT PRIMARY KEY);
-INSERT INTO attempt_state (state) VALUES ('pending'), ('completed'), ('failed'), ('no_candidate')
+INSERT INTO attempt_state (state) VALUES ('pending'), ('completed'), ('failed'), ('no_candidate'),
+  ('error')
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS mind_phase (phase TEXT PRIMARY KEY);
