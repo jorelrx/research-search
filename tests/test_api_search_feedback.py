@@ -136,3 +136,13 @@ def test_an_unversioned_search_records_no_version(client, monkeypatch) -> None:
     _container(lambda *a, **k: seen.append(k) or 1)
     client.get("/search", params={"q": "x"})
     assert seen[0]["config_version"] is None
+
+
+def test_a_503_search_records_its_config_version(client, monkeypatch) -> None:
+    search = FakeSearch(warnings=["a", "b"])
+    search.config_version = 4
+    _install(monkeypatch, search)
+    seen = []
+    _container(lambda *a, **k: seen.append((a, k)) or 1)
+    assert client.get("/search", params={"q": "x"}).status_code == 503
+    assert seen[0][0][4] == 503 and seen[0][1]["config_version"] == 4

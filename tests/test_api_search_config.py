@@ -35,7 +35,7 @@ class FakeStore:
         return sorted(self.configs.values(), key=lambda c: -c.version)[:limit]
 
     def add(self, params, origin, active, measures):
-        version = max(self.configs) + 1
+        version = max(self.configs, default=0) + 1
         self.added.append((params, origin, active, measures))
         self.configs[version] = SearchConfig(version, params, origin, active, _AT, measures,
                                              _AT if active else None)
@@ -120,3 +120,18 @@ def test_an_invalid_user_config_is_422_with_every_error(env) -> None:
     r = client.post("/search/config", json={"strategies": [], "rrf_k": 0})
     assert r.status_code == 422 and len(r.json()["detail"]) == 2 and store.added == []
     assert active.invalidated == 0
+
+
+def test_an_out_of_range_version_is_422_not_a_server_error(env) -> None:
+    client, _, active = env
+    assert client.post(f"/search/config/{2**31}/activate").status_code == 422
+    assert active.invalidated == 0
+
+
+def test_with_no_active_config_a_new_one_inherits_the_cached_settings(env) -> None:
+    client, store, active = env
+    store.configs = {}
+    active.current = lambda: (_params(rrf_k=77), None)
+    r = client.post("/search/config", json={"rerank_candidates": 5})
+    assert r.status_code == 201 and r.json()["params"]["rrf_k"] == 77
+    assert r.json()["params"]["rerank_candidates"] == 5

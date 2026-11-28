@@ -400,6 +400,7 @@
             "required": true,
             "schema": {
               "type": "integer",
+              "maximum": 2147483647,
               "minimum": 1,
               "title": "Version"
             }
@@ -5189,6 +5190,11 @@
           },
           "origin": {
             "type": "string",
+            "enum": [
+              "env",
+              "growth",
+              "user"
+            ],
             "title": "Origin",
             "description": "env, growth or user."
           },

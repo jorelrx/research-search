@@ -56,7 +56,7 @@ def add_config(body: SearchConfigIn, request: Request) -> SearchConfigOut:
 
 
 @router.post("/search/config/{version}/activate", response_model=SearchConfigOut)
-def activate_config(request: Request, version: int = Path(ge=1)) -> SearchConfigOut:
+def activate_config(request: Request, version: int = Path(ge=1, le=2**31 - 1)) -> SearchConfigOut:
     container = get_container(request)
     config = container.search_configs.activate(version)
     if config is None:

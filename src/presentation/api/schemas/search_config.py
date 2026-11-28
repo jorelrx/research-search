@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -16,7 +17,7 @@ class SearchParamsOut(BaseModel):
 
 class SearchConfigOut(BaseModel):
     version: int
-    origin: str = Field(description="env, growth or user.")
+    origin: Literal["env", "growth", "user"] = Field(description="env, growth or user.")
     active: bool
     created_at: datetime | None = None
     activated_at: datetime | None = None
