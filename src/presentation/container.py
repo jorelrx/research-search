@@ -79,6 +79,16 @@ from infrastructure.persistence.qdrant.repositories.fragment_vector_repository i
 from presentation.strategies import build_strategies, parse_strategy_names
 
 
+class QuestionEncoder:
+    """Implements domain.growth.ports.QuestionEncoder over the shared embedder."""
+
+    def __init__(self, embedding_model: EmbeddingModel) -> None:
+        self._model = embedding_model
+
+    def dense(self, text: str) -> list[float]:
+        return self._model.encode_query(text)[0]
+
+
 @dataclass
 class Container:
     ingest_book: IngestBook
