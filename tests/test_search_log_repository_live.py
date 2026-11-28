@@ -147,3 +147,10 @@ def test_has_backlog_says_whether_any_backlog_search_exists(repo):
     assert repo.has_backlog() is (others > 0)
     repo.record(_rec("first import", origin="backlog"))
     assert repo.has_backlog() is True
+
+
+def test_bad_unassigned_ignores_rerun_request_and_invented_searches(repo):
+    for origin in ("rerun", "request", "invented", "api"):
+        _judge(repo, repo.record(_rec("origin " + origin, origin=origin)), "unserved")
+    questions = [r.question for r in repo.bad_unassigned() if r.question.startswith(P + "origin ")]
+    assert questions == [P + "origin api"]

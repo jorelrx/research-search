@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 
 from domain.growth.gaps import normalise_question, search_is_bad
 from domain.growth.records import (
-    Feedback, Hit, Judgement, SearchRecord, split_passage_key,
+    TRAFFIC_ORIGINS, Feedback, Hit, Judgement, SearchRecord, split_passage_key,
 )
 from infrastructure.persistence.postgres.connection import connect
 
@@ -133,8 +133,10 @@ class SearchLogRepository:
             return _records(connection, rows)
 
     def bad_unassigned(self) -> list[SearchRecord]:
-        """Bad searches in no gap yet. Only HTTP 200: a 503 says the acervo was
-        broken, not that it lacks the answer, so feedback on it never makes a gap."""
+        """Bad searches in no gap yet. Only HTTP 200 (a 503 says the acervo was
+        broken, not that it lacks the answer, so feedback on it never makes a
+        gap) and only traffic origins: reruns, requests and invented questions
+        are the loop's own searches."""
         sql = f"""
             SELECT {_COLUMNS},
               (SELECT f.verdict FROM search_feedback f WHERE f.search_id = l.id
@@ -143,10 +145,11 @@ class SearchLogRepository:
                ORDER BY j.id DESC LIMIT 1)
             FROM search_log l
             WHERE l.status = 200
+              AND l.origin = ANY(%s)
               AND NOT EXISTS (SELECT 1 FROM gap_question g WHERE g.search_id = l.id)
             ORDER BY l.ts ASC, l.id ASC"""
         with connect() as connection:
-            rows = [r for r in connection.execute(sql).fetchall()
+            rows = [r for r in connection.execute(sql, (list(TRAFFIC_ORIGINS),)).fetchall()
                     if search_is_bad(r[8], r[9])]
             return _records(connection, [r[:8] for r in rows])
 

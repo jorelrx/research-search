@@ -17,8 +17,9 @@ P = "test-growth "
 
 def _clean():
     with connect() as c:
-        c.execute("DELETE FROM gap WHERE id IN (SELECT g.gap_id FROM gap_question g "
-                  "JOIN search_log l ON l.id = g.search_id WHERE l.question LIKE 'test-growth %')")
+        ids = "(SELECT g.gap_id FROM gap_question g JOIN search_log l ON l.id = g.search_id "               "WHERE l.question LIKE 'test-growth %')"
+        c.execute(f"DELETE FROM growth_attempt WHERE gap_id IS NULL OR gap_id IN {ids}")
+        c.execute(f"DELETE FROM gap WHERE id IN {ids}")
         c.execute("DELETE FROM search_log WHERE question LIKE 'test-growth %'")
 
 
@@ -55,3 +56,81 @@ def test_gap_round_trip_lists_questions_with_their_verdicts(repos):
     assert gaps.get(-1) is None
     assert all(
         r.id not in (s1, s2) for r in log.bad_unassigned())
+
+
+def _search(log, q, **kw):
+    return log.record(SearchRecord(P + q, {}, [Hit(1, 1, "1.p1", 0.5, "T")], 1, 200, **kw))
+
+
+def test_a_user_gap_is_created_diagnosed_and_heads_the_queue(repos):
+    log, gaps = repos
+    a1, a2 = _search(log, "a1"), _search(log, "a2")
+    b = _search(log, "b")
+    u = _search(log, "u")
+    ga = gaps.create(a1, P + "a1", [1.0, 0.0])
+    gaps.attach(ga, a2, [1.0, 0.0], 2)
+    gb = gaps.create(b, P + "b", [0.0, 1.0])
+    gu = gaps.create(u, P + "u", [0.5, 0.5], origin="user", state="diagnosed",
+                     diagnosis="missing")
+    gaps.set_diagnosis(ga, "missing", {})
+    gaps.set_diagnosis(gb, "missing", {})
+    queue = [g.id for g in gaps.queue()]
+    mine = [i for i in queue if i in (ga, gb, gu)]
+    assert mine == [gu, ga, gb]
+    assert not {ga, gb, gu} & {g.id for g in gaps.to_diagnose()}
+    summary = next(g for g in gaps.queue() if g.id == ga)
+    assert summary.distinct_questions == 2 and summary.has_feedback is False
+    assert gaps.get(gu)["origin"] == "user" and gaps.get(gu)["diagnosis"] == "missing"
+
+
+def test_questions_are_one_per_question_with_the_latest_feedback(repos):
+    log, gaps = repos
+    s1 = _search(log, "one")
+    s2 = _search(log, "one")
+    s3 = _search(log, "two")
+    log.add_feedback(Feedback(s1, "useless"))
+    log.add_feedback(Feedback(s2, "useful"))
+    gap_id = gaps.create(s1, P + "one", [1.0, 0.0])
+    gaps.attach(gap_id, s2, [1.0, 0.0], 2)
+    gaps.attach(gap_id, s3, [1.0, 0.0], 3)
+    questions = gaps.questions(gap_id)
+    assert len(questions) == 2
+    assert questions[0].feedback == "useful" and questions[0].record.id == s2
+    assert questions[0].record.hits and questions[1].feedback is None
+
+
+def test_a_stuck_gap_reopens_when_a_bad_question_lands_on_it(repos):
+    log, gaps = repos
+    s1, s2 = _search(log, "x"), _search(log, "y")
+    gap_id = gaps.create(s1, P + "x", [1.0, 0.0])
+    gaps.add_book_attempt(gap_id)
+    assert gaps.add_book_attempt(gap_id) == 2
+    gaps.set_diagnosis(gap_id, "missing", {})
+    gaps.set_state(gap_id, "stuck")
+    gaps.attach(gap_id, s2, [1.0, 0.0], 2)
+    got = gaps.get(gap_id)
+    assert got["state"] == "open" and got["book_attempts"] == 0 and got["diagnosis"] is None
+
+
+def test_reopen_works_from_stuck_or_closed_only(repos):
+    log, gaps = repos
+    gap_id = gaps.create(_search(log, "r1"), P + "r1", [1.0, 0.0])
+    assert gaps.reopen(gap_id) is False and gaps.reopen(-1) is False
+    gaps.set_state(gap_id, "closed")
+    assert gaps.get(gap_id)["state"] == "closed"
+    assert gaps.reopen(gap_id) is True and gaps.get(gap_id)["state"] == "open"
+    user = gaps.create(_search(log, "r2"), P + "r2", [0.0, 1.0], origin="user",
+                       state="diagnosed", diagnosis="missing")
+    gaps.set_state(user, "closed")
+    assert gaps.reopen(user) is True
+    got = gaps.get(user)
+    assert got["state"] == "diagnosed" and got["diagnosis"] == "missing"
+
+
+def test_get_lists_the_attempts(repos):
+    log, gaps = repos
+    gap_id = gaps.create(_search(log, "att"), P + "att", [1.0, 0.0])
+    with connect() as c:
+        c.execute("INSERT INTO growth_attempt (gap_id, origin) VALUES (%s, 'demand')", (gap_id,))
+    attempts = gaps.get(gap_id)["attempts"]
+    assert attempts[0]["state"] == "pending" and attempts[0]["origin"] == "demand"
