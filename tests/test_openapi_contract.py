@@ -59,3 +59,12 @@ def test_growth_phase_three_contract() -> None:
     assert "tune_attempts" in schemas["GapOut"]["properties"]
     assert {"version", "origin", "active", "params", "measures"} <= set(
         schemas["SearchConfigOut"]["properties"])
+
+
+def test_growth_phase_four_improvements_contract() -> None:
+    paths, schemas = app.openapi()["paths"], _schemas()
+    assert {"/improvements", "/improvements/{improvement_id}"} <= set(paths)
+    assert "patch" in paths["/improvements/{improvement_id}"]
+    assert {"kind", "evidence", "diagnosis", "suggestion", "status", "note", "drafted", "file"} <= set(
+        schemas["ImprovementOut"]["properties"])
+    assert {"writer_provider", "writer_model"} <= set(schemas["GrowthSettingsOut"]["properties"])

@@ -28,7 +28,7 @@ from presentation.api.growth_clock import GrowthClock
 from presentation.api.registry import JobRegistry
 from presentation.api.routers import (
     annotations, books, concepts, discovery, fragments, graph, growth, gutendex,
-    health, ingestion, jobs, relations, search,
+    health, improvements, ingestion, jobs, relations, search,
     search_config,
 )
 
@@ -145,6 +145,7 @@ app.include_router(annotations.router)
 app.include_router(relations.router)
 app.include_router(concepts.router)
 app.include_router(growth.router)
+app.include_router(improvements.router)
 app.include_router(jobs.router)
 
 
