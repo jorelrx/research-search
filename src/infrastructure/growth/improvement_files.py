@@ -22,6 +22,10 @@ class ImprovementFiles:
         self.directory.mkdir(parents=True, exist_ok=True)
         path = self.directory / mirror_name(imp, self.version)
         tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(render_markdown(imp), encoding="utf-8", newline="\n")
-        os.replace(tmp, path)
+        try:
+            tmp.write_text(render_markdown(imp), encoding="utf-8", newline="\n")
+            os.replace(tmp, path)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
         return str(path)

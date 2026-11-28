@@ -44,6 +44,15 @@ def test_an_unwritable_directory_raises_oserror(tmp_path) -> None:
         ImprovementFiles(blocker / "sub", "1.2.0").write(IMP)
 
 
+def test_a_failed_replace_leaves_no_tmp_file(tmp_path, monkeypatch) -> None:
+    def boom(src, dst):
+        raise PermissionError("locked")
+    monkeypatch.setattr("infrastructure.growth.improvement_files.os.replace", boom)
+    with pytest.raises(OSError):
+        ImprovementFiles(tmp_path, "1.2.0").write(IMP)
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_the_default_directory_is_docs_melhorias(monkeypatch) -> None:
     monkeypatch.delenv("GROWTH_IMPROVEMENTS_DIR", raising=False)
     assert Settings().growth_improvements_dir == ROOT / "docs" / "melhorias"

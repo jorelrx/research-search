@@ -81,11 +81,15 @@ def test_the_prompt_example_names_no_text_of_the_gold() -> None:
     prompt = _shingles(SYSTEM_PROMPT)
     gold = Path(__file__).parent / "gold"
     shared = set()
-    for path in [*(gold / "books").glob("*.json"), *(gold / "annotations").glob("*.json")]:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        texts: list[str] = [q.get("question", "") for q in data.get("questions", [])]
-        for fragment in data.get("fragments", []):
-            texts += [c.get("anchor", "") for c in fragment.get("claims", [])]
-        for text in texts:
-            shared |= prompt & _shingles(text)
+    loaded = {"books": 0, "annotations": 0}
+    for folder in loaded:
+        for path in (gold / folder).glob("*.json"):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            texts: list[str] = [q.get("question", "") for q in data.get("queries", [])]
+            for fragment in data.get("fragments", []):
+                texts += [c.get("anchor", "") for c in fragment.get("claims", [])]
+            loaded[folder] += len([t for t in texts if t])
+            for text in texts:
+                shared |= prompt & _shingles(text)
+    assert all(loaded.values()), loaded
     assert shared == set()
