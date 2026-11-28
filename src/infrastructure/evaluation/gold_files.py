@@ -21,7 +21,7 @@ def load_gold(directories: list[Path],
     files: list[tuple[str, str, dict]] = []
     for directory in [*directories, *(d for d in optional if d.is_dir())]:
         for path in sorted(directory.glob("*.json")):
-            files.append((directory.name, path.name,
+            files.append((str(directory), path.name,
                           json.loads(path.read_text(encoding="utf-8"))))
     return validate_books(files)
 

@@ -47,6 +47,16 @@ def test_a_book_in_both_directories_is_refused(tmp_path):
         load_gold([tmp_path / "hand"], (tmp_path / "grown",))
 
 
+def test_a_book_in_both_directories_names_their_paths_not_just_their_names(tmp_path):
+    # Both directories are called `books`: the message must tell them apart.
+    hand, grown = tmp_path / "tests" / "books", tmp_path / "gold_v1" / "books"
+    _book(hand, 11, ["a-1"])
+    _book(grown, 11, ["b-1"])
+    with pytest.raises(GoldError) as err:
+        load_gold([hand], (grown,))
+    assert f"{hand}/11.json" in str(err.value) and f"{grown}/11.json" in str(err.value)
+
+
 def test_growth_gold_is_written_with_the_generated_source(tmp_path):
     files = GoldFiles(tmp_path / "hand", tmp_path / "grown")
     use = GenerateGrowthGold(_AcceptAllCorpus(), lambda i: FRAGMENTS,
