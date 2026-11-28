@@ -547,6 +547,128 @@ CREATE TABLE IF NOT EXISTS claim_relation (
 );
 CREATE INDEX IF NOT EXISTS claim_relation_b ON claim_relation (claim_b);
 
+-- Growth loop (Fase 1: measure). Additive; schema_version stays '5.0'.
+-- Every search is logged; a client can say it did not serve; a judge rates a
+-- daily sample; bad searches are grouped into gaps. The history must outlive
+-- the acervo's churn, so `search_hit` references neither `fragment` (a reingest
+-- deletes and reinserts them) nor `book` (a removal must not erase the log).
+INSERT INTO job_kind (kind) VALUES ('growth_cycle')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS feedback_verdict (verdict TEXT PRIMARY KEY);
+INSERT INTO feedback_verdict (verdict) VALUES ('useless'), ('partial'), ('useful')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS search_verdict (verdict TEXT PRIMARY KEY);
+INSERT INTO search_verdict (verdict) VALUES ('served'), ('partial'), ('unserved')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS passage_verdict (verdict TEXT PRIMARY KEY);
+INSERT INTO passage_verdict (verdict) VALUES ('relevant'), ('partial'), ('irrelevant')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS search_origin (origin TEXT PRIMARY KEY);
+INSERT INTO search_origin (origin) VALUES ('api'), ('backlog')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS gap_state (state TEXT PRIMARY KEY);
+INSERT INTO gap_state (state) VALUES ('open'), ('diagnosed'), ('closed'), ('stuck')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS search_log (
+  id             BIGSERIAL PRIMARY KEY,
+  ts             TIMESTAMPTZ NOT NULL DEFAULT now(),
+  question       TEXT NOT NULL,
+  question_norm  TEXT NOT NULL,
+  params         JSONB NOT NULL DEFAULT '{}',
+  took_ms        INTEGER NOT NULL DEFAULT 0,
+  status         INTEGER NOT NULL DEFAULT 200,
+  origin         TEXT NOT NULL DEFAULT 'api' REFERENCES search_origin(origin)
+);
+CREATE INDEX IF NOT EXISTS search_log_question_norm ON search_log (question_norm);
+CREATE INDEX IF NOT EXISTS search_log_ts ON search_log (ts);
+
+CREATE TABLE IF NOT EXISTS search_hit (
+  search_id   BIGINT NOT NULL REFERENCES search_log(id) ON DELETE CASCADE,
+  rank        INTEGER NOT NULL,
+  book_id     INTEGER NOT NULL,
+  path        TEXT NOT NULL,
+  score       REAL NOT NULL DEFAULT 0,
+  book_title  TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (search_id, rank)
+);
+
+CREATE TABLE IF NOT EXISTS search_feedback (
+  id         BIGSERIAL PRIMARY KEY,
+  search_id  BIGINT NOT NULL REFERENCES search_log(id) ON DELETE CASCADE,
+  ts         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  verdict    TEXT NOT NULL REFERENCES feedback_verdict(verdict),
+  reason     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS search_feedback_search ON search_feedback (search_id);
+
+CREATE TABLE IF NOT EXISTS search_feedback_path (
+  feedback_id  BIGINT NOT NULL REFERENCES search_feedback(id) ON DELETE CASCADE,
+  path         TEXT NOT NULL,
+  PRIMARY KEY (feedback_id, path)
+);
+
+CREATE TABLE IF NOT EXISTS search_judgement (
+  id              BIGSERIAL PRIMARY KEY,
+  search_id       BIGINT NOT NULL REFERENCES search_log(id) ON DELETE CASCADE,
+  ts              TIMESTAMPTZ NOT NULL DEFAULT now(),
+  prompt_version  TEXT NOT NULL,
+  provider        TEXT NOT NULL,
+  model           TEXT NOT NULL,
+  verdict         TEXT NOT NULL REFERENCES search_verdict(verdict),
+  UNIQUE (search_id, prompt_version)
+);
+
+CREATE TABLE IF NOT EXISTS search_judgement_passage (
+  judgement_id  BIGINT NOT NULL REFERENCES search_judgement(id) ON DELETE CASCADE,
+  path          TEXT NOT NULL,
+  verdict       TEXT NOT NULL REFERENCES passage_verdict(verdict),
+  PRIMARY KEY (judgement_id, path)
+);
+
+CREATE TABLE IF NOT EXISTS gap (
+  id          BIGSERIAL PRIMARY KEY,
+  state       TEXT NOT NULL DEFAULT 'open' REFERENCES gap_state(state),
+  label       TEXT NOT NULL DEFAULT '',
+  centroid    REAL[] NOT NULL,
+  size        INTEGER NOT NULL DEFAULT 0,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- A search belongs to at most one gap (UNIQUE on search_id).
+CREATE TABLE IF NOT EXISTS gap_question (
+  gap_id     BIGINT NOT NULL REFERENCES gap(id) ON DELETE CASCADE,
+  search_id  BIGINT NOT NULL UNIQUE REFERENCES search_log(id) ON DELETE CASCADE,
+  PRIMARY KEY (gap_id, search_id)
+);
+
+-- One row, id = 1. `enabled` defaults to false: the loop is opt-in. Empty
+-- judge_provider/judge_model inherit RESEARCH_LLM_PROVIDER/RESEARCH_LLM_MODEL.
+CREATE TABLE IF NOT EXISTS growth_settings (
+  id              INTEGER PRIMARY KEY CHECK (id = 1),
+  enabled         BOOLEAN NOT NULL DEFAULT false,
+  daily_at        TEXT NOT NULL DEFAULT '03:00',
+  judge_sample    INTEGER NOT NULL DEFAULT 20,
+  gap_merge_score REAL NOT NULL DEFAULT 0.80,
+  max_llm_calls   INTEGER NOT NULL DEFAULT 80,
+  judge_provider  TEXT NOT NULL DEFAULT '',
+  judge_model     TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO growth_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
+
+-- Which job ran the cycle of a day, so the daily scheduler runs once per day.
+CREATE TABLE IF NOT EXISTS growth_run (
+  day         DATE PRIMARY KEY,
+  job_id      TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS schema_version (
   version     TEXT PRIMARY KEY,
   applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
