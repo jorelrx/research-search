@@ -11,6 +11,10 @@ of the source that this version neither has nor has queued gets one ingest:
 - every other book (by hand, by the user) is ingested plainly, stage 7
   included.
 
+A rerun (after a cancellation, or a lost `growth_mind`) queues a fresh
+`growth_mind` too while a growth book of the source is still queued or running
+here, or an inherited row is not `projected`; with every one projected, none.
+
 Nothing of the source's growth state (gaps, searches, search configurations,
 improvements) is carried over: this version measures its own.
 """
@@ -19,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Iterable
 
-from domain.growth.inheritance import plan_inheritance
+from domain.growth.inheritance import GROWTH_ORIGINS, plan_inheritance
 from domain.growth.ports import GrowthBooks, InheritSource
 from domain.jobs.job import JobKind, JobState
 from domain.jobs.ports import JobStore
@@ -59,7 +63,14 @@ class InheritBooks:
     def _inherit(self, from_version: str, job_id: str) -> dict:
         self.progress.detail(f"reading the books of acervo {from_version}")
         source_books = self.source.books(from_version)
-        plan = plan_inheritance(source_books, set(self.completed()), self._queued_ingests())
+        queued = self._queued_ingests()
+        plan = plan_inheritance(source_books, set(self.completed()), queued)
+        # Growth books a run before this one (interrupted, or its mind lost)
+        # left on the way: their ingest still queued, or their mind not done.
+        unfinished = (any(b.origin in GROWTH_ORIGINS and b.book_id in queued
+                          for b in source_books)
+                      or any(row["mind_phase"] != "projected"
+                             for row in self.books.inherited(from_version)))
         self.progress.set_total(len(plan.growth) + len(plan.plain))
         enqueued = 0
         for book in plan.growth:
@@ -83,8 +94,10 @@ class InheritBooks:
                   "growth": len(plan.growth), "plain": len(plan.plain),
                   "skipped": len(plan.skipped), "enqueued": enqueued}
         # Always a fresh one after the ingests (FIFO): a `growth_mind` already
-        # queued is older than them and would run before they complete.
-        if plan.growth:
+        # queued is older than them and would run before they complete. A
+        # rerun queues one too while an earlier run's growth books are not
+        # all projected; with every one projected, none.
+        if plan.growth or unfinished:
             result["mind_job_id"] = self.jobs.enqueue(
                 JobKind.GROWTH_MIND, None,
                 {"cycle_id": job_id, "inherited_from": from_version})
