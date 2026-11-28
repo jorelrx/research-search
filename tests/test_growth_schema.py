@@ -80,3 +80,7 @@ def test_phase_four_schema():
     assert "improvement_one_per_gap" in sql and "improvement_one_per_book_kind" in sql
     assert "ALTER TABLE growth_book ALTER COLUMN completed_day DROP NOT NULL" in sql
     assert re.search(r"ALTER TABLE growth_book ADD COLUMN IF NOT EXISTS inherited_from TEXT", sql)
+
+
+def test_inherit_books_is_a_job_kind():
+    assert "'inherit_books'" in SCHEMA.read_text(encoding="utf-8")

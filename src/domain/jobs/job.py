@@ -30,6 +30,7 @@ class JobKind(StrEnum):
     GROWTH_FOLLOWUP = "growth_followup"
     GROWTH_MIND = "growth_mind"
     TUNE_SEARCH = "tune_search"
+    INHERIT_BOOKS = "inherit_books"
 
 
 TERMINAL_STATES = (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED)

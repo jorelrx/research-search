@@ -1,0 +1,208 @@
+"""`InheritBooks`: one ingest per book another version holds and this one lacks."""
+from __future__ import annotations
+
+import pytest
+
+from application.growth.inherit_books import STAGES, InheritBooks
+from domain.growth.inheritance import InheritedBook, UnknownVersion
+from domain.jobs.job import Job, JobKind, JobState
+from shared.exceptions import JobCancelled
+
+_SOURCE = [InheritedBook(1, None), InheritedBook(2, "demand"), InheritedBook(3, "user")]
+
+
+class FakeSource:
+    def __init__(self, books=None, error=None) -> None:
+        self._books = list(_SOURCE if books is None else books)
+        self._error = error
+        self.read: list[str] = []
+
+    def exists(self, version):
+        return True
+
+    def books(self, version):
+        self.read.append(version)
+        if self._error is not None:
+            raise self._error
+        return list(self._books)
+
+
+class FakeJobs:
+    """Records each enqueue, which stays `queued` until a test says otherwise."""
+
+    def __init__(self, log=None) -> None:
+        self.enqueued: list[tuple] = []
+        self.jobs: list[Job] = []
+        self.log = log if log is not None else []
+
+    def enqueue(self, kind, book_id, params):
+        job_id = f"q{len(self.jobs) + 1}"
+        self.enqueued.append((kind, book_id, params))
+        self.jobs.append(Job(id=job_id, kind=kind, state=JobState.QUEUED,
+                             book_id=book_id, params=params))
+        self.log.append(("enqueue", kind, book_id))
+        return job_id
+
+    def list_jobs(self, limit=50, *, state=None, kind=None, book_id=None):
+        found = [j for j in reversed(self.jobs)
+                 if (state is None or j.state == state) and (kind is None or j.kind == kind)
+                 and (book_id is None or j.book_id == book_id)]
+        return found[:limit]
+
+
+class FakeBooks:
+    def __init__(self, log) -> None:
+        self.recorded: list[tuple] = []
+        self.log = log
+
+    def record_book(self, book_id, origin, gap_id, attempt_id, completed_day, mind_phase,
+                    inherited_from=""):
+        self.recorded.append(((book_id, origin, gap_id, attempt_id, completed_day, mind_phase),
+                              {"inherited_from": inherited_from}))
+        self.log.append(("record", book_id))
+
+
+class Progress:
+    def __init__(self, cancel_after=None) -> None:
+        self.planned = None
+        self.stages: list[tuple] = []
+        self.ended = 0
+        self.total = None
+        self.advanced = 0
+        self._cancel_after = cancel_after
+
+    def plan(self, labels): self.planned = tuple(labels)
+    def begin_stage(self, label, total=None): self.stages.append((label, total))
+    def set_total(self, total): self.total = total
+    def detail(self, text): pass
+    def note(self, text): pass
+    def end_stage(self, summary=""): self.ended += 1
+
+    def advance(self, amount=1):
+        self.advanced += amount
+        if self._cancel_after is not None and self.advanced >= self._cancel_after:
+            raise JobCancelled("cancelled")
+
+
+def _inherit(source=None, jobs=None, completed=(1,), progress=None, current="0.0.98"):
+    log: list = []
+    jobs = jobs or FakeJobs(log)
+    jobs.log = log
+    books = FakeBooks(log)
+    use_case = InheritBooks(source or FakeSource(), jobs, books, lambda: set(completed),
+                            current, progress or Progress())
+    return use_case, jobs, books, log
+
+
+def _ingests(jobs) -> list[tuple]:
+    return [e for e in jobs.enqueued if e[0] == JobKind.INGEST]
+
+
+def test_each_book_the_version_lacks_gets_one_ingest():
+    use_case, jobs, _, _ = _inherit()
+    result = use_case("0.0.97", job_id="j5")
+    assert [book_id for _, book_id, _ in _ingests(jobs)] == [2, 3]
+    assert result["books"] == 3 and result["skipped"] == 1 and result["enqueued"] == 2
+    assert result["from"] == "0.0.97"
+
+
+def test_a_growth_book_keeps_its_origin_without_a_day_and_skips_stage_seven():
+    use_case, jobs, books, log = _inherit()
+    use_case("0.0.97", job_id="j5")
+    assert books.recorded == [((2, "demand", None, None, None, "pending"),
+                               {"inherited_from": "0.0.97"})]
+    assert log.index(("record", 2)) < log.index(("enqueue", JobKind.INGEST, 2))
+    assert (JobKind.INGEST, 2, {"origin": "growth", "annotate": False,
+                                "inherited_from": "0.0.97"}) in jobs.enqueued
+
+
+def test_a_user_book_ingests_with_stage_seven():
+    use_case, jobs, books, _ = _inherit()
+    result = use_case("0.0.97", job_id="j5")
+    assert (JobKind.INGEST, 3, {"inherited_from": "0.0.97"}) in jobs.enqueued
+    assert all(call[0][0] != 3 for call in books.recorded)
+    assert result["growth"] == 1 and result["plain"] == 1
+
+
+def test_a_growth_mind_follows_the_growth_ingests():
+    use_case, jobs, _, _ = _inherit()
+    result = use_case("0.0.97", job_id="j5")
+    assert jobs.enqueued[-1] == (JobKind.GROWTH_MIND, None,
+                                 {"cycle_id": "j5", "inherited_from": "0.0.97"})
+    assert result["mind_job_id"] == "q3"
+
+
+def test_a_growth_mind_already_queued_is_not_queued_twice():
+    jobs = FakeJobs()
+    jobs.enqueue(JobKind.GROWTH_MIND, None, {"cycle_id": "earlier"})
+    use_case, jobs, _, _ = _inherit(jobs=jobs)
+    result = use_case("0.0.97", job_id="j5")
+    assert [e for e in jobs.enqueued if e[0] == JobKind.GROWTH_MIND] == [
+        (JobKind.GROWTH_MIND, None, {"cycle_id": "earlier"})]
+    assert "mind_job_id" not in result
+
+
+def test_no_growth_book_no_growth_mind():
+    source = FakeSource([InheritedBook(1, None), InheritedBook(3, "user")])
+    use_case, jobs, books, _ = _inherit(source=source, completed=())
+    result = use_case("0.0.97", job_id="j5")
+    assert all(e[0] != JobKind.GROWTH_MIND for e in jobs.enqueued)
+    assert "mind_job_id" not in result and books.recorded == []
+    assert result["enqueued"] == 2 and result["growth"] == 0
+
+
+def test_running_twice_enqueues_nothing_new():
+    use_case, jobs, books, _ = _inherit()
+    use_case("0.0.97", job_id="j5")
+    first = list(jobs.enqueued)
+    result = use_case("0.0.97", job_id="j6")
+    assert jobs.enqueued == first and len(books.recorded) == 1
+    assert result["enqueued"] == 0 and result["skipped"] == 3
+    assert "mind_job_id" not in result
+
+
+def test_a_running_ingest_is_also_skipped():
+    jobs = FakeJobs()
+    jobs.enqueue(JobKind.INGEST, 2, {})
+    jobs.jobs[0].state = JobState.RUNNING
+    use_case, jobs, _, _ = _inherit(jobs=jobs)
+    result = use_case("0.0.97", job_id="j5")
+    assert [book_id for _, book_id, _ in _ingests(jobs)] == [2, 3]
+    assert result["skipped"] == 2 and result["enqueued"] == 1
+
+
+def test_inheriting_from_the_current_version_is_refused():
+    source = FakeSource()
+    use_case, jobs, _, _ = _inherit(source=source, current="0.0.98")
+    with pytest.raises(ValueError, match="cannot inherit from the version this process serves"):
+        use_case("0.0.98", job_id="j5")
+    assert source.read == [] and jobs.enqueued == []
+
+
+def test_an_unknown_version_fails_the_job():
+    source = FakeSource(error=UnknownVersion("no database for acervo 0.0.42"))
+    use_case, jobs, books, _ = _inherit(source=source)
+    with pytest.raises(UnknownVersion, match="no database for acervo 0.0.42"):
+        use_case("0.0.42", job_id="j5")
+    assert jobs.enqueued == [] and books.recorded == []
+
+
+def test_the_job_owns_one_stage():
+    progress = Progress()
+    use_case, jobs, _, _ = _inherit(progress=progress)
+    use_case("0.0.97", job_id="j5")
+    assert STAGES == ("1/1 inherit books",)
+    assert progress.planned == ("1/1 inherit books",)
+    assert [label for label, _ in progress.stages] == ["1/1 inherit books"]
+    assert progress.ended == 1
+    assert progress.total == len(_ingests(jobs)) == progress.advanced == 2
+
+
+def test_a_cancellation_stops_the_loop_and_keeps_what_was_queued():
+    progress = Progress(cancel_after=1)
+    use_case, jobs, _, _ = _inherit(progress=progress)
+    with pytest.raises(JobCancelled):
+        use_case("0.0.97", job_id="j5")
+    assert [book_id for _, book_id, _ in _ingests(jobs)] == [2]
+    assert all(e[0] != JobKind.GROWTH_MIND for e in jobs.enqueued)
+    assert progress.ended == 1

@@ -12,10 +12,9 @@ from domain.growth.ports import GrowthBooks, GrowthEventStore, GrowthLedger
 from domain.jobs.job import JobKind
 from domain.jobs.ports import JobStore
 
-# `inherit_books` is the job that brings a previous version's books in (it has
-# no JobKind member until that job lands): it keeps a diary and books too.
-INHERIT_KIND = "inherit_books"
-_READABLE_KINDS = (JobKind.GROWTH_CYCLE, INHERIT_KIND)
+# `inherit_books` is the job that brings a previous version's books in: it
+# keeps a diary and books too.
+_READABLE_KINDS = (JobKind.GROWTH_CYCLE, JobKind.INHERIT_BOOKS)
 
 
 def _summary(job, count: int) -> dict:

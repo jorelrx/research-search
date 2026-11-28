@@ -36,6 +36,8 @@ class FakeContainer:
         self.resolve_concepts = Recorder(result={"merged_vector": 0})
         # The manual search tune (Fase 3).
         self.tune_search_job = Recorder(result={"ran": True})
+        # Fase 4: books another version holds, brought into this one.
+        self.inherit_books = Recorder(result={"from": "0.0.97", "enqueued": 2})
         self.book_ids = lambda: []
 
 
@@ -126,7 +128,17 @@ def test_every_kind_has_a_handler() -> None:
                            JobKind.RESOLVE_CONCEPTS, JobKind.RELATE,
                            JobKind.RELATE_BACKFILL, JobKind.PROJECT_MIND,
                            JobKind.GROWTH_CYCLE, JobKind.GROWTH_FOLLOWUP,
-                           JobKind.GROWTH_MIND, JobKind.TUNE_SEARCH}
+                           JobKind.GROWTH_MIND, JobKind.TUNE_SEARCH,
+                           JobKind.INHERIT_BOOKS}
+
+
+def test_the_inherit_handler_passes_the_version_and_its_job_id() -> None:
+    container = FakeContainer()
+    progress = Progress()
+    result = build_handlers(container)[JobKind.INHERIT_BOOKS](
+        _job(JobKind.INHERIT_BOOKS, {"from": "0.0.97"}), progress)
+    assert result == {"from": "0.0.97", "enqueued": 2}
+    assert container.inherit_books.calls == [(("0.0.97",), {"job_id": "j1"})]
 
 
 def test_the_growth_handlers_read_their_container_fields() -> None:

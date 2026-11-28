@@ -284,6 +284,13 @@ def build_handlers(container) -> dict:
         the job id keys its LLM budget and names the run."""
         return _with_progress(container.tune_search_job, progress)(job.id)
 
+    def inherit_books(job: Job, progress: JobProgress) -> dict:
+        """`POST /admin/inherit`: one ingest per book the source version holds
+        and this one lacks; the use case owns its one stage. The job id keys
+        the `growth_mind` it queues, and the run's books."""
+        return _with_progress(container.inherit_books, progress)(
+            job.params["from"], job_id=job.id)
+
     return {JobKind.INGEST: ingest, JobKind.REINDEX: reindex,
             JobKind.BACKFILL: backfill, JobKind.LINK: link,
             JobKind.GRAPH_REBUILD: graph_rebuild,
@@ -296,7 +303,8 @@ def build_handlers(container) -> dict:
             JobKind.GROWTH_CYCLE: growth_cycle,
             JobKind.GROWTH_FOLLOWUP: growth_followup,
             JobKind.GROWTH_MIND: growth_mind,
-            JobKind.TUNE_SEARCH: tune_search}
+            JobKind.TUNE_SEARCH: tune_search,
+            JobKind.INHERIT_BOOKS: inherit_books}
 
 
 def _with_progress(use_case, progress):

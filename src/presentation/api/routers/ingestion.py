@@ -7,9 +7,10 @@ that is already over.
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from domain.jobs.job import JobKind
+from infrastructure.config.settings import settings
 from presentation.api.deps import get_container, get_jobs
 from presentation.api.schemas.jobs import JobAccepted
 
@@ -21,6 +22,12 @@ class IngestIn(BaseModel):
     """Replace the stored book even when ingestion was already completed."""
     allow_low_coverage: bool = False
     """Explicitly accept text coverage below the configured minimum."""
+
+
+class InheritIn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    from_: str = Field(alias="from", min_length=1, max_length=32,
+                       description="The acervo version to inherit the books of.")
 
 
 def _store(request: Request):
@@ -85,3 +92,28 @@ def backfill(request: Request, all: bool = False) -> JobAccepted:
     """
     return _accepted(_store(request).enqueue(
         kind=JobKind.BACKFILL, book_id=None, params={"all": all}))
+
+
+@router.post("/admin/inherit", response_model=JobAccepted, status_code=202)
+def inherit(request: Request, body: InheritIn) -> JobAccepted:
+    """One `ingest` per completed book of another version that this one lacks.
+
+    The source is only read, through a read-only connection of its own. Every
+    refusal comes before anything is queued: the version this process serves
+    or a malformed one is 422, a version without a database 404, a server
+    that cannot be read 503."""
+    version = body.from_
+    if version == settings().acervo_version:
+        raise HTTPException(status_code=422,
+                            detail="cannot inherit from the version this process serves")
+    try:
+        exists = get_container(request).inherit_source.exists(version)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    except Exception as error:                                         # noqa: BLE001
+        raise HTTPException(status_code=503,
+                            detail=f"cannot read acervo {version}: {error}") from error
+    if not exists:
+        raise HTTPException(status_code=404, detail=f"no database for acervo {version}")
+    return _accepted(_store(request).enqueue(
+        kind=JobKind.INHERIT_BOOKS, book_id=None, params={"from": version}))

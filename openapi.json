@@ -1231,6 +1231,48 @@
         }
       }
     },
+    "/admin/inherit": {
+      "post": {
+        "tags": [
+          "ingestion"
+        ],
+        "summary": "Inherit",
+        "description": "One `ingest` per completed book of another version that this one lacks.\n\nThe source is only read, through a read-only connection of its own. Every\nrefusal comes before anything is queued: the version this process serves\nor a malformed one is 422, a version without a database 404, a server\nthat cannot be read 503.",
+        "operationId": "inherit_admin_inherit_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InheritIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/books/{book_id}/link": {
       "post": {
         "tags": [
@@ -5096,6 +5138,22 @@
         "type": "object",
         "title": "IngestIn"
       },
+      "InheritIn": {
+        "properties": {
+          "from": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "From",
+            "description": "The acervo version to inherit the books of."
+          }
+        },
+        "type": "object",
+        "required": [
+          "from"
+        ],
+        "title": "InheritIn"
+      },
       "JobAccepted": {
         "properties": {
           "job_id": {
@@ -5137,7 +5195,8 @@
           "growth_cycle",
           "growth_followup",
           "growth_mind",
-          "tune_search"
+          "tune_search",
+          "inherit_books"
         ],
         "title": "JobKind"
       },

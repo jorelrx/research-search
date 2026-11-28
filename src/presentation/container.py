@@ -27,6 +27,7 @@ from application.growth.followup import GrowthFollowup
 from application.growth.group_gaps import GroupGaps
 from application.growth.grow_books import GrowBooks
 from application.growth.import_backlog import ImportBacklog
+from application.growth.inherit_books import InheritBooks
 from application.growth.invent_questions import InventQuestions
 from application.growth.judge_sample import JudgeSample
 from application.growth.launch_ingest import LaunchIngest
@@ -62,6 +63,9 @@ from infrastructure.persistence.postgres.repositories.growth_settings_repository
 )
 from infrastructure.persistence.postgres.repositories.improvement_repository import (
     ImprovementRepository,
+)
+from infrastructure.persistence.postgres.repositories.inherit_source import (
+    PostgresInheritSource,
 )
 from infrastructure.persistence.postgres.repositories.job_repository import JobRepository
 from infrastructure.persistence.postgres.repositories.search_log_repository import (
@@ -250,6 +254,10 @@ class Container:
     growth_runs: GrowthRuns
     improvements: ImprovementRepository
     propose_improvements: ProposeImprovements
+    # Another version's database, read only (`POST /admin/inherit` asks it
+    # before queueing), and the `inherit_books` job that reads its books.
+    inherit_source: PostgresInheritSource
+    inherit_books: InheritBooks
 
 
 def build(progress: ProgressReporter | None = None,
@@ -542,6 +550,10 @@ def build(progress: ProgressReporter | None = None,
     request_book = RequestBook(search=search_acervo, record=record_search, gaps=gaps,
                                encoder=QuestionEncoder(embedding_model))
 
+    inherit_source = PostgresInheritSource()
+    inherit_books = InheritBooks(inherit_source, jobs, growth_books, state.completed_ids,
+                                 s.acervo_version, progress=progress)
+
     return Container(
         ingest_book=ingest_book,
         remove_book=remove_book,
@@ -586,4 +598,6 @@ def build(progress: ProgressReporter | None = None,
         growth_runs=growth_runs,
         improvements=improvements,
         propose_improvements=propose_improvements,
+        inherit_source=inherit_source,
+        inherit_books=inherit_books,
     )

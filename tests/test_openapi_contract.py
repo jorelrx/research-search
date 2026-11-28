@@ -77,3 +77,11 @@ def test_growth_phase_four_improvements_contract() -> None:
     assert {"kind", "evidence", "diagnosis", "suggestion", "status", "note", "drafted", "file"} <= set(
         schemas["ImprovementOut"]["properties"])
     assert {"writer_provider", "writer_model"} <= set(schemas["GrowthSettingsOut"]["properties"])
+
+
+def test_inherit_contract() -> None:
+    spec = app.openapi()
+    route = spec["paths"]["/admin/inherit"]
+    assert "post" in route
+    ref = route["post"]["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+    assert "from" in spec["components"]["schemas"][ref.rsplit("/", 1)[1]]["properties"]

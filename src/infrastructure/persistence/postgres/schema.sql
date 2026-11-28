@@ -552,7 +552,8 @@ CREATE INDEX IF NOT EXISTS claim_relation_b ON claim_relation (claim_b);
 -- daily sample; bad searches are grouped into gaps. The history must outlive
 -- the acervo's churn, so `search_hit` references neither `fragment` (a reingest
 -- deletes and reinserts them) nor `book` (a removal must not erase the log).
-INSERT INTO job_kind (kind) VALUES ('growth_cycle'), ('growth_followup'), ('growth_mind'), ('tune_search')
+INSERT INTO job_kind (kind) VALUES ('growth_cycle'), ('growth_followup'), ('growth_mind'), ('tune_search'),
+  ('inherit_books')
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS feedback_verdict (verdict TEXT PRIMARY KEY);

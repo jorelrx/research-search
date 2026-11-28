@@ -1084,7 +1084,7 @@ mesmo:
 | parâmetro | valores | o que restringe |
 |---|---|---|
 | `state` | `queued`, `running`, `completed`, `failed`, `cancelled` | o estado |
-| `kind` | `ingest`, `reindex`, `backfill`, `link`, `graph_rebuild`, `annotate`, `annotate_backfill`, `resolve_concepts`, `relate`, `relate_backfill`, `project_mind`, `growth_cycle`, `growth_followup`, `growth_mind`, `tune_search` | o tipo de trabalho |
+| `kind` | `ingest`, `reindex`, `backfill`, `link`, `graph_rebuild`, `annotate`, `annotate_backfill`, `resolve_concepts`, `relate`, `relate_backfill`, `project_mind`, `growth_cycle`, `growth_followup`, `growth_mind`, `tune_search`, `inherit_books` | o tipo de trabalho |
 | `book_id` | um id de livro | os jobs daquele livro |
 
 ```bash

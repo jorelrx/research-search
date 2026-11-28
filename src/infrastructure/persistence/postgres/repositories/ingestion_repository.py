@@ -52,6 +52,14 @@ class IngestionStateRepository:
 
         return state
 
+    def completed_ids(self) -> set[int]:
+        """The books whose ingestion completed in this version."""
+        with connect() as connection:
+            rows = connection.execute(
+                "SELECT book_id FROM ingestion"
+                " WHERE stage = 'completed' AND status = 'ok'").fetchall()
+        return {row[0] for row in rows}
+
     def state_of(self, book_id: int) -> IngestionState | None:
         """The last recorded state of a book's ingestion, versions included.
 
