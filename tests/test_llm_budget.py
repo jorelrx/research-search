@@ -35,7 +35,7 @@ def test_a_zero_budget_spends_nothing():
 def test_an_unknown_role_is_refused():
     budget = LlmBudget(FakeLedger(), "c", 9)
     with pytest.raises(ValueError):
-        budget.spend("writer")
+        budget.spend("nobody")
     assert budget.ledger.calls == {}
 
 

@@ -23,7 +23,7 @@ def ROW(book_id, *, html=True, downloads=0, author="Kant, Immanuel", title="T"):
 def test_the_vocabulary_of_phase_two():
     assert SEARCH_ORIGINS == ("api", "backlog", "invented", "request", "rerun", "tune")
     assert TRAFFIC_ORIGINS == ("api", "backlog")
-    assert LLM_ROLES == ("judge", "librarian", "inventor")
+    assert LLM_ROLES == ("judge", "librarian", "inventor", "writer")
     assert BOOK_ORIGINS == ("demand", "citation", "invented", "user")
     assert [book_origin_of(o) for o in GAP_ORIGINS] == ["demand", "invented", "user"]
     assert (JobKind.GROWTH_FOLLOWUP, JobKind.GROWTH_MIND) == ("growth_followup", "growth_mind")

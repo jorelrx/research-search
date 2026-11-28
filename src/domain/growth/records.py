@@ -11,7 +11,7 @@ SEARCH_ORIGINS = ("api", "backlog", "invented", "request", "rerun", "tune")
 # The only origins that feed the judge's sample and the grouping: real questions.
 TRAFFIC_ORIGINS = ("api", "backlog")
 GAP_STATES = ("open", "diagnosed", "closed", "stuck")
-LLM_ROLES = ("judge", "librarian", "inventor")
+LLM_ROLES = ("judge", "librarian", "inventor", "writer")
 GAP_ORIGINS = ("demand", "invented", "user")
 GAP_DIAGNOSES = ("missing", "misranked")
 BOOK_ORIGINS = ("demand", "citation", "invented", "user")

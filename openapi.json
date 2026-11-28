@@ -4135,6 +4135,28 @@
               }
             ],
             "title": "Tune Judge Calls"
+          },
+          "writer_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Writer Provider"
+          },
+          "writer_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Writer Model"
           }
         },
         "type": "object",
@@ -4223,6 +4245,15 @@
             "type": "integer",
             "title": "Tune Judge Calls",
             "description": "Judge calls a tuning run may spend."
+          },
+          "writer_provider": {
+            "type": "string",
+            "title": "Writer Provider",
+            "description": "Empty inherits RESEARCH_LLM_PROVIDER."
+          },
+          "writer_model": {
+            "type": "string",
+            "title": "Writer Model"
           }
         },
         "type": "object",
@@ -4244,7 +4275,9 @@
           "inventor_provider",
           "inventor_model",
           "tune_min_net_wins",
-          "tune_judge_calls"
+          "tune_judge_calls",
+          "writer_provider",
+          "writer_model"
         ],
         "title": "GrowthSettingsOut"
       },

@@ -3,6 +3,8 @@ import dataclasses
 import re
 from pathlib import Path
 
+from domain.growth.diary import EVENT_KINDS
+from domain.growth.improvements import IMPROVEMENT_KINDS, IMPROVEMENT_STATUSES
 from domain.growth.records import (
     ATTEMPT_STATES, BOOK_ORIGINS, FEEDBACK_VERDICTS, GAP_DIAGNOSES, GAP_ORIGINS, GAP_STATES,
     LLM_ROLES, MIND_PHASES, PASSAGE_VERDICTS, SEARCH_ORIGINS, SEARCH_VERDICTS,
@@ -64,3 +66,17 @@ def test_phase_three_schema():
     assert re.search(r"ALTER TABLE search_log ADD COLUMN IF NOT EXISTS config_version INTEGER", sql)
     assert re.search(r"ALTER TABLE gap ADD COLUMN IF NOT EXISTS tune_attempts INTEGER", sql)
     assert "'tune_search'" in sql
+
+
+def test_phase_four_schema():
+    sql = SCHEMA.read_text(encoding="utf-8")
+    for table, values in [("growth_event_kind", EVENT_KINDS), ("improvement_kind", IMPROVEMENT_KINDS),
+                          ("improvement_status", IMPROVEMENT_STATUSES), ("llm_role", LLM_ROLES)]:
+        insert = re.search(rf"INSERT INTO {table} .*?;", sql, re.S).group(0)
+        assert all(f"'{v}'" in insert for v in values), table
+    assert "REFERENCES growth_event_kind(kind)" in _table(sql, "growth_event")
+    improvement = _table(sql, "improvement")
+    assert "REFERENCES improvement_kind(kind)" in improvement and "REFERENCES improvement_status(status)" in improvement
+    assert "improvement_one_per_gap" in sql and "improvement_one_per_book_kind" in sql
+    assert "ALTER TABLE growth_book ALTER COLUMN completed_day DROP NOT NULL" in sql
+    assert re.search(r"ALTER TABLE growth_book ADD COLUMN IF NOT EXISTS inherited_from TEXT", sql)

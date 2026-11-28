@@ -25,6 +25,8 @@ class GrowthSettingsOut(BaseModel):
     inventor_model: str
     tune_min_net_wins: int = Field(description="Net wins a retuned search needs to be accepted.")
     tune_judge_calls: int = Field(description="Judge calls a tuning run may spend.")
+    writer_provider: str = Field(description="Empty inherits RESEARCH_LLM_PROVIDER.")
+    writer_model: str
 
 
 class GrowthSettingsIn(BaseModel):
@@ -48,6 +50,8 @@ class GrowthSettingsIn(BaseModel):
     inventor_model: str | None = None
     tune_min_net_wins: int | None = None
     tune_judge_calls: int | None = None
+    writer_provider: str | None = None
+    writer_model: str | None = None
 
 
 class GapOut(BaseModel):

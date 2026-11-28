@@ -30,6 +30,8 @@ class GrowthSettings:
     inventor_model: str = ""
     tune_min_net_wins: int = 3
     tune_judge_calls: int = 15
+    writer_provider: str = ""
+    writer_model: str = ""
 
     def validate(self, providers: tuple[str, ...]) -> list[str]:
         errors: list[str] = []
@@ -60,7 +62,7 @@ class GrowthSettings:
         if not 0 <= self.tune_judge_calls <= 100:
             errors.append(
                 f"tune_judge_calls must be between 0 and 100, got {self.tune_judge_calls}")
-        for field in ("judge_provider", "librarian_provider", "inventor_provider"):
+        for field in ("judge_provider", "librarian_provider", "inventor_provider", "writer_provider"):
             value = getattr(self, field)
             if value and value not in providers:
                 errors.append(f"{field} {value!r} is not one of {', '.join(providers)}")

@@ -702,7 +702,7 @@ INSERT INTO mind_phase (phase) VALUES ('pending'), ('annotated'), ('related'), (
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS llm_role (role TEXT PRIMARY KEY);
-INSERT INTO llm_role (role) VALUES ('judge'), ('librarian'), ('inventor')
+INSERT INTO llm_role (role) VALUES ('judge'), ('librarian'), ('inventor'), ('writer')
 ON CONFLICT DO NOTHING;
 
 ALTER TABLE gap ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'demand' REFERENCES gap_origin(origin);
@@ -819,6 +819,63 @@ ALTER TABLE gap ADD COLUMN IF NOT EXISTS last_tune_at TIMESTAMPTZ;
 -- one per gap per pair.
 ALTER TABLE gap ADD COLUMN IF NOT EXISTS tune_counted_config INTEGER;
 ALTER TABLE gap ADD COLUMN IF NOT EXISTS tune_counted_day DATE;
+
+-- Growth loop (Fase 4: proposals, diary, inheritance). Additive; schema_version stays '5.0'.
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS writer_provider TEXT NOT NULL DEFAULT '';
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS writer_model TEXT NOT NULL DEFAULT '';
+
+-- An inherited growth book never counts against a day's limit: no completed day.
+ALTER TABLE growth_book ALTER COLUMN completed_day DROP NOT NULL;
+ALTER TABLE growth_book ADD COLUMN IF NOT EXISTS inherited_from TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS growth_event_kind (kind TEXT PRIMARY KEY);
+INSERT INTO growth_event_kind (kind) VALUES ('gap_opened'), ('gap_reopened'), ('gap_diagnosed'),
+  ('book_chosen'), ('ingest_launched'), ('ingest_finished'), ('gap_closed'), ('gap_stuck'),
+  ('tune_accepted'), ('tune_rejected'), ('concept_route'), ('improvement_written'),
+  ('improvement_drafted'), ('budget_exhausted'), ('mind_phase')
+ON CONFLICT DO NOTHING;
+
+-- The diary outlives the gaps and books it names: no foreign keys there.
+CREATE TABLE IF NOT EXISTS growth_event (
+  id            BIGSERIAL PRIMARY KEY,
+  cycle_job_id  TEXT NOT NULL DEFAULT '',
+  ts            TIMESTAMPTZ NOT NULL DEFAULT now(),
+  kind          TEXT NOT NULL REFERENCES growth_event_kind(kind),
+  gap_id        BIGINT,
+  book_id       INTEGER,
+  data          JSONB NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS growth_event_cycle ON growth_event (cycle_job_id, id);
+
+CREATE TABLE IF NOT EXISTS improvement_kind (kind TEXT PRIMARY KEY);
+INSERT INTO improvement_kind (kind) VALUES ('parsing'), ('chunking'), ('retrieval'), ('annotation'), ('other')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS improvement_status (status TEXT PRIMARY KEY);
+INSERT INTO improvement_status (status) VALUES ('open'), ('accepted'), ('dismissed'), ('done')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS improvement (
+  id              BIGSERIAL PRIMARY KEY,
+  gap_id          BIGINT REFERENCES gap(id) ON DELETE SET NULL,
+  book_id         INTEGER,
+  kind            TEXT NOT NULL REFERENCES improvement_kind(kind),
+  title           TEXT NOT NULL,
+  evidence        JSONB NOT NULL DEFAULT '{}',
+  diagnosis       TEXT NOT NULL DEFAULT '',
+  suggestion      TEXT NOT NULL DEFAULT '',
+  status          TEXT NOT NULL DEFAULT 'open' REFERENCES improvement_status(status),
+  note            TEXT NOT NULL DEFAULT '',
+  drafted         BOOLEAN NOT NULL DEFAULT false,
+  prompt_version  TEXT NOT NULL DEFAULT '',
+  provider        TEXT NOT NULL DEFAULT '',
+  model           TEXT NOT NULL DEFAULT '',
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- One proposal per gap, one per (book, kind): the cycle writes them idempotently.
+CREATE UNIQUE INDEX IF NOT EXISTS improvement_one_per_gap ON improvement (gap_id) WHERE gap_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS improvement_one_per_book_kind ON improvement (book_id, kind) WHERE book_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS schema_version (
   version     TEXT PRIMARY KEY,
