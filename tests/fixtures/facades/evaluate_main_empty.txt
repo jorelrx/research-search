@@ -1,0 +1,3 @@
+usage: evaluate.py [-h] [--refresh] [--rerank] [--json JSON] [--book BOOK]
+evaluate.py: error: gold directory contains no questions: <dir>
+exit 2

@@ -1,0 +1,7 @@
+
+WARNING (3)
+------------------------------------------------------------------------------
+                       corpus    1 ingested book(s) have no gold file: 12 - nothing measures whether search serves them
+  c                    division  2 divisions titled 'Twice' in book 11 - the expectation accepts all of them
+  b                    contains  literal occurs in 2 books: 11, 12
+exit 0

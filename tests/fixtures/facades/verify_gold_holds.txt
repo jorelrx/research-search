@@ -1,0 +1,15 @@
+every anchor holds.
+
+BALANCE
+------------------------------------------------------------------------------
+3 questions
+
+  by kind
+    phrase                1
+    thematic_native       1
+    thematic_cross        1
+
+  by anchored book
+    11                    2
+    (contains - book not declared)    1
+exit 0

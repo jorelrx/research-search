@@ -1,0 +1,1 @@
+book 7 has no fragment in Postgres. run:  POST /books/7/ingest

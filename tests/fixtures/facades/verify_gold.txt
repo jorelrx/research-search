@@ -1,0 +1,23 @@
+
+ERROR (2)
+------------------------------------------------------------------------------
+  c                    division  no division titled 'Nowhere' in book 11
+  d                    paths     1 of 1 paths gone: 11:gone
+
+WARNING (2)
+------------------------------------------------------------------------------
+                       corpus    1 ingested book(s) have no gold file: 13 - nothing measures whether search serves them
+  b                    contains  literal occurs in 2 books: 11, 12
+
+BALANCE
+------------------------------------------------------------------------------
+5 questions
+
+  by kind
+    phrase                3
+    thematic_native       2
+
+  by anchored book
+    (contains - book not declared)    3
+    11                    2
+exit 1

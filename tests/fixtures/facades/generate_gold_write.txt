@@ -1,0 +1,42 @@
+  ph-1-the-tide-turned-slowly      phrase           The tide turned slowly near Wordyg this evening
+  rt-1-wordye                      rare_term        Wordye
+
+2 added, 1 already present
+wrote <tmp>/1.json
+exit 0
+
+0 added, 3 already present
+exit 0
+1.json
+{
+  "book": 1,
+  "title": "Book 1",
+  "language": "pt",
+  "queries": [
+    {
+      "id": "ph-1-the-tide-turned-slowly",
+      "kind": "phrase",
+      "question": "The tide turned slowly near Wordyg this evening",
+      "expect": {
+        "contains": "The tide turned slowly near Wordyg this evening"
+      },
+      "anchor_books": [
+        1
+      ],
+      "source": "generated"
+    },
+    {
+      "id": "rt-1-wordye",
+      "kind": "rare_term",
+      "question": "Wordye",
+      "expect": {
+        "contains": "Wordye"
+      },
+      "anchor_books": [
+        1
+      ],
+      "source": "generated"
+    }
+  ]
+}
+unchanged by the second run: True

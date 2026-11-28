@@ -1,0 +1,16 @@
+
+ERROR (2)
+------------------------------------------------------------------------------
+                       corpus    gold set covers 1 book(s) not ingested: 12 - every question about them misses for a reason that is not retrieval
+  e                    contains  literal not found in any indexable fragment: 'gamma'
+
+BALANCE
+------------------------------------------------------------------------------
+2 questions
+
+  by kind
+    phrase                2
+
+  by anchored book
+    (contains - book not declared)    2
+exit 1
