@@ -396,12 +396,18 @@ def test_the_books_of_a_cycle_carry_their_mind_phase(repos):
     assert repos.of_cycle("test-none") == []
 
 
-def test_the_books_of_an_inherit_job_are_the_ones_it_inherited(repos):
-    repos.record_book(990020, "demand", None, None, None, "pending", inherited_from="test-i1")
-    repos.record_book(990021, "demand", None, None, None, "pending", inherited_from="test-i2")
-    assert repos.of_cycle("test-i1") == [
+def test_the_inherited_books_are_read_by_their_source_version(repos):
+    repos.record_book(990020, "demand", None, None, None, "pending", inherited_from="0.0.95")
+    repos.record_book(990021, "demand", None, None, None, "pending", inherited_from="0.0.96")
+    repos.record_book(990022, "citation", None, None, None, "pending", inherited_from="0.0.95")
+    assert repos.inherited("0.0.95") == [
         {"book_id": 990020, "origin": "demand", "gap_id": None, "attempt_id": None,
+         "attempt_state": None, "mind_phase": "pending"},
+        {"book_id": 990022, "origin": "citation", "gap_id": None, "attempt_id": None,
          "attempt_state": None, "mind_phase": "pending"}]
+    assert repos.inherited("0.0.94") == []
+    # A cycle's books are its attempts' only: a version is never a cycle id.
+    assert repos.of_cycle("0.0.95") == []
 
 
 def test_coverage_refusals_are_the_failed_attempts_refused_by_coverage(repos):

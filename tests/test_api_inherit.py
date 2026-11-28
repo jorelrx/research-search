@@ -1,6 +1,7 @@
 """`POST /admin/inherit`: every refusal is answered before anything is queued."""
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 
 import psycopg
@@ -87,9 +88,13 @@ def test_inherit_404_for_a_version_without_a_database(client):
     assert client.jobs.enqueued == []
 
 
-def test_inherit_503_when_the_source_cannot_be_read(client):
+def test_inherit_503_when_the_source_cannot_be_read(client, caplog):
     client.source.answer = psycopg.OperationalError("connection refused")
-    r = client.post("/admin/inherit", json={"from": "0.0.97"})
+    with caplog.at_level(logging.WARNING, logger="presentation.api.routers.ingestion"):
+        r = client.post("/admin/inherit", json={"from": "0.0.97"})
     assert r.status_code == 503
     assert r.json()["detail"] == "cannot read acervo 0.0.97: connection refused"
     assert client.jobs.enqueued == []
+    logged = [rec for rec in caplog.records if rec.name == "presentation.api.routers.ingestion"]
+    assert logged and "0.0.97" in logged[0].getMessage()
+    assert logged[0].exc_info is not None

@@ -43,9 +43,11 @@ class GrowthRuns:
         if job is None or job.kind not in _READABLE_KINDS:
             return None
         events = self.events.for_cycle(job_id)
+        # An inherit job records its books under the source version it read.
+        books = (self.books.inherited(job.params.get("from", ""))
+                 if job.kind == JobKind.INHERIT_BOOKS else self.books.of_cycle(job_id))
         return {**_summary(job, len(events)), "result": job.result, "events": events,
-                "llm_calls": self.ledger.llm_calls(job_id),
-                "books": self.books.of_cycle(job_id)}
+                "llm_calls": self.ledger.llm_calls(job_id), "books": books}
 
     def gap_events(self, gap_id: int) -> list[dict]:
         """The diary of one gap across cycles, including the events written

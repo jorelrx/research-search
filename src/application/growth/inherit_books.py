@@ -7,7 +7,7 @@ of the source that this version neither has nor has queued gets one ingest:
 - a book the growth loop brought in keeps its origin: its `growth_book` row
   is written first (no `completed_day`, so it never counts against today's
   `daily_limit`; `mind_phase` pending), and its ingest skips stage 7, which
-  the `growth_mind` queued at the end runs instead;
+  the `growth_mind` queued after them runs instead;
 - every other book (by hand, by the user) is ingested plainly, stage 7
   included.
 
@@ -82,8 +82,9 @@ class InheritBooks:
         result = {"from": from_version, "books": len(source_books),
                   "growth": len(plan.growth), "plain": len(plan.plain),
                   "skipped": len(plan.skipped), "enqueued": enqueued}
-        if plan.growth and not self.jobs.list_jobs(1, state=JobState.QUEUED,
-                                                   kind=JobKind.GROWTH_MIND):
+        # Always a fresh one after the ingests (FIFO): a `growth_mind` already
+        # queued is older than them and would run before they complete.
+        if plan.growth:
             result["mind_job_id"] = self.jobs.enqueue(
                 JobKind.GROWTH_MIND, None,
                 {"cycle_id": job_id, "inherited_from": from_version})

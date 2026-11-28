@@ -132,14 +132,18 @@ def test_a_growth_mind_follows_the_growth_ingests():
     assert result["mind_job_id"] == "q3"
 
 
-def test_a_growth_mind_already_queued_is_not_queued_twice():
+def test_a_growth_mind_queued_before_the_ingests_does_not_replace_the_one_after():
+    """An older queued `growth_mind` runs before the ingests just queued (FIFO):
+    the inherited books need one of their own after them."""
     jobs = FakeJobs()
     jobs.enqueue(JobKind.GROWTH_MIND, None, {"cycle_id": "earlier"})
     use_case, jobs, _, _ = _inherit(jobs=jobs)
     result = use_case("0.0.97", job_id="j5")
-    assert [e for e in jobs.enqueued if e[0] == JobKind.GROWTH_MIND] == [
-        (JobKind.GROWTH_MIND, None, {"cycle_id": "earlier"})]
-    assert "mind_job_id" not in result
+    assert jobs.enqueued[-1] == (JobKind.GROWTH_MIND, None,
+                                 {"cycle_id": "j5", "inherited_from": "0.0.97"})
+    assert [e[2]["cycle_id"] for e in jobs.enqueued if e[0] == JobKind.GROWTH_MIND] == [
+        "earlier", "j5"]
+    assert result["mind_job_id"] == "q4"
 
 
 def test_no_growth_book_no_growth_mind():

@@ -286,8 +286,9 @@ def build_handlers(container) -> dict:
 
     def inherit_books(job: Job, progress: JobProgress) -> dict:
         """`POST /admin/inherit`: one ingest per book the source version holds
-        and this one lacks; the use case owns its one stage. The job id keys
-        the `growth_mind` it queues, and the run's books."""
+        and this one lacks; the use case owns its one stage. The job id is the
+        `cycle_id` of the `growth_mind` it queues (its diary); the books it
+        inherited are recorded under the source version, not the job id."""
         return _with_progress(container.inherit_books, progress)(
             job.params["from"], job_id=job.id)
 

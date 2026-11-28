@@ -6,6 +6,8 @@ that is already over.
 """
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -13,6 +15,8 @@ from domain.jobs.job import JobKind
 from infrastructure.config.settings import settings
 from presentation.api.deps import get_container, get_jobs
 from presentation.api.schemas.jobs import JobAccepted
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["ingestion"])
 
@@ -111,6 +115,7 @@ def inherit(request: Request, body: InheritIn) -> JobAccepted:
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     except Exception as error:                                         # noqa: BLE001
+        log.warning("cannot read acervo %s to inherit from it", version, exc_info=True)
         raise HTTPException(status_code=503,
                             detail=f"cannot read acervo {version}: {error}") from error
     if not exists:

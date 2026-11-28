@@ -9,9 +9,9 @@ from domain.jobs.job import Job
 T0 = datetime(2026, 11, 28, 3, 0, tzinfo=timezone.utc)
 
 
-def job(job_id, kind="growth_cycle", result=None, error="", state="completed"):
+def job(job_id, kind="growth_cycle", result=None, error="", state="completed", params=None):
     return Job(id=job_id, kind=kind, state=state, result=result, error=error,
-               created_at=T0, started_at=T0, finished_at=T0)
+               params=params or {}, created_at=T0, started_at=T0, finished_at=T0)
 
 
 class FakeJobs:
@@ -51,11 +51,15 @@ class FakeLedger:
 
 
 class FakeBooks:
-    def __init__(self, by_cycle):
+    def __init__(self, by_cycle, by_version=None):
         self.by_cycle = by_cycle
+        self.by_version = by_version or {}
 
     def of_cycle(self, cycle_id):
         return self.by_cycle.get(cycle_id, [])
+
+    def inherited(self, version):
+        return self.by_version.get(version, [])
 
 
 EVENT = {"id": 1, "ts": T0, "kind": "gap_opened", "gap_id": 4, "book_id": None, "data": {}}
@@ -108,12 +112,26 @@ def test_a_job_without_a_result_is_reported_as_such():
     assert got["result"] is None and got["events"] == [] and got["books"] == []
 
 
-def test_an_inherit_job_is_a_run_with_its_events_and_books():
-    reader, _ = runs([job("i1", kind="inherit_books", result={"inherited": 1})],
-                     FakeEvents({"i1": [EVENT]}), FakeBooks({"i1": [BOOK]}))
+INHERITED = {"book_id": 12, "origin": "demand", "gap_id": None, "attempt_id": None,
+             "attempt_state": None, "mind_phase": "pending"}
+
+
+def test_an_inherit_job_is_a_run_with_its_events_and_the_books_of_its_source():
+    """Its books are recorded under the source version (`inherited_from`),
+    which the job's params name, not under the job id."""
+    inherit = job("i1", kind="inherit_books", result={"enqueued": 1},
+                  params={"from": "0.0.97"})
+    reader, _ = runs([inherit], FakeEvents({"i1": [EVENT]}),
+                     FakeBooks({"i1": [BOOK]}, {"0.0.97": [INHERITED], "i1": [BOOK]}))
     got = reader.get("i1")
-    assert got["events"] == [EVENT] and got["books"] == [BOOK]
-    assert got["result"] == {"inherited": 1}
+    assert got["events"] == [EVENT] and got["books"] == [INHERITED]
+    assert got["result"] == {"enqueued": 1}
+
+
+def test_a_cycle_job_never_reads_inherited_books():
+    reader, _ = runs([job("j2", params={"from": "0.0.97"})],
+                     books=FakeBooks({"j2": [BOOK]}, {"0.0.97": [INHERITED]}))
+    assert reader.get("j2")["books"] == [BOOK]
 
 
 def test_the_events_of_a_gap_come_from_the_diary():
