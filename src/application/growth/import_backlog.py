@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from application.growth.record_search import RecordSearch
+from application.growth.search_and_judge import search_is_broken
 from domain.growth.backlog import bad_answer_queries, dedupe, unanswered_questions
 from domain.growth.gaps import normalise_question
 from domain.growth.ports import SearchLog
@@ -61,7 +62,6 @@ class ImportBacklog:
         started = time.perf_counter()
         passages, _candidates, warnings = self.search(question, Filters(), top=None)
         took_ms = int((time.perf_counter() - started) * 1000)
-        broken = (not passages and warnings
-                  and len(warnings) >= len(self.search.strategies))
+        broken = search_is_broken(passages, warnings, self.search.strategies)
         self.record(question, {"top": None}, passages, took_ms,
                     503 if broken else 200, origin=ORIGIN)
