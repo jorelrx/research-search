@@ -901,13 +901,18 @@ curl -s -X POST localhost:8001/search/config/tune
 
 202 com `job_id` (job `tune_search`, etapa única `1/1 tune`). Mede a ativa e
 as candidatas da grade em volta dela (28 em volta de `dense,lexical`) sobre o
-gabarito, as perguntas das lacunas e as buscas servidas; julga só a melhor
-(até `tune_judge_calls` chamadas, com orçamento próprio de `max_llm_calls`);
-aceita se ganha `tune_min_net_wins` perguntas, não piora a degradação do
-gabarito e não perde pergunta de lacuna fechada. Aceita ou não, grava uma
-linha nova em `search_config` (origem `growth`). Não exige lacuna-alvo e não
-assenta lacuna nenhuma (isso é da etapa 6 do ciclo); conta uma tentativa de
-ajuste nas lacunas-alvo que cobriu. O resultado: `{ran, captured, measured,
+gabarito, as perguntas das lacunas e as buscas servidas; julga, juntas, as
+passagens ainda não julgadas da melhor e da ativa (até `tune_judge_calls`
+chamadas, com orçamento próprio de `max_llm_calls`; nenhuma se o gabarito já
+rejeita a melhor); aceita se ganha `tune_min_net_wins` perguntas, não piora a
+degradação do gabarito, não perde mais top-1 do gabarito do que ganha, não
+cai mais de 0,01 no MRR do gabarito e não perde pergunta de lacuna fechada.
+Aceita ou não, grava uma linha nova em `search_config` (origem `growth`); a
+aceita só vira a ativa se a versão com que foi comparada ainda é a ativa
+(senão fica inativa, motivo `active changed during the tune`). Não exige
+lacuna-alvo e não assenta lacuna nenhuma (isso é da etapa 6 do ciclo); conta
+uma tentativa de ajuste nas lacunas-alvo que cobriu, no máximo uma por lacuna
+por versão ativa e dia. O resultado: `{ran, captured, measured,
 candidates, accepted, version, net_wins, judged, covered_gaps, tuned_gaps}`.
 
 ### `POST /search/{search_id}/feedback` — a busca serviu?
@@ -1003,15 +1008,17 @@ novos). O resultado do ciclo:
  "judge": {"judged": 20, "failed": 0, "served": 0, "partial": 0, "unserved": 20},
  "gaps": {"assigned": 4, "created": 16},
  "diagnose": {"diagnosed": 16, "missing": 16, "misranked": 0, "failed": 0},
- "grow": {"rechecked": 0, "launched": [11, 1658], "no_candidate": [], "stuck": [],
-          "failed": 0, "citation": null, "invented": null, "awaiting_tune": []},
+ "grow": {"swept": 0, "rechecked": 0, "deferred_out": [], "launched": [11, 1658],
+          "no_candidate": [], "failed": 0, "citation": null, "invented": null,
+          "awaiting_tune": [], "incomplete_books": []},
  "tune": {"ran": false, "reason": "no gap to tune"},
  "budget": {"limit": 80, "used": 38},
  "mind_job_id": "6f1c0e2a9b11"}
 ```
 
 (exemplo ilustrativo). Uma etapa que não rodou não tem chave: com o orçamento
-esgotado numa etapa, o ciclo grava `"note": "budget exhausted"` e para ali. O
+esgotado numa etapa, o ciclo grava `"note": "budget exhausted"` e pula as
+seguintes, menos a `6/6 tune`, que roda com o juízo desligado. O
 diagnóstico deixa as últimas 15 chamadas do orçamento para a etapa 5: parando
 ali, devolve `"reserved": true` e o ciclo segue para `5/6 grow`. Quando a
 etapa 6 roda, `tune` traz `{"ran": true, "tune": {…o resultado de `POST

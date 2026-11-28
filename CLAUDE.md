@@ -1030,12 +1030,15 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   `{"cycle": n, "backlog": {imported, skipped, failed}, "judge": {judged,
   failed, served, partial, unserved}, "gaps": {assigned, created},
   "diagnose": {diagnosed, missing, misranked, failed, reserved?}, "grow":
-  {rechecked, launched, no_candidate, stuck, failed, citation, invented,
-  awaiting_tune}, "tune": {...} (ver Fase 3), "budget":
+  {swept, rechecked, deferred_out, launched, no_candidate, failed, citation,
+  invented, awaiting_tune, incomplete_books}, "tune": {...} (ver Fase 3), "budget":
   {limit, used}, "mind_job_id"}` (com a fila já importada, `backlog` é
   `{imported: 0, skipped: 0, already_imported: true}`). **Uma etapa que não
   rodou não tem chave**: quando uma etapa devolve `budget_exhausted: true`, o
-  ciclo grava `"note": "budget exhausted"` e não roda as seguintes. O último
+  ciclo grava `"note": "budget exhausted"` e não roda as seguintes — **salvo a
+  `6/6 tune`, que roda sempre**, com o juízo desligado (`tune_judge_calls = 0`
+  só naquela execução): mede, aceita ou rejeita com o que já está julgado e
+  não começa reconferência (`budget.remaining() == 0`). O último
   ato, com orçamento ou sem, é enfileirar um `growth_mind` — **`mind_job_id`
   falta quando já havia um `growth_mind` na fila** (não se enfileira outro).
   Uma exceção (cota, cancelamento) falha o job antes disso. A amostra do juiz
@@ -1118,8 +1121,8 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
      `MAX_SWEEPS = 3` vezes (`growth_attempt.sweeps`), depois termina `error`
      (`followup lost 3 times`); o resultado conta `swept`. Depois, toda
      tentativa `completed` com `checked = false` é conferida de novo antes de
-     escolher livro; lacuna ainda aberta depois disso é assentada (`stuck` em
-     `max_book_attempts`); **lacuna cuja conferência foi adiada de novo não
+     escolher livro; lacuna ainda aberta depois disso continua `open`, mesmo
+     em `max_book_attempts` (só a etapa 6 faz `stuck`); **lacuna cuja conferência foi adiada de novo não
      recebe livro novo neste ciclo** (o livro que já entrou pode fechá-la),
      salvo na terceira vez (`growth_attempt.deferrals`, `MAX_DEFERRALS`;
      só conta o adiamento por re-execução quebrada ou por falha do juiz que
@@ -1134,10 +1137,14 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   2. **demanda**: cada lacuna da fila (`GapStore.queue`: `diagnosed` +
      `missing`, na ordem de prioridade) recebe termos, lista e escolha; lacuna
      com tentativa pendente é pulada, e **lacuna com `book_attempts >=
-     max_book_attempts` nunca recebe livro** (espera uma conferência de
-     verdade e o assentamento, ou o ajuste da Fase 3; a `missing` nesse
-     limite vai para `awaiting_tune` no resultado, E-j); **lacuna do usuário
-     não ocupa vaga**;
+     max_book_attempts` nunca recebe livro** (espera a etapa `6/6 tune`; a
+     `missing` nesse limite sem ajuste depois da última tentativa de livro,
+     `tuned_after_book` falso, vai para `awaiting_tune` no resultado, E-j);
+     **lacuna do usuário não ocupa vaga**. Sem candidato a tentativa é gasta
+     e a lacuna fica `open`, também no limite. O resultado traz
+     `incomplete_books`: livros de crescimento cuja ingestão não terminou
+     `completed` (continuam excluídos como candidatos; ficam fora da medida e
+     do diagnóstico até terminar);
   3. **citação** (6.7.1), só com vaga sobrando e nenhum livro contado lançado;
   4. **inventor** (6.7.2), quando a citação não rendeu nada ou a cada
      `invent_every` ciclos (`growth_state(cycles, last_invented)`, D-i). Uma
@@ -1207,16 +1214,18 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   (`closure_outcome`; o laço para assim que a maioria se decide). `deferred` —
   orçamento esgotado, uma re-execução quebrada ou vereditos de menos para
   decidir — deixa a tentativa `checked = false` para o passo 0 do próximo
-  ciclo. Lacuna ainda aberta com `book_attempts >= max_book_attempts` ⇒
-  `stuck` **só se um ajuste já a cobriu** (`CheckGap.settle`: `tune_attempts
-  >= 1`); antes disso fica `open` esperando a etapa `6/6 tune`, que a assenta
-  depois do ajuste (T5, ver Fase 3). `POST /growth/gaps/{id}/reopen` reabre uma `stuck` ou `closed`
+  ciclo. **Uma conferência nunca faz `stuck`** (não há mais
+  `CheckGap.settle`): lacuna ainda aberta com `book_attempts >=
+  max_book_attempts` fica `open`, e só a etapa `6/6 tune` a assenta, depois de
+  um ajuste que rodou **depois da última tentativa de livro** — o ajuste no
+  acervo que esse livro deixou (T5, ver Fase 3). `POST /growth/gaps/{id}/reopen` reabre uma `stuck` ou `closed`
   (409 em outro estado); uma pergunta ruim nova que o agrupamento junta a uma
   `stuck` também a reabre — **só tráfego** (`demand`): uma pergunta inventada
   nunca cai numa lacuna `stuck` (`GroupGaps.place(origin="invented")` tira
   as `stuck` dos centroides, `GapCentroid.state`), para o inventor não zerar
   as tentativas dela. **Reabrir zera `book_attempts`** (D-e) — e
-  `tune_attempts` e `rechecked_config` (Fase 3) —, limpa
+  `tune_attempts`, `rechecked_config`, `last_book_at`, `last_tune_at` e a
+  marca `(tune_counted_config, tune_counted_day)` (Fase 3) —, limpa
   `evidence` e `diagnosed_at` e volta a lacuna a `open` (a do usuário, a
   `diagnosed`/`missing`, com `diagnosed_at` de agora); os livros já tentados
   continuam excluídos. Prioridade da fila (`gap_priority`): as do
@@ -1304,7 +1313,8 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   (`domain/retrieval/search_config.py`): `strategies`, `weights`, `rrf_k`,
   `sparse_min_top_score`, `rerank_candidates`; faixas validadas
   (`SearchParams.validate`: estratégias não vazias de `dense|sparse|lexical`,
-  sem repetir; peso 0..10; `rrf_k` 1..1000; piso 0..1; candidatos 1..200).
+  sem repetir; peso 0..10, só para estratégia conhecida — `POST /search/config`
+  com peso de nome desconhecido é 422; `rrf_k` 1..1000; piso 0..1; candidatos 1..200).
   **Versão 1** = as settings do ambiente (`env_search_params`), gravada pelo
   `acervo infra start` (`provision` imprime `search config: version 1 active
   (env)`) e, preguiçosamente, pelo leitor quando a tabela está vazia
@@ -1313,9 +1323,13 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
 - **O leitor** (`ActiveSearchConfig`, `application/retrieval/active_config.py`,
   E-l). Cache em memória com **TTL de 30 s**; a leitura do banco espera no
   máximo 1 s por conexão (`connect(timeout=1.0)`); quem já tem um valor em
-  cache não espera um refresh em curso (lê o velho). Tabela ausente ou banco
-  fora ⇒ um aviso por TTL e as **settings do processo, sem versão**
-  (`config_version` `NULL`); a busca nunca falha por isso. `activate` e um
+  cache não espera um refresh em curso (lê o velho). Sem nada lido ainda
+  (tabela ausente, banco fora desde a subida) ⇒ um aviso por TTL e as
+  **settings do processo, sem versão** (`config_version` `NULL`). Uma leitura
+  que falha **depois** de uma que deu certo mantém a última versão boa (params
+  e versão), loga e tenta de novo em 5 s (`back_off`): uma falha só nunca troca
+  a configuração gravada pelas settings por um TTL inteiro. A busca nunca falha
+  por isso. `activate` e um
   ajuste aceito chamam `invalidate()` no próprio processo; outro processo da
   mesma versão vê a troca em até um TTL. `SearchAcervo.resolve()` aplica a
   ativa (estratégias por `strategy_factory`, pesos, `rrf_k`, piso do esparso,
@@ -1324,8 +1338,9 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   construídas com `SparseStrategy(min_top_score=0.0)`, e o corte é o mesmo
   que o replay aplica às linhas capturadas.
 - **Gabarito dos livros de crescimento** (T3, E-n). Depois de um ingest de
-  crescimento `completed`, antes do `CheckGap`, o `growth_followup` roda
-  `GenerateGrowthGold` (`application/evaluation/generate_gold.py`, sem LLM): as
+  crescimento `completed`, antes de fechar a tentativa (`finish_attempt`: um
+  restart no meio gera de novo, idempotente) e do `CheckGap`, o
+  `growth_followup` roda `GenerateGrowthGold` (`application/evaluation/generate_gold.py`, sem LLM): as
   perguntas literais (`phrase`, `phrase_stopword`, `rare_term`, cada uma com a
   guarda `books_containing(c) == {id}`) em
   `<GROWTH_GOLD_DIR>/<book_id>.json` com `"source": "generated"`, nunca em
@@ -1342,7 +1357,9 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   não assenta lacuna nenhuma. Sem configuração gravada (leitor nas settings),
   `TuneSearch` não roda: `{"ran": false, "reason": "no search config"}`.
 - **A medida** (`TuneMeasure`, E-p). Conjunto: as perguntas do gabarito cujos
-  `anchor_books` estão **todos** ingeridos (as duas pastas), depois as das
+  `anchor_books` estão **todos** com a ingestão `completed`
+  (`BookRepository.completed_ids`, as duas pastas; a `DiagnoseGaps` lê os
+  mesmos — a linha em `book` nasce na etapa 3, antes dos vetores), depois as das
   lacunas `closed`/`open`/`diagnosed` (a `closed` primeiro), depois as
   perguntas de tráfego (`api`/`backlog`) servidas — último aviso `useful`, ou
   sem aviso e último juízo `served` —, as `MAX_SERVED_QUESTIONS = 200` mais
@@ -1353,10 +1370,10 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   (`application/evaluation/replay.py`, um `CachingHydrator` por execução).
   Falha de estratégia, de codificação ou de hidratação ⇒ `CaptureFailed`: a
   execução não mede (`measured: false`), não grava `search_config` e não
-  conta tentativa — mesmo depois de juízos gastos (os vereditos gravados
-  ficam).
+  conta tentativa; toda captura e todo replay, a família da degradação
+  inclusive, acontecem antes do juízo.
 - **A grade** (`domain.evaluation.tuning.grid`, E-b): em volta da ativa, cada
-  peso −0,2/0/+0,2 (piso 0, `WEIGHT_STEP`), `rrf_k ∈ {30, 60, 90} ∪ {k da
+  peso −0,2/0/+0,2 (piso 0, teto 10 = `MAX_WEIGHT`, `WEIGHT_STEP`), `rrf_k ∈ {30, 60, 90} ∪ {k da
   ativa}` (`RRF_KS`), todos os subconjuntos não vazios das estratégias da
   ativa; uma estratégia sozinha gera uma candidata só; candidatas com a mesma
   `SearchParams.key()` contam uma vez; a ativa fica fora. Com a ativa
@@ -1372,43 +1389,68 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   só da ativa, pergunta a pergunta (`compare`).
 - **A melhor e o juízo** (E-e, E-f, E-g). A melhor candidata é a primeira por
   `(-net, -mrr no gabarito, distância à ativa, posição na grade)`
-  (`rank_scored`). **Só ela é julgada**: para cada pergunta sem gabarito que
-  ela erra e tem passagem não julgada no top-8 (ordem: lacuna aberta, lacuna
-  fechada, `served`), um `SearchAndJudge.judge_passages` com **só** as
-  passagens novas, gravado como busca de origem `tune` (`params = {"tune":
-  run_id, "config": ..., "unjudged_only": true}`), no máximo
-  `tune_judge_calls` (15) chamadas do orçamento do ciclo (ou do job), e só
-  enquanto `net + potencial >= tune_min_net_wins` — senão nenhuma chamada.
+  (`rank_scored`). **O gabarito decide antes do juízo**: se
+  `gold_rejection` já rejeita a melhor (abaixo), nenhuma chamada — veredito
+  nenhum muda um acerto do gabarito. Senão o juízo cobre **a melhor e a ativa
+  juntas**: cada pergunta sem gabarito em que um veredito pode mudar a
+  comparação — a melhor erra e tem passagem não julgada no top-8, ou a ativa
+  erra e tem passagem não julgada — ganha **um**
+  `SearchAndJudge.judge_passages` com a **união** das passagens não julgadas
+  do top-8 das duas (ordem: lacuna aberta, lacuna fechada, `served`), gravado
+  como busca de origem `tune` (`params = {"tune": run_id, "config": ...,
+  "active": ..., "unjudged_only": true}`). Julgar só as da melhor contaria
+  como vitória uma pergunta que as duas servem por passagens diferentes ainda
+  não julgadas. No máximo `tune_judge_calls` (15) chamadas do orçamento do
+  ciclo (ou do job), e só enquanto `net + potencial >= tune_min_net_wins`
+  (potencial = perguntas que a melhor erra com passagem não julgada) — senão
+  nenhuma chamada.
   O veredito vale para a `norm` nas execuções seguintes (retomar não paga de
   novo). Mesma disciplina de cota: `AnnotatorUnavailable`/`JobCancelled`
   sobem sem gravar nada; `BudgetExhausted` para o juízo (`budget_exhausted`);
   outra falha conta `judge_failed`, 3 seguidas ⇒ `AnnotatorUnavailable`.
-- **O aceite: os três** (`domain.evaluation.tuning.acceptance`): `net >=
-  tune_min_net_wins` (3); a tabela de degradação do gabarito
+- **O aceite** (`domain.evaluation.tuning.acceptance`): `net >=
+  tune_min_net_wins` (3); o gabarito não rejeita (`gold_rejection`, abaixo);
+  nenhuma pergunta de lacuna `closed` perde o acerto. `gold_rejection`: a
+  tabela de degradação do gabarito
   (`application.evaluation.metrics.degradation`, sobre a família da
   configuração — todos os subconjuntos das suas estratégias com os mesmos
-  pesos e `k`) da candidata **não é maior** que a da ativa; nenhuma pergunta
-  de lacuna `closed` perde o acerto. Sem pergunta do gabarito (instância nova),
-  as métricas do gabarito são `null` e a degradação conta como "não piora"
-  (Q4) — só as perguntas de lacuna e `served` decidem. **Aceita ou
+  pesos e `k`) da candidata **não é maior** que a da ativa — e, como essas
+  tabelas comparam cada configuração com a própria família, nunca a candidata
+  com a ativa, **a guarda par a par**: a candidata não pode perder mais
+  top-1 do gabarito do que ganha (`gold top-1 lost`), nem ficar mais de 0,01
+  abaixo do MRR do gabarito da ativa (`gold mrr dropped`,
+  `GOLD_MRR_TOLERANCE`). Sem pergunta do gabarito (instância nova), as
+  métricas do gabarito são `null` e o gabarito conta como "não piora" (Q4) —
+  só as perguntas de lacuna e `served` decidem. **Aceita ou
   rejeitada, a melhor é gravada** em `search_config` (origem `growth`;
   aceita ⇒ `active=true` e a anterior desativada; rejeitada ⇒
   `active=false`), com `measures = {run, compared_to, questions: {gold, gap,
   served}, candidates, net_wins, candidate_only, active_only, gold: {active,
   candidate}, degradation: {active, candidate}, closed_lost, judged,
   judge_failed, budget_exhausted, accepted, reasons}` (motivos `net wins N <
-  M`, `degradation C > A`, `closed gap questions lost: …`). Resultado:
+  M`, `degradation C > A`, `gold top-1 lost: L lost, G gained`, `gold mrr
+  dropped: C < A`, `closed gap questions lost: …`). **A aceita só vira a ativa
+  se a versão com que foi comparada (`compared_to`) ainda é a ativa**,
+  conferido sob o `LOCK TABLE` (`SearchConfigStore.add(...,
+  expected_active=)`); senão é gravada inativa, com `accepted: false` e o
+  motivo `active changed during the tune`, e o resultado diz `accepted:
+  false`. Resultado:
   `{ran, captured, measured, candidates, accepted, version, net_wins, judged,
   covered_gaps, tuned_gaps, budget_exhausted?}`; execução sem pergunta ou sem
   candidata devolve `measured: false` e não muda nada (Q5).
 - **`tune_attempts` e o `stuck`** (T5, E-h, E-i, E-j; `gap.tune_attempts`,
-  `gap.rechecked_config`). Uma execução que **mediu** soma 1 em
-  `tune_attempts` só das lacunas cobertas pelo conjunto **que são alvo naquele
-  momento** (`covered ∩ tune_targets()`, Q3): uma `missing` sem livro tentado
-  que só aparece no conjunto não conta. Depois do ajuste e da rota por
-  conceito, `TuneGaps` relê os alvos e assenta os que `stuck_after_tune`
-  (`tune_attempts >= 1` e: `missing` com `book_attempts >=
-  max_book_attempts`, ou `misranked` com `tune_attempts >=
+  `gap.rechecked_config`, `gap.last_book_at`, `gap.last_tune_at`). Uma
+  execução que **mediu** marca só as lacunas cobertas pelo conjunto **que são
+  alvo naquele momento** (`covered ∩ tune_targets()`, Q3; uma `missing` sem
+  livro tentado que só aparece no conjunto não conta): `last_tune_at` anda
+  sempre, e `tune_attempts` soma 1 **no máximo uma vez por lacuna por (versão
+  ativa, dia local)** (`tune_counted_config`/`tune_counted_day`: um ajuste
+  manual no mesmo dia não gasta outra tentativa). `add_book_attempt` grava
+  `last_book_at`; `GapSummary.tuned_after_book` é `last_tune_at >
+  last_book_at`. Depois do ajuste e da rota por conceito, `TuneGaps` relê os
+  alvos e assenta os que `stuck_after_tune` (`missing` com `book_attempts >=
+  max_book_attempts` **e um ajuste depois da última tentativa de livro** — um
+  ajuste de antes dela não conta —, ou `misranked` com `tune_attempts >=
   MAX_TUNE_ATTEMPTS = 3`), aceito o ajuste ou não, **sempre sob a
   configuração ativa**: lacuna ainda não reconferida sob a versão ativa
   (`rechecked_config` diferente) é reconferida primeiro (`CheckGap` sem
@@ -1418,9 +1460,10 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   ciclo. Assim nenhuma lacuna vira `stuck` sem uma reconferência que decidiu
   sob a versão ativa, e um aceite cuja reconferência esperou ainda é
   reconferido antes de um ajuste rejeitado posterior decidir. Execução que não
-  mediu não assenta nada. Do lado do livro, `CheckGap.settle` só manda para
-  `stuck` com `tune_attempts >= 1`, e `GrowBooks` não dá livro à `missing` no
-  limite (`awaiting_tune`).
+  mediu não assenta nada. Do lado do livro nada assenta: a terceira
+  tentativa que falha deixa a lacuna `open`, e `GrowBooks` não dá livro à
+  `missing` no limite (`awaiting_tune` enquanto não há ajuste depois do
+  último livro).
 - **A rota por conceito** (`ConceptRoute`, `application/growth/concept_route.py`,
   T6, E-o). Na mesma etapa, para cada alvo `misranked`: até
   `diagnose_questions` perguntas, até 3 conceitos por pergunta
