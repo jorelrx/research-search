@@ -80,6 +80,59 @@ def test_down_removes_the_versions_gold_directory(tmp_path, monkeypatch) -> None
     assert (tmp_path / "gold" / "1.1.0" / "books" / "1.json").exists()
 
 
+def test_down_removes_the_versions_improvement_mirror(tmp_path, monkeypatch) -> None:
+    import dataclasses
+    import types
+
+    import psycopg
+
+    from infrastructure.config import settings as settings_module
+    from infrastructure.persistence.postgres import connection
+    from infrastructure.persistence.qdrant import client as qdrant_client
+
+    class _Admin:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, *args, **kwargs):
+            return None
+
+    class _Qdrant:
+        def collection_exists(self, name):
+            return False
+
+    data = tmp_path / "dados"
+    docs = tmp_path / "docs" / "melhorias"
+    monkeypatch.setenv("ACERVO_VERSION", "0.0.98")
+    monkeypatch.setenv("GROWTH_IMPROVEMENTS_DIR", str(docs))
+    settings.cache_clear()
+    try:
+        pointed = dataclasses.replace(settings(), data_dir=data)
+        monkeypatch.setattr(settings_module, "settings", lambda: pointed)
+        mirrors = {v: data / "melhorias" / v for v in ("0.0.98", "1.1.0")}
+        for directory in (*mirrors.values(), docs):
+            directory.mkdir(parents=True)
+            (directory / "x.md").write_text("# x", encoding="utf-8")
+        monkeypatch.setattr(psycopg, "connect", lambda *a, **k: _Admin())
+        monkeypatch.setattr(connection, "close_pool", lambda: None)
+        monkeypatch.setattr(qdrant_client, "client", lambda: _Qdrant())
+        monkeypatch.setitem(sys.modules, "infrastructure.persistence.neo4j.driver",
+                            types.SimpleNamespace(
+                                driver=lambda: (_ for _ in ()).throw(RuntimeError("off"))))
+        test_instance._down()
+    finally:
+        monkeypatch.delenv("ACERVO_VERSION")
+        settings.cache_clear()
+    assert not mirrors["0.0.98"].exists()
+    # Another version's mirror, and the configured mirror directory itself
+    # (docs/melhorias in production), are never touched.
+    assert (mirrors["1.1.0"] / "x.md").exists()
+    assert (docs / "x.md").exists()
+
+
 def test_accepts_a_throwaway_version(monkeypatch) -> None:
     calls = []
     monkeypatch.setattr(test_instance, "_up", lambda: calls.append("up"))
