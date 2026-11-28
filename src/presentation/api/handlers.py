@@ -241,6 +241,11 @@ def build_handlers(container) -> dict:
             result["failed"] = failed
         return result
 
+    def growth_cycle(job: Job, progress: JobProgress) -> dict:
+        """The daily cycle (clock or `POST /growth/run`): it owns its three
+        stages and rebinds the use cases inside to this reporter itself."""
+        return _with_progress(container.run_growth_cycle, progress)()
+
     return {JobKind.INGEST: ingest, JobKind.REINDEX: reindex,
             JobKind.BACKFILL: backfill, JobKind.LINK: link,
             JobKind.GRAPH_REBUILD: graph_rebuild,
@@ -249,7 +254,8 @@ def build_handlers(container) -> dict:
             JobKind.RESOLVE_CONCEPTS: resolve_concepts,
             JobKind.RELATE: relate,
             JobKind.RELATE_BACKFILL: relate_backfill,
-            JobKind.PROJECT_MIND: project_mind}
+            JobKind.PROJECT_MIND: project_mind,
+            JobKind.GROWTH_CYCLE: growth_cycle}
 
 
 def _with_progress(use_case, progress):

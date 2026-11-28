@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Callable
 
 from application.annotation.annotate_book import AnnotateBook
@@ -15,8 +16,16 @@ from application.documents.fetch_book import FetchBook
 from application.ingestion.ingest_book import IngestBook
 from application.ingestion.remove_book import RemoveBook
 from application.parsing.parse_document import ParseDocument
+from application.growth.group_gaps import GroupGaps
+from application.growth.import_backlog import ImportBacklog
+from application.growth.judge_sample import JudgeSample
 from application.growth.record_search import RecordSearch
+from application.growth.run_cycle import RunGrowthCycle
 from application.retrieval.log_unanswered import LogUnanswered
+from infrastructure.persistence.postgres.repositories.gap_repository import GapRepository
+from infrastructure.persistence.postgres.repositories.growth_settings_repository import (
+    GrowthSettingsRepository,
+)
 from infrastructure.persistence.postgres.repositories.search_log_repository import (
     SearchLogRepository,
 )
@@ -30,6 +39,7 @@ from application.vector_store.store_book_vector import StoreBookVector
 from application.vector_store.store_vectors import StoreVectors
 from domain.chunking.chunking_policy import ChunkingPolicy, WindowPolicy
 from domain.embeddings.ports import EmbeddingModel
+from domain.growth.settings import GrowthSettings
 from shared.contracts.progress import NullProgress, ProgressReporter
 from infrastructure.config.settings import settings
 from infrastructure.annotation.llm_annotator import LLMAnnotator
@@ -44,6 +54,7 @@ from infrastructure.persistence.qdrant.repositories.concept_vector_repository im
 )
 from infrastructure.embeddings.bge_m3 import BgeM3
 from infrastructure.embeddings.bge_reranker import BgeReranker
+from infrastructure.growth.llm_relevance_judge import LLMRelevanceJudge
 from infrastructure.gutendex.client import GutendexSource
 from infrastructure.llm.factory import chat_model
 from infrastructure.logging.unanswered_log import FileUnansweredLog
@@ -87,6 +98,27 @@ class QuestionEncoder:
 
     def dense(self, text: str) -> list[float]:
         return self._model.encode_query(text)[0]
+
+
+class FragmentText:
+    """Implements domain.growth.ports.PassageReader: the text the judge reads."""
+
+    def __init__(self, fragments: FragmentRepository) -> None:
+        self._fragments = fragments
+
+    def text_of(self, book_id: int, path: str) -> str | None:
+        fragment = self._fragments.one(book_id, path)
+        return fragment.text if fragment is not None else None
+
+
+def read_backlog() -> tuple[list[str], list[str]]:
+    """The old unanswered questions and bad-answer reports, as lines; a file
+    that does not exist is an empty backlog."""
+    s = settings()
+
+    def lines(path) -> list[str]:
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    return lines(s.gaps_file), lines(s.data_dir / "respostas_ruins.jsonl")
 
 
 @dataclass
@@ -136,6 +168,11 @@ class Container:
     # Growth loop: every search is logged; clients attach feedback to it.
     search_log: SearchLogRepository
     record_search: RecordSearch
+    # The daily cycle (import backlog, judge a sample, group gaps), its
+    # settings row and the gaps it writes.
+    growth_settings: GrowthSettingsRepository
+    gaps: GapRepository
+    run_growth_cycle: RunGrowthCycle
 
 
 def build(progress: ProgressReporter | None = None,
@@ -283,6 +320,30 @@ def build(progress: ProgressReporter | None = None,
     )
 
     search_log = SearchLogRepository()
+    record_search = RecordSearch(search_log)
+    growth_settings = GrowthSettingsRepository()
+    gaps = GapRepository()
+
+    def judge_factory(gs: GrowthSettings) -> LLMRelevanceJudge:
+        """Built per cycle from that cycle's settings; the chat model is
+        resolved on the first judgement, so a bad provider fails the job."""
+        return LLMRelevanceJudge(
+            factory=lambda: chat_model(provider=gs.judge_provider or None,
+                                       model=gs.judge_model or None),
+            provider=gs.judge_provider or s.llm_provider, model=gs.judge_model)
+
+    run_growth_cycle = RunGrowthCycle(
+        import_backlog=ImportBacklog(search=search_acervo, record=record_search,
+                                     log=search_log),
+        judge_sample=JudgeSample(log=search_log, passages=FragmentText(fragments)),
+        group_gaps=GroupGaps(log=search_log, gaps=gaps,
+                             encoder=QuestionEncoder(embedding_model)),
+        settings=growth_settings, judge_factory=judge_factory,
+        read_backlog=read_backlog,
+        # Aware: `search_log.ts` is TIMESTAMPTZ, and a naive local time would
+        # be read in the session's time zone.
+        now=lambda: datetime.now().astimezone(),
+        progress=progress)
 
     return Container(
         ingest_book=ingest_book,
@@ -316,5 +377,8 @@ def build(progress: ProgressReporter | None = None,
             embedder=embedding_model, min_score=s.concept_search_min_score,
             vector_limit=s.concept_search_vector_limit),
         search_log=search_log,
-        record_search=RecordSearch(search_log),
+        record_search=record_search,
+        growth_settings=growth_settings,
+        gaps=gaps,
+        run_growth_cycle=run_growth_cycle,
     )
