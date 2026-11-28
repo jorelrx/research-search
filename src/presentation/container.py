@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Callable
 
 from application.annotation.annotate_book import AnnotateBook
@@ -16,13 +16,32 @@ from application.documents.fetch_book import FetchBook
 from application.ingestion.ingest_book import IngestBook
 from application.ingestion.remove_book import RemoveBook
 from application.parsing.parse_document import ParseDocument
+from application.growth.check_gap import CheckGap
+from application.growth.choose_book import ChooseBook
+from application.growth.diagnose_gaps import DiagnoseGaps
+from application.growth.followup import GrowthFollowup
 from application.growth.group_gaps import GroupGaps
+from application.growth.grow_books import GrowBooks
 from application.growth.import_backlog import ImportBacklog
+from application.growth.invent_questions import InventQuestions
 from application.growth.judge_sample import JudgeSample
+from application.growth.launch_ingest import LaunchIngest
 from application.growth.record_search import RecordSearch
 from application.growth.run_cycle import RunGrowthCycle
 from application.retrieval.log_unanswered import LogUnanswered
+from infrastructure.growth.llm_librarian import LLMLibrarian
+from infrastructure.growth.llm_question_inventor import LLMQuestionInventor
+from infrastructure.persistence.postgres.repositories.citation_repository import (
+    CitationRepository,
+)
 from infrastructure.persistence.postgres.repositories.gap_repository import GapRepository
+from infrastructure.persistence.postgres.repositories.growth_book_repository import (
+    GrowthBookRepository,
+)
+from infrastructure.persistence.postgres.repositories.growth_ledger_repository import (
+    GrowthLedgerRepository,
+)
+from infrastructure.persistence.postgres.repositories.job_repository import JobRepository
 from infrastructure.persistence.postgres.repositories.growth_settings_repository import (
     GrowthSettingsRepository,
 )
@@ -111,6 +130,16 @@ class FragmentText:
         return fragment.text if fragment is not None else None
 
 
+class GutendexFinder:
+    """Implements domain.growth.ports.BookFinder: the rows a Gutendex search returns."""
+
+    def __init__(self, discover: DiscoverBooks) -> None:
+        self._discover = discover
+
+    def find(self, term: str) -> list[dict]:
+        return self._discover(term)["results"]
+
+
 def read_backlog() -> tuple[list[str], list[str]]:
     """The old unanswered questions and bad-answer reports, as lines; a file
     that does not exist is an empty backlog."""
@@ -173,6 +202,12 @@ class Container:
     growth_settings: GrowthSettingsRepository
     gaps: GapRepository
     run_growth_cycle: RunGrowthCycle
+    # Fase 2: the books the growth brought in (the `growth_mind` job walks
+    # their mind), the followup of a growth ingest, and the one book chooser
+    # the cycle and the followups share.
+    growth_books: GrowthBookRepository
+    growth_followup: GrowthFollowup
+    choose_book: ChooseBook
 
 
 def build(progress: ProgressReporter | None = None,
@@ -324,33 +359,85 @@ def build(progress: ProgressReporter | None = None,
     growth_settings = GrowthSettingsRepository()
     gaps = GapRepository()
 
+    def role_chat(provider: str, model: str) -> Callable:
+        """A role's chat model; empty provider/model inherit
+        RESEARCH_LLM_PROVIDER/RESEARCH_LLM_MODEL. Resolved on the role's first
+        call, so a bad provider fails the job, never the startup."""
+        return lambda: chat_model(provider=provider or None, model=model or None)
+
     def judge_factory(gs: GrowthSettings) -> LLMRelevanceJudge:
-        """Built per cycle from that cycle's settings; the chat model is
-        resolved on the first judgement, so a bad provider fails the job."""
+        """Built per cycle (and per followup) from the settings read then."""
         return LLMRelevanceJudge(
-            factory=lambda: chat_model(provider=gs.judge_provider or None,
-                                       model=gs.judge_model or None),
+            factory=role_chat(gs.judge_provider, gs.judge_model),
             provider=gs.judge_provider or s.llm_provider, model=gs.judge_model)
+
+    def librarian_factory(gs: GrowthSettings) -> LLMLibrarian:
+        return LLMLibrarian(
+            factory=role_chat(gs.librarian_provider, gs.librarian_model),
+            provider=gs.librarian_provider or s.llm_provider, model=gs.librarian_model)
+
+    def inventor_factory(gs: GrowthSettings) -> LLMQuestionInventor:
+        return LLMQuestionInventor(
+            factory=role_chat(gs.inventor_provider, gs.inventor_model),
+            provider=gs.inventor_provider or s.llm_provider, model=gs.inventor_model)
+
+    def catalogue() -> list[str]:
+        """One line per book, what the inventor reads to guess what is missing."""
+        return [f"{m.title} — {'; '.join(m.authors)} — {'; '.join(m.subjects[:5])}"
+                for i in books.all_ids() if (m := books.metadata_for(i))]
+
+    judge_sample = JudgeSample(log=search_log, passages=FragmentText(fragments))
+    group_gaps = GroupGaps(log=search_log, gaps=gaps,
+                           encoder=QuestionEncoder(embedding_model))
+    discover_books = DiscoverBooks(source=source)
+    # Stateless (each call opens its own connection): the same table the
+    # lifespan's `app.state.jobs` writes.
+    jobs = JobRepository()
+    growth_books = GrowthBookRepository()
+    ledger = GrowthLedgerRepository()
+    choose_book = ChooseBook(finder=GutendexFinder(discover_books), ingested=books.all_ids,
+                             books=growth_books)
+    launch = LaunchIngest(jobs=jobs, books=growth_books)
+    # The rerun of a gap's questions is recorded (`origin = rerun`) by
+    # `record_search`; `search_acervo` itself never writes.
+    check_gap = CheckGap(gaps=gaps, books=growth_books, search=search_acervo,
+                         record=record_search, log=search_log, judge_sample=judge_sample)
 
     run_growth_cycle = RunGrowthCycle(
         import_backlog=ImportBacklog(search=search_acervo, record=record_search,
                                      log=search_log),
-        judge_sample=JudgeSample(log=search_log, passages=FragmentText(fragments)),
-        group_gaps=GroupGaps(log=search_log, gaps=gaps,
-                             encoder=QuestionEncoder(embedding_model)),
+        judge_sample=judge_sample,
+        group_gaps=group_gaps,
         settings=growth_settings, judge_factory=judge_factory,
         read_backlog=read_backlog,
         # Aware: `search_log.ts` is TIMESTAMPTZ, and a naive local time would
         # be read in the session's time zone.
         now=lambda: datetime.now().astimezone(),
+        # The plain search: a diagnosis is a probe, never a `search_log` row (R4).
+        diagnose_gaps=DiagnoseGaps(gaps=gaps, search=search_acervo, book_ids=books.all_ids),
+        grow_books=GrowBooks(
+            gaps=gaps, books=growth_books, choose_book=choose_book, launch=launch,
+            check_gap=check_gap, citations=CitationRepository(),
+            invent=InventQuestions(search=search_acervo, record=record_search,
+                                   log=search_log, judge_sample=judge_sample,
+                                   group_gaps=group_gaps, catalogue=catalogue),
+            ledger=ledger, today=date.today),
+        ledger=ledger, librarian_factory=librarian_factory,
+        inventor_factory=inventor_factory, jobs=jobs,
         progress=progress)
+
+    growth_followup = GrowthFollowup(
+        jobs=jobs, books=growth_books, gaps=gaps, check_gap=check_gap,
+        choose_book=choose_book, launch=launch, settings=growth_settings, ledger=ledger,
+        judge_factory=judge_factory, librarian_factory=librarian_factory,
+        today=date.today, progress=progress)
 
     return Container(
         ingest_book=ingest_book,
         remove_book=remove_book,
         search_acervo=search_acervo,
         parse_document=ParseDocument(source=source, parser=parser),
-        discover_books=DiscoverBooks(source=source),
+        discover_books=discover_books,
         source=source,
         log_unanswered=LogUnanswered(FileUnansweredLog()),
         reindex_book=reindex_book,
@@ -381,4 +468,7 @@ def build(progress: ProgressReporter | None = None,
         growth_settings=growth_settings,
         gaps=gaps,
         run_growth_cycle=run_growth_cycle,
+        growth_books=growth_books,
+        growth_followup=growth_followup,
+        choose_book=choose_book,
     )

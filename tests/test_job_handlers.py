@@ -25,6 +25,22 @@ class FakeContainer:
         self.store_book_vector.missing = lambda: [11, 2680]
         self.project_mind = Recorder(result={"Claim": 3})
         self.project_mind_inline = Recorder(result={"Claim": 3})
+        # The growth jobs: the cycle, the followup of a growth ingest, and the
+        # mind of the growth books (read only by `growth_mind`).
+        self.run_growth_cycle = Recorder(result={"cycle": 1})
+        self.growth_followup = Recorder(result={"attempt": 3})
+        self.growth_books = _NoGrowthBooks()
+        self.annotate_book_inline = Recorder(result={"failed": 0})
+        self.relate_book_inline = Recorder(result={"failed": 0})
+        self.resolve_concepts = Recorder(result={"merged_vector": 0})
+
+
+class _NoGrowthBooks:
+    def mind_pending(self):
+        return []
+
+    def set_mind_phase(self, book_id, phase):
+        raise AssertionError("no book is pending")
 
 
 def _job(kind: str, params: dict | None = None) -> Job:
@@ -94,7 +110,24 @@ def test_every_kind_has_a_handler() -> None:
                            JobKind.ANNOTATE, JobKind.ANNOTATE_BACKFILL,
                            JobKind.RESOLVE_CONCEPTS, JobKind.RELATE,
                            JobKind.RELATE_BACKFILL, JobKind.PROJECT_MIND,
-                           JobKind.GROWTH_CYCLE}
+                           JobKind.GROWTH_CYCLE, JobKind.GROWTH_FOLLOWUP,
+                           JobKind.GROWTH_MIND}
+
+
+def test_the_growth_handlers_read_their_container_fields() -> None:
+    container = FakeContainer()
+    handlers = build_handlers(container)
+    params = {"ingest_job_id": "ing", "attempt_id": 3, "cycle_id": "c"}
+    assert handlers[JobKind.GROWTH_FOLLOWUP](
+        _job(JobKind.GROWTH_FOLLOWUP, params), Progress()) == {"attempt": 3}
+    assert container.growth_followup.calls == [((params,), {})]
+    progress = Progress()
+    mind = handlers[JobKind.GROWTH_MIND](_job(JobKind.GROWTH_MIND), progress)
+    # Nothing pending: the four stages open and no use case runs.
+    assert mind["books"] == [] and len(progress.stages) == 4
+    assert container.annotate_book_inline.calls == []
+    assert container.resolve_concepts.calls == []
+    assert container.project_mind_inline.calls == []
 
 
 def test_resolve_concepts_passes_dry_run() -> None:

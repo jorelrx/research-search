@@ -1,8 +1,14 @@
-"""The daily growth cycle of Fase 1: import the backlog, judge a sample, group gaps.
+"""The daily growth cycle: measure (stages 1-3), diagnose the gaps, grow books.
 
-Owns the three stage labels; the use cases inside only count within them.
+Owns the five stage labels; the use cases inside only count within them.
 The settings are read once, at the start: a change during the run applies to
-the next cycle.
+the next cycle. One LLM budget serves the whole cycle, keyed by the cycle's
+job id, and so do the judge (built once) and the followups the cycle queues.
+
+An exhausted budget is not a failure (D-b): the stage that hit it returns
+`budget_exhausted`, the cycle notes it and runs no later stage. Either way the
+last act queues a `growth_mind` job, so it runs after the day's ingests and
+followups; an exception (quota, cancellation) fails the job before that.
 """
 from __future__ import annotations
 
@@ -11,16 +17,25 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 
+from application.growth.budget import LlmBudget
+from application.growth.diagnose_gaps import DiagnoseGaps
+from application.growth.grow_books import GrowBooks
 from application.growth.group_gaps import GroupGaps
 from application.growth.import_backlog import ImportBacklog
 from application.growth.judge_sample import JudgeSample
-from domain.growth.ports import GrowthSettingsStore, RelevanceJudge
+from domain.growth.ports import (GrowthLedger, GrowthSettingsStore, Librarian,
+                                 QuestionInventor, RelevanceJudge)
 from domain.growth.settings import GrowthSettings
+from domain.jobs.job import JobKind, JobState
+from domain.jobs.ports import JobStore
 from shared.contracts.progress import NullProgress, ProgressReporter
 
-STAGES = ("1/3 import backlog", "2/3 judge sample", "3/3 group gaps")
+STAGES = ("1/5 import backlog", "2/5 judge sample", "3/5 group gaps", "4/5 diagnose",
+          "5/5 grow")
 
 _JUDGE_WINDOW = timedelta(hours=24)
+
+BUDGET_EXHAUSTED = "budget exhausted"
 
 
 @dataclass
@@ -32,31 +47,62 @@ class RunGrowthCycle:
     judge_factory: Callable[[GrowthSettings], RelevanceJudge]
     read_backlog: Callable[[], tuple[list[str], list[str]]]
     now: Callable[[], datetime]
+    diagnose_gaps: DiagnoseGaps
+    grow_books: GrowBooks
+    ledger: GrowthLedger
+    librarian_factory: Callable[[GrowthSettings], Librarian]
+    inventor_factory: Callable[[GrowthSettings], QuestionInventor]
+    jobs: JobStore
     progress: ProgressReporter = field(default_factory=NullProgress)
 
-    def __call__(self) -> dict:
+    def __call__(self, cycle_id: str = "") -> dict:
         gs = self.settings.get()
+        number = self.ledger.next_cycle()
+        budget = LlmBudget(self.ledger, cycle_id or f"cycle-{number}", gs.max_llm_calls)
+        judge = self.judge_factory(gs)
         import_backlog = replace(self.import_backlog, progress=self.progress)
         judge_sample = replace(self.judge_sample, progress=self.progress)
         group_gaps = replace(self.group_gaps, progress=self.progress)
+        diagnose_gaps = replace(self.diagnose_gaps, progress=self.progress)
+        grow_books = replace(self.grow_books, progress=self.progress)
 
-        self.progress.plan(list(STAGES))
-        result: dict = {}
-        with self._stage(STAGES[0]):
+        def backlog() -> dict:
             if import_backlog.already_imported():
                 # One-time (spec 6.3): the files are never read again; later
                 # lines in them are left to the clients' feedback.
-                result["backlog"] = {"imported": 0, "skipped": 0, "already_imported": True}
-            else:
-                unanswered, bad_answers = self.read_backlog()
-                result["backlog"] = import_backlog(unanswered, bad_answers)
-        with self._stage(STAGES[1]):
+                return {"imported": 0, "skipped": 0, "already_imported": True}
+            unanswered, bad_answers = self.read_backlog()
+            return import_backlog(unanswered, bad_answers)
+
+        def judge_stage() -> dict:
             # Each search judged is at most one call: the budget caps the sample.
             limit = min(gs.judge_sample, gs.max_llm_calls)
-            result["judge"] = judge_sample(
-                self.judge_factory(gs), limit, self.now() - _JUDGE_WINDOW)
-        with self._stage(STAGES[2]):
-            result["gaps"] = group_gaps(gs.gap_merge_score)
+            return judge_sample(judge, limit, self.now() - _JUDGE_WINDOW, budget=budget)
+
+        stages: list[tuple[str, str, Callable[[], dict]]] = [
+            (STAGES[0], "backlog", backlog),
+            (STAGES[1], "judge", judge_stage),
+            (STAGES[2], "gaps", lambda: group_gaps(gs.gap_merge_score)),
+            (STAGES[3], "diagnose",
+             lambda: diagnose_gaps(judge, budget, gs.diagnose_questions)),
+            (STAGES[4], "grow",
+             lambda: grow_books(gs, self.librarian_factory(gs), self.inventor_factory(gs),
+                                judge, budget, number)),
+        ]
+
+        self.progress.plan(list(STAGES))
+        result: dict = {"cycle": number}
+        for label, key, run in stages:
+            with self._stage(label):
+                result[key] = run()
+            if result[key].get("budget_exhausted"):
+                self.progress.note(BUDGET_EXHAUSTED)
+                result["note"] = BUDGET_EXHAUSTED
+                break
+        result["budget"] = {"limit": budget.limit, "used": budget.used()}
+        if not self.jobs.list_jobs(1, state=JobState.QUEUED, kind=JobKind.GROWTH_MIND):
+            result["mind_job_id"] = self.jobs.enqueue(
+                JobKind.GROWTH_MIND, None, {"cycle_id": budget.cycle_id})
         return result
 
     @contextmanager

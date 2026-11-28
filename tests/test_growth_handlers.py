@@ -1,0 +1,114 @@
+"""The growth handlers: the cycle gets its job id, the followup its params,
+and `growth_mind` owns the job's panel while the use cases inside stay hidden."""
+from __future__ import annotations
+
+from application.growth.grow_mind import STAGES as MIND_STAGES
+from domain.jobs.job import Job, JobKind, JobState
+from presentation.api.handlers import build_handlers
+
+
+class Recorder:
+    """A use case double: records its calls and the reporter it ran with."""
+
+    def __init__(self, result=None, plan=None) -> None:
+        self.calls: list[tuple] = []
+        self.reporters: list = []
+        self.progress = None
+        self.result = result if result is not None else {}
+        self.plan = plan
+
+    def __call__(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+        self.reporters.append(self.progress)
+        if self.plan:
+            # A use case that owns stages of its own announces them.
+            self.progress.plan(self.plan)
+            self.progress.begin_stage(self.plan[0])
+            self.progress.end_stage()
+        return self.result
+
+
+class FakeGrowthBooks:
+    def __init__(self, pending) -> None:
+        self.pending = list(pending)
+        self.phases: list[tuple] = []
+
+    def mind_pending(self):
+        return list(self.pending)
+
+    def set_mind_phase(self, book_id, phase):
+        self.phases.append((book_id, phase))
+
+
+class Container:
+    def __init__(self) -> None:
+        self.run_growth_cycle = Recorder(result={"cycle": 1})
+        self.growth_followup = Recorder(result={"attempt": 3})
+        self.growth_books = FakeGrowthBooks([(11, "pending")])
+        self.annotate_book_inline = Recorder({"failed": 0}, plan=["1/1 annotate"])
+        self.resolve_concepts = Recorder(
+            {"merged_vector": 1}, plan=["1/2 label vectors", "2/2 resolve pairs"])
+        self.relate_book_inline = Recorder({"failed": 0}, plan=["1/1 relate"])
+        self.project_mind_inline = Recorder({"Claim": 3}, plan=["1/1 project"])
+
+
+class Progress:
+    job_id = "j1"
+
+    def __init__(self) -> None:
+        self.stages: list[str] = []
+        self.begun: list[str] = []
+
+    def plan(self, labels): self.stages = list(labels)
+    def note(self, text): pass
+    def begin_stage(self, label, total=None): self.begun.append(label)
+    def set_total(self, total): pass
+    def advance(self, amount=1): pass
+    def detail(self, text): pass
+    def end_stage(self, summary=""): pass
+
+
+def _job(kind: str, params: dict | None = None, book_id: int | None = None) -> Job:
+    return Job(id="j1", kind=kind, state=JobState.RUNNING, book_id=book_id,
+               params=params or {})
+
+
+def test_the_cycle_handler_passes_its_job_id():
+    container, progress = Container(), Progress()
+    result = build_handlers(container)[JobKind.GROWTH_CYCLE](
+        _job(JobKind.GROWTH_CYCLE), progress)
+    assert result == {"cycle": 1}
+    assert container.run_growth_cycle.calls == [((), {"cycle_id": "j1"})]
+    assert container.run_growth_cycle.reporters == [progress]
+    assert container.run_growth_cycle.progress is None     # the container's instance
+
+
+def test_the_followup_handler_passes_the_job_params():
+    container, progress = Container(), Progress()
+    params = {"ingest_job_id": "ing", "attempt_id": 3, "cycle_id": "c", "waits": 0,
+              "chain": 0}
+    result = build_handlers(container)[JobKind.GROWTH_FOLLOWUP](
+        _job(JobKind.GROWTH_FOLLOWUP, params, book_id=11), progress)
+    assert result == {"attempt": 3}
+    assert container.growth_followup.calls == [((params,), {})]
+    assert container.growth_followup.reporters == [progress]
+
+
+def test_the_mind_handler_hides_the_inner_stages():
+    container, progress = Container(), Progress()
+    result = build_handlers(container)[JobKind.GROWTH_MIND](_job(JobKind.GROWTH_MIND),
+                                                            progress)
+    # The resolver (and the others) planned stages of their own: none reached the job.
+    assert progress.stages == list(MIND_STAGES)
+    assert progress.begun == list(MIND_STAGES)
+    assert container.annotate_book_inline.calls == [((11,), {})]
+    assert container.resolve_concepts.calls == [((), {})]
+    assert container.relate_book_inline.calls == [((11,), {})]
+    assert container.project_mind_inline.calls == [((), {})]
+    for use_case in (container.annotate_book_inline, container.resolve_concepts,
+                     container.relate_book_inline, container.project_mind_inline):
+        (reporter,) = use_case.reporters
+        assert reporter is not progress and reporter is not None
+    assert container.growth_books.phases == [
+        (11, "annotated"), (11, "related"), (11, "projected")]
+    assert result["projected"] == [11]

@@ -1,4 +1,4 @@
-"""`RunGrowthCycle`: three stages in order, the judge capped by the LLM budget."""
+"""`RunGrowthCycle`: five stages in order, one LLM budget per cycle, the mind last."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -8,6 +8,7 @@ import pytest
 
 from application.growth.run_cycle import STAGES, RunGrowthCycle
 from domain.growth.settings import GrowthSettings
+from domain.jobs.job import JobKind, JobState
 from shared.contracts.progress import NullProgress
 from shared.exceptions import AnnotatorUnavailable
 
@@ -17,6 +18,7 @@ NOW = datetime(2026, 11, 28, 3, 0)
 class RecordingProgress(NullProgress):
     def __init__(self):
         self.calls: list[tuple] = []
+        self.notes: list[str] = []
 
     def plan(self, labels):
         self.calls.append(("plan", tuple(labels)))
@@ -26,6 +28,9 @@ class RecordingProgress(NullProgress):
 
     def end_stage(self, summary=""):
         self.calls.append(("end_stage",))
+
+    def note(self, text):
+        self.notes.append(text)
 
 
 # `dataclasses.replace` copies `calls` by reference, so the clone the cycle
@@ -49,11 +54,14 @@ class FakeJudgeSample:
     calls: list = field(default_factory=list)
     progress: object = None
     error: Exception | None = None
+    exhausted: bool = False
 
-    def __call__(self, judge, limit, since):
-        self.calls.append((judge, limit, since, self.progress))
+    def __call__(self, judge, limit, since, budget=None):
+        self.calls.append((judge, limit, since, budget, self.progress))
         if self.error:
             raise self.error
+        if self.exhausted:
+            return {"judged": 2, "budget_exhausted": True}
         return {"judged": limit}
 
 
@@ -67,6 +75,59 @@ class FakeGroup:
         return {"assigned": 0, "created": 1}
 
 
+@dataclass
+class FakeDiagnose:
+    calls: list = field(default_factory=list)
+    progress: object = None
+    exhausted: bool = False
+
+    def __call__(self, judge, budget, max_questions):
+        self.calls.append((judge, budget, max_questions, self.progress))
+        out = {"diagnosed": 1, "missing": 1, "misranked": 0, "failed": 0}
+        if self.exhausted:
+            out["budget_exhausted"] = True
+        return out
+
+
+@dataclass
+class FakeGrow:
+    calls: list = field(default_factory=list)
+    progress: object = None
+
+    def __call__(self, gs, librarian, inventor, judge, budget, cycle_number):
+        self.calls.append((gs, librarian, inventor, judge, budget, cycle_number,
+                           self.progress))
+        return {"launched": [11]}
+
+
+class FakeLedger:
+    def __init__(self, cycles=6, used=None):
+        self.cycles = cycles
+        self.used = used or {}
+
+    def next_cycle(self):
+        self.cycles += 1
+        return self.cycles
+
+    def llm_used(self, cycle_id):
+        return self.used.get(cycle_id, 0)
+
+
+class FakeJobs:
+    def __init__(self, queued_mind=False):
+        self.enqueued: list[tuple] = []
+        self.queries: list[tuple] = []
+        self.queued_mind = queued_mind
+
+    def list_jobs(self, limit=50, *, state=None, kind=None, book_id=None):
+        self.queries.append((limit, state, kind))
+        return ["queued-mind"] if self.queued_mind else []
+
+    def enqueue(self, kind, book_id, params):
+        self.enqueued.append((kind, book_id, params))
+        return "mind-1"
+
+
 class FakeStore:
     def __init__(self, gs: GrowthSettings):
         self.gs = gs
@@ -77,31 +138,49 @@ class FakeStore:
         return self.gs
 
 
-def _cycle(gs=None, progress=None, judge_error=None, imported=False, reads=None):
+def _cycle(gs=None, progress=None, judge_error=None, imported=False, reads=None,
+           judge_exhausted=False, diagnose_exhausted=False, queued_mind=False,
+           ledger=None):
     built = []
     reads = [] if reads is None else reads
     cycle = RunGrowthCycle(
         import_backlog=FakeImport(done=imported),
-        judge_sample=FakeJudgeSample(error=judge_error),
+        judge_sample=FakeJudgeSample(error=judge_error, exhausted=judge_exhausted),
         group_gaps=FakeGroup(), settings=FakeStore(gs or GrowthSettings()),
         judge_factory=lambda s: built.append(s) or "judge",
         read_backlog=lambda: reads.append(1) or (["u"], ["b"]), now=lambda: NOW,
+        diagnose_gaps=FakeDiagnose(exhausted=diagnose_exhausted), grow_books=FakeGrow(),
+        ledger=ledger or FakeLedger(),
+        librarian_factory=lambda s: ("librarian", s),
+        inventor_factory=lambda s: ("inventor", s),
+        jobs=FakeJobs(queued_mind),
         progress=progress or NullProgress())
     return cycle, built
 
 
-def test_the_cycle_runs_three_stages_in_order():
+def test_the_cycle_runs_five_stages_in_order():
     progress = RecordingProgress()
-    cycle, _ = _cycle(progress=progress)
-    result = cycle()
+    cycle, _ = _cycle(progress=progress, ledger=FakeLedger(used={"j9": 4}))
+    result = cycle(cycle_id="j9")
+    assert STAGES[3] == "4/5 diagnose"
     assert progress.calls == [
         ("plan", STAGES),
-        ("begin_stage", "1/3 import backlog"), ("end_stage",),
-        ("begin_stage", "2/3 judge sample"), ("end_stage",),
-        ("begin_stage", "3/3 group gaps"), ("end_stage",),
+        ("begin_stage", "1/5 import backlog"), ("end_stage",),
+        ("begin_stage", "2/5 judge sample"), ("end_stage",),
+        ("begin_stage", "3/5 group gaps"), ("end_stage",),
+        ("begin_stage", "4/5 diagnose"), ("end_stage",),
+        ("begin_stage", "5/5 grow"), ("end_stage",),
     ]
-    assert result == {"backlog": {"imported": 1, "skipped": 0, "failed": 0},
-                      "judge": {"judged": 20}, "gaps": {"assigned": 0, "created": 1}}
+    assert result == {
+        "cycle": 7,
+        "backlog": {"imported": 1, "skipped": 0, "failed": 0},
+        "judge": {"judged": 20}, "gaps": {"assigned": 0, "created": 1},
+        "diagnose": {"diagnosed": 1, "missing": 1, "misranked": 0, "failed": 0},
+        "grow": {"launched": [11]},
+        "budget": {"limit": 80, "used": 4},
+        "mind_job_id": "mind-1",
+    }
+    assert progress.notes == []
     assert cycle.settings.reads == 1
 
 
@@ -110,40 +189,110 @@ def test_the_use_cases_inside_report_to_the_cycles_reporter():
     cycle, _ = _cycle(GrowthSettings(gap_merge_score=0.7), progress=progress)
     cycle()
     assert cycle.import_backlog.calls == [(["u"], ["b"], progress)]
-    assert cycle.judge_sample.calls[0][3] is progress
+    assert cycle.judge_sample.calls[0][4] is progress
     assert cycle.group_gaps.calls == [(0.7, progress)]
+    assert cycle.diagnose_gaps.calls[0][3] is progress
+    assert cycle.grow_books.calls[0][6] is progress
     # The container's instances keep their own reporter.
     assert cycle.import_backlog.progress is None
+    assert cycle.diagnose_gaps.progress is None and cycle.grow_books.progress is None
 
 
 def test_the_judge_limit_is_capped_by_the_llm_budget():
     cycle, _ = _cycle(GrowthSettings(judge_sample=20, max_llm_calls=5))
     cycle()
-    (judge, limit, since, _progress), = cycle.judge_sample.calls
+    (judge, limit, since, budget, _progress), = cycle.judge_sample.calls
     assert (judge, limit) == ("judge", 5)
     assert since == NOW - timedelta(hours=24)
+    assert budget.limit == 5
 
 
-def test_the_judge_is_built_from_the_current_settings():
+def test_the_judge_is_built_once_from_the_current_settings_and_serves_every_stage():
     gs = GrowthSettings(judge_provider="lm-studio", judge_model="m")
     cycle, built = _cycle(gs)
     cycle()
     assert built == [gs]
+    assert cycle.judge_sample.calls[0][0] == "judge"
+    assert cycle.diagnose_gaps.calls[0][0] == "judge"
+    assert cycle.grow_books.calls[0][3] == "judge"
 
 
-def test_a_judge_out_of_quota_stops_the_cycle_and_closes_its_stage():
+def test_the_budget_is_keyed_by_the_cycle_job():
+    gs = GrowthSettings(max_llm_calls=33, diagnose_questions=4)
+    cycle, _ = _cycle(gs)
+    cycle(cycle_id="j9")
+    (_judge, budget, max_questions, _progress), = cycle.diagnose_gaps.calls
+    assert (budget.cycle_id, budget.limit, max_questions) == ("j9", 33, 4)
+    # One budget for the whole cycle: the judge and the grow stage spend the same.
+    assert cycle.judge_sample.calls[0][3] is budget
+    assert cycle.grow_books.calls[0][4] is budget
+
+
+def test_a_cycle_without_a_job_keys_its_budget_by_the_cycle_number():
+    cycle, _ = _cycle(ledger=FakeLedger(cycles=41))
+    result = cycle()
+    assert cycle.diagnose_gaps.calls[0][1].cycle_id == "cycle-42"
+    assert result["cycle"] == 42
+
+
+def test_the_grow_stage_gets_the_roles_built_from_the_settings_and_the_cycle_number():
+    gs = GrowthSettings(librarian_provider="lm-studio", inventor_model="x")
+    cycle, _ = _cycle(gs, ledger=FakeLedger(cycles=2))
+    cycle()
+    (got_gs, librarian, inventor, _j, _b, number, _p), = cycle.grow_books.calls
+    assert got_gs is gs
+    assert librarian == ("librarian", gs) and inventor == ("inventor", gs)
+    assert number == 3
+
+
+def test_budget_exhausted_in_the_judge_skips_the_rest_and_still_enqueues_the_mind():
+    progress = RecordingProgress()
+    cycle, _ = _cycle(progress=progress, judge_exhausted=True)
+    result = cycle(cycle_id="j9")
+    assert cycle.group_gaps.calls == []
+    assert cycle.diagnose_gaps.calls == [] and cycle.grow_books.calls == []
+    assert result["note"] == "budget exhausted"
+    assert progress.notes == ["budget exhausted"]
+    assert result["judge"] == {"judged": 2, "budget_exhausted": True}
+    assert "diagnose" not in result and "grow" not in result
+    assert progress.calls[-2:] == [("begin_stage", "2/5 judge sample"), ("end_stage",)]
+    assert cycle.jobs.enqueued == [(JobKind.GROWTH_MIND, None, {"cycle_id": "j9"})]
+    assert result["mind_job_id"] == "mind-1"
+
+
+def test_budget_exhausted_in_the_diagnosis_skips_the_grow_stage():
+    cycle, _ = _cycle(diagnose_exhausted=True)
+    result = cycle(cycle_id="j9")
+    assert cycle.grow_books.calls == []
+    assert result["note"] == "budget exhausted"
+    assert result["diagnose"]["budget_exhausted"] is True
+    assert result["mind_job_id"] == "mind-1"
+
+
+def test_a_queued_growth_mind_is_not_enqueued_twice():
+    cycle, _ = _cycle(queued_mind=True)
+    result = cycle(cycle_id="j9")
+    assert cycle.jobs.queries == [(1, JobState.QUEUED, JobKind.GROWTH_MIND)]
+    assert cycle.jobs.enqueued == []
+    assert "mind_job_id" not in result
+
+
+def test_an_unavailable_judge_fails_the_cycle_without_enqueuing_the_mind():
     progress = RecordingProgress()
     cycle, _ = _cycle(progress=progress, judge_error=AnnotatorUnavailable("quota"))
     with pytest.raises(AnnotatorUnavailable):
-        cycle()
-    assert progress.calls[-2:] == [("begin_stage", "2/3 judge sample"), ("end_stage",)]
+        cycle(cycle_id="j9")
+    # The stage it failed in is closed; nothing after it runs.
+    assert progress.calls[-2:] == [("begin_stage", "2/5 judge sample"), ("end_stage",)]
     assert cycle.group_gaps.calls == []
+    assert cycle.diagnose_gaps.calls == [] and cycle.grow_books.calls == []
+    assert cycle.jobs.enqueued == [] and cycle.jobs.queries == []
 
 
 def test_the_growth_cycle_handler_runs_the_cycle_with_the_jobs_reporter():
     from types import SimpleNamespace
 
-    from domain.jobs.job import Job, JobKind
+    from domain.jobs.job import Job
     from presentation.api.handlers import build_handlers
 
     progress = RecordingProgress()
@@ -169,5 +318,5 @@ def test_an_imported_backlog_is_never_read_again():
     result = cycle()
     assert reads == [] and cycle.import_backlog.calls == []
     assert result["backlog"] == {"imported": 0, "skipped": 0, "already_imported": True}
-    assert progress.calls[1:3] == [("begin_stage", "1/3 import backlog"), ("end_stage",)]
+    assert progress.calls[1:3] == [("begin_stage", "1/5 import backlog"), ("end_stage",)]
     assert len(cycle.judge_sample.calls) == 1 and len(cycle.group_gaps.calls) == 1
