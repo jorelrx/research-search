@@ -1,0 +1,137 @@
+"""The search log: every search, the client's feedback, the judge's verdicts.
+
+Implements `domain.growth.ports.SearchLog`. "Latest" feedback or judgement
+means the highest id.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+
+from psycopg.types.json import Jsonb
+
+from domain.growth.gaps import normalise_question, search_is_bad
+from domain.growth.records import Feedback, Hit, Judgement, SearchRecord
+from infrastructure.persistence.postgres.connection import connect
+
+_COLUMNS = "l.id, l.ts, l.question, l.question_norm, l.params, l.took_ms, l.status, l.origin"
+
+# Searches nobody has answered yet for this prompt version: HTTP 200, no client
+# feedback, no judgement in the version, and the question never judged in it
+# through any other search.
+_JUDGEABLE = """
+    l.status = 200
+    AND NOT EXISTS (SELECT 1 FROM search_feedback f WHERE f.search_id = l.id)
+    AND NOT EXISTS (SELECT 1 FROM search_judgement j
+                    JOIN search_log o ON o.id = j.search_id
+                    WHERE j.prompt_version = %(pv)s AND o.question_norm = l.question_norm)
+"""
+
+
+def _hits_by_search(connection, ids: list[int]) -> dict[int, list[Hit]]:
+    if not ids:
+        return {}
+    rows = connection.execute(
+        "SELECT search_id, rank, book_id, path, score, book_title FROM search_hit "
+        "WHERE search_id = ANY(%s) ORDER BY search_id, rank", (ids,)).fetchall()
+    out: dict[int, list[Hit]] = {i: [] for i in ids}
+    for sid, rank, book_id, path, score, title in rows:
+        out[sid].append(Hit(rank, book_id, path, score, title))
+    return out
+
+
+def _records(connection, rows) -> list[SearchRecord]:
+    hits = _hits_by_search(connection, [r[0] for r in rows])
+    return [
+        SearchRecord(question=r[2], params=r[4] or {}, hits=hits[r[0]], took_ms=r[5],
+                     status=r[6], origin=r[7], id=r[0], question_norm=r[3], ts=r[1])
+        for r in rows
+    ]
+
+
+class SearchLogRepository:
+    """Implements domain.growth.ports.SearchLog."""
+
+    def record(self, r: SearchRecord) -> int:
+        norm = r.question_norm or normalise_question(r.question)
+        with connect() as connection:
+            search_id = connection.execute(
+                "INSERT INTO search_log (question, question_norm, params, took_ms, status, origin) "
+                "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+                (r.question, norm, Jsonb(r.params), r.took_ms, r.status, r.origin),
+            ).fetchone()[0]
+            for h in r.hits:
+                connection.execute(
+                    "INSERT INTO search_hit (search_id, rank, book_id, path, score, book_title) "
+                    "VALUES (%s, %s, %s, %s, %s, %s)",
+                    (search_id, h.rank, h.book_id, h.path, h.score, h.book_title))
+        return search_id
+
+    def get(self, search_id: int) -> SearchRecord | None:
+        with connect() as connection:
+            rows = connection.execute(
+                f"SELECT {_COLUMNS} FROM search_log l WHERE l.id = %s", (search_id,)).fetchall()
+            return _records(connection, rows)[0] if rows else None
+
+    def add_feedback(self, f: Feedback) -> None:
+        with connect() as connection:
+            feedback_id = connection.execute(
+                "INSERT INTO search_feedback (search_id, verdict, reason) "
+                "VALUES (%s, %s, %s) RETURNING id",
+                (f.search_id, f.verdict, f.reason)).fetchone()[0]
+            for path in dict.fromkeys(f.paths):
+                connection.execute(
+                    "INSERT INTO search_feedback_path (feedback_id, path) VALUES (%s, %s)",
+                    (feedback_id, path))
+
+    def add_judgement(self, j: Judgement) -> None:
+        with connect() as connection:
+            row = connection.execute(
+                "INSERT INTO search_judgement (search_id, prompt_version, provider, model, verdict) "
+                "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (search_id, prompt_version) DO NOTHING "
+                "RETURNING id",
+                (j.search_id, j.prompt_version, j.provider, j.model, j.verdict)).fetchone()
+            if row is None:
+                return
+            for path, verdict in j.passages.items():
+                connection.execute(
+                    "INSERT INTO search_judgement_passage (judgement_id, path, verdict) "
+                    "VALUES (%s, %s, %s)", (row[0], path, verdict))
+
+    def to_judge(self, limit: int, prompt_version: str, since: datetime) -> list[SearchRecord]:
+        sql = f"""
+            SELECT * FROM (
+              SELECT DISTINCT ON (l.question_norm) {_COLUMNS}
+              FROM search_log l
+              WHERE {_JUDGEABLE}
+                AND (l.origin = 'backlog' OR (l.origin = 'api' AND l.ts >= %(since)s))
+              ORDER BY l.question_norm, l.id DESC
+            ) latest
+            ORDER BY (origin = 'backlog') DESC,
+                     CASE WHEN origin = 'backlog' THEN ts END ASC,
+                     ts DESC, id DESC
+            LIMIT %(limit)s"""
+        with connect() as connection:
+            rows = connection.execute(
+                sql, {"pv": prompt_version, "since": since, "limit": limit}).fetchall()
+            return _records(connection, rows)
+
+    def bad_unassigned(self) -> list[SearchRecord]:
+        sql = f"""
+            SELECT {_COLUMNS},
+              (SELECT f.verdict FROM search_feedback f WHERE f.search_id = l.id
+               ORDER BY f.id DESC LIMIT 1),
+              (SELECT j.verdict FROM search_judgement j WHERE j.search_id = l.id
+               ORDER BY j.id DESC LIMIT 1)
+            FROM search_log l
+            WHERE NOT EXISTS (SELECT 1 FROM gap_question g WHERE g.search_id = l.id)
+            ORDER BY l.ts ASC, l.id ASC"""
+        with connect() as connection:
+            rows = [r for r in connection.execute(sql).fetchall()
+                    if search_is_bad(r[8], r[9])]
+            return _records(connection, [r[:8] for r in rows])
+
+    def has_question(self, question_norm: str, origin: str) -> bool:
+        with connect() as connection:
+            return connection.execute(
+                "SELECT 1 FROM search_log WHERE question_norm = %s AND origin = %s LIMIT 1",
+                (question_norm, origin)).fetchone() is not None
