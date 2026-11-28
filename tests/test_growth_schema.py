@@ -8,6 +8,7 @@ from domain.growth.records import (
     LLM_ROLES, MIND_PHASES, PASSAGE_VERDICTS, SEARCH_ORIGINS, SEARCH_VERDICTS,
 )
 from domain.growth.settings import GrowthSettings
+from domain.retrieval.search_config import CONFIG_ORIGINS
 
 SCHEMA = Path(__file__).resolve().parents[1] / "src/infrastructure/persistence/postgres/schema.sql"
 
@@ -51,3 +52,15 @@ def test_every_growth_setting_has_a_column():
     sql = SCHEMA.read_text(encoding="utf-8")
     for f in dataclasses.fields(GrowthSettings):
         assert re.search(rf"\b{f.name}\b\s+(TEXT|INTEGER|REAL|BOOLEAN)", sql), f.name
+
+
+def test_phase_three_schema():
+    sql = SCHEMA.read_text(encoding="utf-8")
+    insert = re.search(r"INSERT INTO search_config_origin .*?;", sql, re.S).group(0)
+    assert all(f"'{v}'" in insert for v in CONFIG_ORIGINS)
+    table = _table(sql, "search_config")
+    assert "REFERENCES search_config_origin(origin)" in table and "measures" in table
+    assert "search_config_one_active" in sql and "WHERE active" in sql
+    assert re.search(r"ALTER TABLE search_log ADD COLUMN IF NOT EXISTS config_version INTEGER", sql)
+    assert re.search(r"ALTER TABLE gap ADD COLUMN IF NOT EXISTS tune_attempts INTEGER", sql)
+    assert "'tune_search'" in sql

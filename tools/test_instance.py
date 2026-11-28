@@ -26,7 +26,13 @@ THROWAWAY_PREFIX = "0.0."
 
 def _up() -> None:
     from infrastructure.provisioning.lifecycle import provision
-    provision()
+    from shared.contracts.progress import NullProgress
+
+    class _Notes(NullProgress):
+        def note(self, text: str) -> None:
+            print(text)
+
+    provision(_Notes())
 
 
 def _down() -> None:

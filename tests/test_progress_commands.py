@@ -70,6 +70,17 @@ def test_postgres_and_qdrant_stay_hard_requirements(monkeypatch, down) -> None:
         lifecycle._wait_ready(progress=SpyProgress())
 
 
+class _FakeSearchConfig:
+    def ensure_initial(self, params):
+        from types import SimpleNamespace
+        return SimpleNamespace(version=1, origin="env")
+
+
+@pytest.fixture(autouse=True)
+def _no_search_config_database(monkeypatch):
+    monkeypatch.setattr(lifecycle, "SearchConfigRepository", _FakeSearchConfig)
+
+
 class _NoBackfill:
     def backfill_label_pt_keys(self):
         return 0
@@ -97,6 +108,7 @@ def test_provision_backfills_label_pt_keys_after_the_schema(monkeypatch) -> None
     assert applied == ["postgres", "backfill", "qdrant"]
     notes = [c[1] for c in progress.calls if c[0] == "note"]
     assert any("label_pt_key" in n and "3" in n for n in notes)
+    assert "search config: version 1 active (env)" in notes
 
 
 def test_provision_skips_the_constraints_when_neo4j_is_down(monkeypatch) -> None:

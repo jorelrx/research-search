@@ -61,3 +61,10 @@ def test_phase_two_settings_round_trip(repo):
         assert repo.get().librarian_provider == "lm-studio"
     finally:
         repo.update(daily_limit=before.daily_limit, librarian_provider=before.librarian_provider)
+
+
+def test_phase_three_settings_round_trip(repo):
+    updated = repo.update(tune_min_net_wins=4, tune_judge_calls=0)
+    assert (updated.tune_min_net_wins, updated.tune_judge_calls) == (4, 0)
+    got = repo.get()
+    assert (got.tune_min_net_wins, got.tune_judge_calls) == (4, 0)

@@ -791,6 +791,24 @@ CREATE TABLE IF NOT EXISTS growth_llm_call (
 ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS tune_min_net_wins INTEGER NOT NULL DEFAULT 3;
 ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS tune_judge_calls INTEGER NOT NULL DEFAULT 15;
 
+CREATE TABLE IF NOT EXISTS search_config_origin (origin TEXT PRIMARY KEY);
+INSERT INTO search_config_origin (origin) VALUES ('env'), ('growth'), ('user') ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS search_config (
+  version       INTEGER PRIMARY KEY,
+  params        JSONB NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  origin        TEXT NOT NULL REFERENCES search_config_origin(origin),
+  active        BOOLEAN NOT NULL DEFAULT false,
+  measures      JSONB NOT NULL DEFAULT '{}',
+  activated_at  TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS search_config_one_active ON search_config (active) WHERE active;
+
+-- No FK: the history of a search does not depend on the configuration table.
+ALTER TABLE search_log ADD COLUMN IF NOT EXISTS config_version INTEGER;
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS tune_attempts INTEGER NOT NULL DEFAULT 0;
+
 CREATE TABLE IF NOT EXISTS schema_version (
   version     TEXT PRIMARY KEY,
   applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
