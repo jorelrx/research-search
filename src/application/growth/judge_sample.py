@@ -5,6 +5,8 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from application.growth.budget import LlmBudget
+from domain.growth.budget import BudgetExhausted
 from domain.growth.ports import PassageReader, RelevanceJudge, SearchLog
 from domain.growth.records import Judgement, PassageToJudge, SearchRecord
 from shared.contracts.progress import NullProgress, ProgressReporter
@@ -23,7 +25,8 @@ class JudgeSample:
     passages: PassageReader
     progress: ProgressReporter = field(default_factory=NullProgress)
 
-    def __call__(self, judge: RelevanceJudge, limit: int, since: datetime) -> dict:
+    def __call__(self, judge: RelevanceJudge, limit: int, since: datetime,
+                 budget: LlmBudget | None = None) -> dict:
         records = self.log.to_judge(limit, judge.prompt_version, since)
         self.progress.set_total(len(records))
         counts = {"judged": 0, "failed": 0, "served": 0, "partial": 0, "unserved": 0}
@@ -31,7 +34,10 @@ class JudgeSample:
         for record in records:
             self.progress.detail(record.question[:60])
             try:
-                judgement = self._judge_one(judge, record)
+                judgement = self.judge_one(judge, record, budget)
+            except BudgetExhausted:
+                counts["budget_exhausted"] = True
+                break
             except (AnnotatorUnavailable, JobCancelled):
                 raise
             except Exception as exc:
@@ -50,7 +56,9 @@ class JudgeSample:
             self.progress.advance()
         return counts
 
-    def _judge_one(self, judge: RelevanceJudge, record: SearchRecord) -> Judgement:
+    def judge_one(self, judge: RelevanceJudge, record: SearchRecord,
+                  budget: LlmBudget | None = None) -> Judgement:
+        """Judge one search; `BudgetExhausted` rises before any model call."""
         to_judge: list[PassageToJudge] = []
         for hit in record.hits:
             text = self.passages.text_of(hit.book_id, hit.path)
@@ -58,6 +66,8 @@ class JudgeSample:
                 to_judge.append(PassageToJudge(hit.book_id, hit.path, hit.book_title, text))
         if not to_judge:
             return Judgement(record.id, "unserved", {}, judge.prompt_version, "rule", "")
+        if budget is not None:
+            budget.spend("judge")
         verdict, per_passage = judge.judge(record.question, to_judge)
         # Read after the call: the judge resolves its chat model lazily.
         return Judgement(record.id, verdict, per_passage, judge.prompt_version,

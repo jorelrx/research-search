@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from domain.growth.gaps import GapCentroid, merged_centroid, nearest_gap
 from domain.growth.ports import GapStore, QuestionEncoder, SearchLog
+from domain.growth.records import SearchRecord
 from shared.contracts.progress import NullProgress, ProgressReporter
 
 
@@ -17,6 +18,19 @@ class GroupGaps:
     encoder: QuestionEncoder
     progress: ProgressReporter = field(default_factory=NullProgress)
 
+    def place(self, record: SearchRecord, min_score: float, origin: str = "demand") -> str:
+        """Put one search in the nearest gap or open one; reads the centroids now."""
+        vector = self.encoder.dense(record.question)
+        centroids = self.gaps.open_centroids()
+        gap_id = nearest_gap(vector, centroids, min_score)
+        if gap_id is None:
+            self.gaps.create(record.id, record.question, vector, origin=origin)
+            return "created"
+        gap = next(g for g in centroids if g.id == gap_id)
+        moved = merged_centroid(gap.centroid, gap.size, vector)
+        self.gaps.attach(gap_id, record.id, moved, gap.size + 1)
+        return "assigned"
+
     def __call__(self, min_score: float) -> dict:
         records = self.log.bad_unassigned()
         # Kept in memory: a gap opened in this run is a candidate for the next record.
@@ -28,7 +42,7 @@ class GroupGaps:
             vector = self.encoder.dense(record.question)
             gap_id = nearest_gap(vector, list(centroids.values()), min_score)
             if gap_id is None:
-                new_id = self.gaps.create(record.id, record.question, vector)
+                new_id = self.gaps.create(record.id, record.question, vector, origin="demand")
                 centroids[new_id] = GapCentroid(new_id, list(vector), 1)
                 created += 1
             else:

@@ -32,9 +32,9 @@ class FakeGaps:
     def open_centroids(self):
         return list(self.existing)
 
-    def create(self, search_id, label, centroid):
+    def create(self, search_id, label, centroid, origin="demand", state="open", diagnosis=None):
         self._next += 1
-        self.created.append((self._next, search_id, label, centroid))
+        self.created.append((self._next, search_id, label, centroid, origin, state, diagnosis))
         return self._next
 
     def attach(self, gap_id, search_id, centroid, size):
@@ -59,6 +59,29 @@ def test_a_distant_search_opens_its_own_gap():
     enc = FakeEncoder({"a": [1.0, 0.0], "b": [0.0, 1.0]})
     out = GroupGaps(FakeLog([_rec(1, "a"), _rec(2, "b")]), gaps, enc)(0.8)
     assert out == {"assigned": 0, "created": 2}
+
+
+def test_place_opens_a_gap_with_its_origin():
+    gaps = FakeGaps()
+    enc = FakeEncoder({"a": [1.0, 0.0]})
+    out = GroupGaps(FakeLog([]), gaps, enc).place(_rec(1, "a"), 0.8, origin="invented")
+    assert out == "created"
+    assert gaps.created[0][4] == "invented"
+
+
+def test_place_attaches_to_an_existing_gap_read_now():
+    gaps = FakeGaps([GapCentroid(7, [1.0, 0.0], 1)])
+    enc = FakeEncoder({"a": [1.0, 0.0]})
+    out = GroupGaps(FakeLog([]), gaps, enc).place(_rec(1, "a"), 0.8)
+    assert out == "assigned"
+    assert gaps.attached == [(7, 1, [1.0, 0.0], 2)]
+
+
+def test_a_batch_run_creates_demand_gaps():
+    gaps = FakeGaps()
+    enc = FakeEncoder({"a": [1.0, 0.0]})
+    GroupGaps(FakeLog([_rec(1, "a")]), gaps, enc)(0.8)
+    assert gaps.created[0][4] == "demand"
 
 
 def test_an_existing_gap_absorbs_and_moves_its_centroid():

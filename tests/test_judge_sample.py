@@ -110,6 +110,40 @@ def test_quota_failure_propagates():
         run([rec(1)], judge)
 
 
+class CountingLedger:
+    def __init__(self):
+        self.n = 0
+
+    def llm_used(self, cycle_id):
+        return self.n
+
+    def add_llm_call(self, cycle_id, role):
+        self.n += 1
+
+
+def test_the_budget_stops_the_sample_and_says_so():
+    from application.growth.budget import LlmBudget
+    judge = FakeJudge()
+    ledger = CountingLedger()
+    log = FakeLog([rec(1), rec(2), rec(3)])
+    result = JudgeSample(log, FakePassages(TEXTS))(judge, 20, SINCE, LlmBudget(ledger, "c", 2))
+    assert result["judged"] == 2
+    assert result["budget_exhausted"] is True
+    assert len(judge.calls) == 2
+    assert ledger.n == 2
+
+
+def test_a_rule_judgement_spends_no_budget():
+    from application.growth.budget import LlmBudget
+    judge = FakeJudge()
+    ledger = CountingLedger()
+    log = FakeLog([rec(1, hits=False)])
+    result = JudgeSample(log, FakePassages(TEXTS))(judge, 20, SINCE, LlmBudget(ledger, "c", 0))
+    assert (result["judged"], result["unserved"]) == (1, 1)
+    assert "budget_exhausted" not in result
+    assert ledger.n == 0 and judge.calls == []
+
+
 def test_one_path_in_two_books_is_two_passages():
     r1 = rec(1)
     r1.hits.append(Hit(2, 2680, "p1", 0.5, "Other book"))

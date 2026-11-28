@@ -47,7 +47,9 @@ class MemoryGaps:
     def open_centroids(self) -> list[GapCentroid]:
         return list(self.centroids.values())
 
-    def create(self, search_id: int, label: str, centroid: list[float]) -> int:
+    def create(self, search_id: int, label: str, centroid: list[float],
+               origin: str = "demand", state: str = "open",
+               diagnosis: str | None = None) -> int:
         gap_id = len(self.centroids) + 1
         self.centroids[gap_id] = GapCentroid(gap_id, list(centroid), 1)
         self.members[search_id] = gap_id
