@@ -29,6 +29,7 @@ class JobKind(StrEnum):
     GROWTH_CYCLE = "growth_cycle"
     GROWTH_FOLLOWUP = "growth_followup"
     GROWTH_MIND = "growth_mind"
+    TUNE_SEARCH = "tune_search"
 
 
 TERMINAL_STATES = (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED)

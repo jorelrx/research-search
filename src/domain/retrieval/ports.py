@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from .passage import HydratedFragment
+from .search_config import SearchConfig, SearchParams
 
 
 class PassageHydrator(Protocol):
@@ -21,6 +22,27 @@ class Reranker(Protocol):
     """
 
     def score(self, question: str, texts: list[str]) -> list[float]: ...
+
+
+class SearchConfigStore(Protocol):
+    """The versioned search configurations; exactly one is active."""
+
+    def active(self) -> SearchConfig | None: ...
+    def ensure_initial(self, params: SearchParams) -> SearchConfig:
+        """Writes version 1 (origin `env`, active) only into an empty table;
+        returns the active configuration."""
+        ...
+    def add(self, params: SearchParams, origin: str, active: bool,
+            measures: dict) -> SearchConfig: ...
+    def activate(self, version: int) -> SearchConfig | None: ...
+    def get(self, version: int) -> SearchConfig | None: ...
+    def list(self, limit: int) -> list[SearchConfig]:
+        """Newest first."""
+        ...
+
+
+class SearchConfigSource(Protocol):
+    def current(self) -> tuple[SearchParams, int | None]: ...
 
 
 class UnansweredLog(Protocol):

@@ -21,7 +21,7 @@ def ROW(book_id, *, html=True, downloads=0, author="Kant, Immanuel", title="T"):
 
 
 def test_the_vocabulary_of_phase_two():
-    assert SEARCH_ORIGINS == ("api", "backlog", "invented", "request", "rerun")
+    assert SEARCH_ORIGINS == ("api", "backlog", "invented", "request", "rerun", "tune")
     assert TRAFFIC_ORIGINS == ("api", "backlog")
     assert LLM_ROLES == ("judge", "librarian", "inventor")
     assert BOOK_ORIGINS == ("demand", "citation", "invented", "user")

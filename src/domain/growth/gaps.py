@@ -67,6 +67,21 @@ class GapSummary:
     has_feedback: bool
     created_at: datetime
     book_attempts: int
+    tune_attempts: int = 0
+
+
+MAX_TUNE_ATTEMPTS = 3
+
+
+def waiting_for_tune(g: GapSummary, max_book_attempts: int) -> bool:
+    """Books are exhausted for a missing gap: only a retuned search can still help."""
+    return g.diagnosis == "missing" and g.book_attempts >= max_book_attempts
+
+
+def stuck_after_tune(g: GapSummary, max_book_attempts: int) -> bool:
+    return g.tune_attempts >= 1 and (
+        waiting_for_tune(g, max_book_attempts)
+        or (g.diagnosis == "misranked" and g.tune_attempts >= MAX_TUNE_ATTEMPTS))
 
 
 @dataclass(frozen=True)

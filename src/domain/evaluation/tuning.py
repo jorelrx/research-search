@@ -1,0 +1,120 @@
+"""The tuning grid, hits, net wins and acceptance. Pure functions over data."""
+from __future__ import annotations
+
+import itertools
+from dataclasses import dataclass, replace
+
+from domain.retrieval.search_config import SearchParams
+
+WEIGHT_STEP = 0.2
+RRF_KS = (30, 60, 90)
+TOP = 8
+RELEVANT_MARKS = ("relevant", "client")
+
+
+@dataclass(frozen=True)
+class MeasureQuestion:
+    id: str
+    question: str
+    kind: str  # "gold" | "gap" | "served"
+    norm: str = ""
+    expect: dict | None = None
+    anchor_books: tuple[int, ...] = ()
+    gap_id: int | None = None
+    gap_state: str | None = None
+
+
+@dataclass(frozen=True)
+class Scored:
+    params: SearchParams
+    net: int
+    gold_mrr: float
+
+
+def grid(active: SearchParams) -> list[SearchParams]:
+    """Every configuration one step around `active`, `active` itself left out."""
+    names, weights = active.strategies, active.weight_map()
+    ks = sorted({*RRF_KS, active.rrf_k})
+    seen, out = {active.key()}, []
+
+    def keep(p: SearchParams) -> None:
+        if p.key() not in seen:
+            seen.add(p.key())
+            out.append(p)
+
+    for size in range(1, len(names) + 1):
+        for subset in itertools.combinations(names, size):
+            if size == 1:
+                # One list alone: neither its weight nor k changes its order.
+                keep(replace(active, strategies=subset))
+                continue
+            steps = [sorted({max(0.0, round(weights.get(n, 1.0) + d, 4))
+                             for d in (-WEIGHT_STEP, 0.0, WEIGHT_STEP)}) for n in subset]
+            for k in ks:
+                for combo in itertools.product(*steps):
+                    keep(SearchParams.of(subset, {**weights, **dict(zip(subset, combo))},
+                                         k, active.sparse_min_top_score,
+                                         active.rerank_candidates))
+    return out
+
+
+def family(p: SearchParams) -> list[SearchParams]:
+    """Every non-empty subset of `p.strategies`, same weights and k."""
+    return [replace(p, strategies=subset)
+            for size in range(1, len(p.strategies) + 1)
+            for subset in itertools.combinations(p.strategies, size)]
+
+
+def distance(a: SearchParams, b: SearchParams) -> int:
+    """How many knobs differ: strategies in one but not the other, weights
+    that differ, and each of the three numbers."""
+    wa, wb = a.weight_map(), b.weight_map()
+    moved = set(a.strategies) ^ set(b.strategies)
+    moved |= {n for n in set(a.strategies) & set(b.strategies)
+              if wa.get(n, 1.0) != wb.get(n, 1.0)}
+    return (len(moved) + (a.rrf_k != b.rrf_k)
+            + (a.sparse_min_top_score != b.sparse_min_top_score)
+            + (a.rerank_candidates != b.rerank_candidates))
+
+
+def is_hit(q: MeasureQuestion, rank: int | None, top_keys: list[tuple[int, str]],
+           verdicts: dict[tuple[int, str], str]) -> bool:
+    """A gold question hits when its expected passage ranks in the top; any
+    other one when a relevant (or client-marked) passage is in the top."""
+    if q.kind == "gold":
+        return rank is not None and rank <= TOP
+    return any(verdicts.get(key) in RELEVANT_MARKS for key in top_keys[:TOP])
+
+
+def compare(active_hits: dict[str, bool],
+            candidate_hits: dict[str, bool]) -> tuple[int, list[str], list[str]]:
+    """Net wins, the ids only the candidate hits and the ids only the active hits."""
+    ids = set(active_hits) | set(candidate_hits)
+    only_candidate = sorted(i for i in ids
+                            if candidate_hits.get(i, False) and not active_hits.get(i, False))
+    only_active = sorted(i for i in ids
+                         if active_hits.get(i, False) and not candidate_hits.get(i, False))
+    return len(only_candidate) - len(only_active), only_candidate, only_active
+
+
+def acceptance(net: int, min_net_wins: int, degradation_active: int | None,
+               degradation_candidate: int | None,
+               closed_lost: list[str]) -> tuple[bool, list[str]]:
+    """Accepted when the net wins reach the minimum, the candidate degrades no
+    more than the active (an empty gold set gives None: not worse) and no
+    question of a closed gap is lost."""
+    reasons: list[str] = []
+    if net < min_net_wins:
+        reasons.append(f"net wins {net} < {min_net_wins}")
+    if (degradation_active is not None and degradation_candidate is not None
+            and degradation_candidate > degradation_active):
+        reasons.append(f"degradation {degradation_candidate} > {degradation_active}")
+    if closed_lost:
+        reasons.append(f"closed gap questions lost: {', '.join(closed_lost)}")
+    return not reasons, reasons
+
+
+def rank_scored(scored: list[Scored], active: SearchParams) -> list[Scored]:
+    """Best first: net wins, then gold MRR, then the nearest to the active."""
+    return sorted(scored, key=lambda s: (-s.net, -s.gold_mrr, distance(active, s.params),
+                                         repr(s.params.key())))

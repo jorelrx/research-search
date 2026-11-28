@@ -23,6 +23,8 @@ class GrowthSettingsOut(BaseModel):
     librarian_model: str
     inventor_provider: str = Field(description="Empty inherits RESEARCH_LLM_PROVIDER.")
     inventor_model: str
+    tune_min_net_wins: int = Field(description="Net wins a retuned search needs to be accepted.")
+    tune_judge_calls: int = Field(description="Judge calls a tuning run may spend.")
 
 
 class GrowthSettingsIn(BaseModel):
@@ -44,6 +46,8 @@ class GrowthSettingsIn(BaseModel):
     librarian_model: str | None = None
     inventor_provider: str | None = None
     inventor_model: str | None = None
+    tune_min_net_wins: int | None = None
+    tune_judge_calls: int | None = None
 
 
 class GapOut(BaseModel):
@@ -56,6 +60,7 @@ class GapOut(BaseModel):
     origin: str
     diagnosis: str | None = None
     book_attempts: int = 0
+    tune_attempts: int = 0
 
 
 class GapListOut(BaseModel):

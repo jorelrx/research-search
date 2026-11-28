@@ -3570,6 +3570,11 @@
             "title": "Book Attempts",
             "default": 0
           },
+          "tune_attempts": {
+            "type": "integer",
+            "title": "Tune Attempts",
+            "default": 0
+          },
           "questions": {
             "items": {
               "$ref": "#/components/schemas/GapQuestionOut"
@@ -3665,6 +3670,11 @@
           "book_attempts": {
             "type": "integer",
             "title": "Book Attempts",
+            "default": 0
+          },
+          "tune_attempts": {
+            "type": "integer",
+            "title": "Tune Attempts",
             "default": 0
           }
         },
@@ -3954,6 +3964,28 @@
               }
             ],
             "title": "Inventor Model"
+          },
+          "tune_min_net_wins": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tune Min Net Wins"
+          },
+          "tune_judge_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tune Judge Calls"
           }
         },
         "type": "object",
@@ -4032,6 +4064,16 @@
           "inventor_model": {
             "type": "string",
             "title": "Inventor Model"
+          },
+          "tune_min_net_wins": {
+            "type": "integer",
+            "title": "Tune Min Net Wins",
+            "description": "Net wins a retuned search needs to be accepted."
+          },
+          "tune_judge_calls": {
+            "type": "integer",
+            "title": "Tune Judge Calls",
+            "description": "Judge calls a tuning run may spend."
           }
         },
         "type": "object",
@@ -4051,7 +4093,9 @@
           "librarian_provider",
           "librarian_model",
           "inventor_provider",
-          "inventor_model"
+          "inventor_model",
+          "tune_min_net_wins",
+          "tune_judge_calls"
         ],
         "title": "GrowthSettingsOut"
       },
@@ -4124,7 +4168,8 @@
           "project_mind",
           "growth_cycle",
           "growth_followup",
-          "growth_mind"
+          "growth_mind",
+          "tune_search"
         ],
         "title": "JobKind"
       },

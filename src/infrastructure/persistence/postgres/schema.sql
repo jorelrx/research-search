@@ -552,7 +552,7 @@ CREATE INDEX IF NOT EXISTS claim_relation_b ON claim_relation (claim_b);
 -- daily sample; bad searches are grouped into gaps. The history must outlive
 -- the acervo's churn, so `search_hit` references neither `fragment` (a reingest
 -- deletes and reinserts them) nor `book` (a removal must not erase the log).
-INSERT INTO job_kind (kind) VALUES ('growth_cycle'), ('growth_followup'), ('growth_mind')
+INSERT INTO job_kind (kind) VALUES ('growth_cycle'), ('growth_followup'), ('growth_mind'), ('tune_search')
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS feedback_verdict (verdict TEXT PRIMARY KEY);
@@ -568,7 +568,7 @@ INSERT INTO passage_verdict (verdict) VALUES ('relevant'), ('partial'), ('irrele
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS search_origin (origin TEXT PRIMARY KEY);
-INSERT INTO search_origin (origin) VALUES ('api'), ('backlog'), ('invented'), ('request'), ('rerun')
+INSERT INTO search_origin (origin) VALUES ('api'), ('backlog'), ('invented'), ('request'), ('rerun'), ('tune')
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS gap_state (state TEXT PRIMARY KEY);
@@ -786,6 +786,10 @@ CREATE TABLE IF NOT EXISTS growth_llm_call (
   calls     INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (cycle_id, role)
 );
+
+-- Growth loop (Fase 3: tuning). Additive; schema_version stays '5.0'.
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS tune_min_net_wins INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS tune_judge_calls INTEGER NOT NULL DEFAULT 15;
 
 CREATE TABLE IF NOT EXISTS schema_version (
   version     TEXT PRIMARY KEY,

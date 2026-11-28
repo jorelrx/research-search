@@ -11,24 +11,17 @@ share the language of its questions should turn it back on with
 """
 from __future__ import annotations
 
+from domain.retrieval.search_config import (
+    DEFAULT_STRATEGIES,
+    KNOWN_STRATEGIES,
+    parse_strategy_names,
+)
 from domain.retrieval.strategy import RetrievalStrategy
 
-DEFAULT = ["dense", "lexical"]
-KNOWN = ("dense", "sparse", "lexical")
+DEFAULT = list(DEFAULT_STRATEGIES)
+KNOWN = KNOWN_STRATEGIES
 
-
-def parse_strategy_names(configured: str) -> list[str]:
-    """Reads the configured list, refusing names it cannot build."""
-    names: list[str] = []
-    for raw in configured.split(","):
-        name = raw.strip().lower()
-        if not name or name in names:
-            continue
-        if name not in KNOWN:
-            raise ValueError(
-                f"unknown retrieval strategy {name!r} — known: {', '.join(KNOWN)}")
-        names.append(name)
-    return names or list(DEFAULT)
+__all__ = ["DEFAULT", "KNOWN", "build_strategies", "parse_strategy_names"]
 
 
 def build_strategies(names: list[str]) -> list[RetrievalStrategy]:
