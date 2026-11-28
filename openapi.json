@@ -3116,7 +3116,8 @@
           "resolve_concepts",
           "relate",
           "relate_backfill",
-          "project_mind"
+          "project_mind",
+          "growth_cycle"
         ],
         "title": "JobKind"
       },

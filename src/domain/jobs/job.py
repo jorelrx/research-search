@@ -26,6 +26,7 @@ class JobKind(StrEnum):
     RELATE = "relate"
     RELATE_BACKFILL = "relate_backfill"
     PROJECT_MIND = "project_mind"
+    GROWTH_CYCLE = "growth_cycle"
 
 
 TERMINAL_STATES = (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED)
