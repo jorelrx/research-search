@@ -17,8 +17,9 @@ path, not a reimplementation of it.
     python tools/evaluate.py --config active   # under a stored search_config
 
 Without `--config` every replay runs under the process settings. With it, the
-weights, `rrf_k` and sparse floor of that `search_config` version replace the
-settings' (each configuration's own weights still layer on top), and its
+weights, `rrf_k`, sparse floor and `rerank_candidates` of that `search_config`
+version replace the settings' (each configuration's own weights still layer
+on top), and its
 strategy list is the production configuration of the per-book sections.
 
 Needs the acervo up (`acervo infra start`) with the books the gold set names.
@@ -234,14 +235,15 @@ def use_config(spec: str):
 
 
 def _defaults():
-    """The settings' replay defaults, with the stored version's weights, `rrf_k`
-    and sparse floor swapped in under `--config`."""
+    """The settings' replay defaults, with the stored version's weights, `rrf_k`,
+    sparse floor and `rerank_candidates` swapped in under `--config`."""
     defaults = replay_defaults(settings())
     if _STORED is None:
         return defaults
     params = _STORED.params
     return replace(defaults, weights={**defaults.weights, **params.weight_map()},
-                   rrf_k=params.rrf_k, sparse_min_top_score=params.sparse_min_top_score)
+                   rrf_k=params.rrf_k, sparse_min_top_score=params.sparse_min_top_score,
+                   rerank_candidates=params.rerank_candidates)
 
 
 def build(config: dict, rankings: dict, hydrator, reranker) -> SearchAcervo:

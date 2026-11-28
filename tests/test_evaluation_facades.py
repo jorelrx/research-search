@@ -219,7 +219,7 @@ class FakeConfigs:
                                                0.05, 12), "env", True),
             3: SearchConfig(3, SearchParams.of(("dense", "sparse", "lexical"),
                                                {"dense": 1.0, "lexical": 1.4}, 30,
-                                               0.7, 12), "growth", False),
+                                               0.7, 40), "growth", False),
         }
 
     def active(self):
@@ -238,6 +238,7 @@ def test_evaluate_with_a_stored_config_uses_its_weights(monkeypatch):
     all_ = next(c for c in evaluate.CONFIGS if c["name"] == "all")
     search = evaluate.build(all_, _captured()["q1"], _Hydrator(), None)
     assert search.rrf_k == 30
+    assert search.rerank_candidates == 40          # the stored version's, not the settings'
     # The stored weights win; a strategy the version does not weigh keeps the settings'.
     assert search.weights == {"dense": 1.0, "sparse": 1.0, "lexical": 1.4}
     # The stored sparse floor (0.7) drops q1's sparse ranking (top 0.01).
@@ -254,6 +255,7 @@ def test_evaluate_without_a_stored_config_reads_the_settings(monkeypatch):
     all_ = next(c for c in evaluate.CONFIGS if c["name"] == "all")
     search = evaluate.build(all_, _captured()["q0"], _Hydrator(), None)
     assert (search.rrf_k, search.weights) == (60, FIXED.weights)
+    assert search.rerank_candidates == FIXED.rerank_candidates
 
 
 def test_evaluate_main_under_a_stored_config(tmp_path, monkeypatch, capsys):
