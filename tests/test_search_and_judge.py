@@ -145,3 +145,27 @@ def test_an_exhausted_budget_propagates_after_the_search_was_recorded() -> None:
                                                     LlmBudget(CountingLedger(), "c", 0))
     assert len(log.records) == 1
     assert judge.calls == [] and log.judgements == []
+
+
+def test_judge_passages_records_the_given_passages_and_judges_them() -> None:
+    log = FakeLog()
+    judge = FakeJudge("partial")
+    ledger = CountingLedger()
+    search = FakeSearch()
+    given = [passage(3, "1.p2"), passage(4, "2.p1")]
+    params = {"tune": "r1", "config": {"strategies": ["dense"]}, "unjudged_only": True}
+    out = helper(search, log).judge_passages("what is virtue?", params, "tune", given,
+                                             judge, LlmBudget(ledger, "c", 5))
+
+    assert search.calls == []                            # nothing is searched
+    [rec] = log.records
+    assert (rec.question, rec.origin, rec.status, rec.took_ms, rec.params,
+            rec.config_version) == ("what is virtue?", "tune", 200, 0, params, None)
+    assert [(h.book_id, h.path) for h in rec.hits] == [(3, "1.p2"), (4, "2.p1")]
+    assert len(judge.calls) == 1 and ledger.n == 1
+    assert [p.key for p in judge.calls[0][1]] == ["3:1.p2", "4:2.p1"]
+    [j] = log.judgements
+    assert (j.search_id, j.verdict, j.passages) == (
+        rec.id, "partial", {"3:1.p2": "relevant", "4:2.p1": "relevant"})
+    assert out == JudgedSearch(passages=given, broken=False, search_id=rec.id,
+                               record=rec, judgement=j)

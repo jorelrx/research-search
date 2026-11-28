@@ -8,6 +8,8 @@ broken search never becomes evidence about a gap.
 `SearchAndJudge` is the sequence the cycle runs for a question it asks itself
 (a rerun that checks a gap, an invented question): search, record with the
 caller's origin, read the record back, judge it, store the verdict.
+`judge_passages` is the same sequence without the search, for passages the
+caller already holds (the tune run's unjudged passages of its best candidate).
 """
 from __future__ import annotations
 
@@ -84,12 +86,28 @@ class SearchAndJudge:
         started = time.perf_counter()
         passages, _candidates, warnings = search(question, Filters(), top=None)
         took_ms = int((time.perf_counter() - started) * 1000)
-        broken = search_is_broken(passages, warnings, search.strategies)
-        search_id = self.record(question, params, passages, took_ms,
-                                503 if broken else 200, origin=origin,
-                                config_version=getattr(search, "config_version", None))
-        if broken or search_id is None:
-            return JudgedSearch(passages, broken, search_id, None, None)
+        config_version = getattr(search, "config_version", None)
+        if search_is_broken(passages, warnings, search.strategies):
+            search_id = self.record(question, params, passages, took_ms, 503,
+                                    origin=origin, config_version=config_version)
+            return JudgedSearch(passages, True, search_id, None, None)
+        return self.judge_passages(question, params, origin, passages, judge, budget,
+                                   took_ms=took_ms, config_version=config_version)
+
+    def judge_passages(self, question: str, params: dict, origin: str,
+                       passages: list[Passage], judge: RelevanceJudge, budget: LlmBudget,
+                       *, took_ms: int = 0, config_version: int | None = None
+                       ) -> JudgedSearch:
+        """Record `passages` as an answered search (status 200) and judge them,
+        without searching: the caller already holds the passages to judge.
+
+        The same failure rules as `__call__`: unrecorded is not judged, and
+        judge failures propagate after the record.
+        """
+        search_id = self.record(question, params, passages, took_ms, 200, origin=origin,
+                                config_version=config_version)
+        if search_id is None:
+            return JudgedSearch(passages, False, None, None, None)
         recorded = self.log.get(search_id)
         if recorded is None:
             return JudgedSearch(passages, False, search_id, None, None)

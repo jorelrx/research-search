@@ -12,8 +12,9 @@ then replays those rankings through the real `SearchAcervo` (`replay`), with a
 single `CachingHydrator` so a passage's text is read once across all of them.
 
 An outage never writes permanent state (T7): a strategy, query encoding or
-hydration that fails raises `CaptureFailed`, and the caller does not measure
-the run. `JobCancelled` is not a failure and goes up as itself.
+hydration that fails raises `CaptureFailed` (so does replaying a strategy the
+capture did not query), and the caller does not measure the run.
+`JobCancelled` is not a failure and goes up as itself.
 """
 from __future__ import annotations
 
@@ -55,6 +56,11 @@ class Replayed:
     ranks: dict[str, int | None]
     # The first `TOP` passages of every question.
     top: dict[str, list[Passage]]
+
+
+def _message(exc: Exception) -> str:
+    """An exception's text, or its type when it carries none."""
+    return str(exc) or type(exc).__name__
 
 
 def _norm_of(record) -> str:
@@ -148,15 +154,26 @@ class TuneMeasure:
         except JobCancelled:
             raise
         except Exception as exc:                                    # noqa: BLE001
-            raise CaptureFailed(str(exc)) from exc
+            raise CaptureFailed(_message(exc)) from exc
 
     def replay(self, params: SearchParams, questions: list[MeasureQuestion],
                captured: dict) -> Replayed:
-        """`params` replayed over the capture through the real search."""
+        """`params` replayed over the capture through the real search.
+
+        A strategy the capture did not query is a `CaptureFailed`, never an
+        empty ranking: replaying it as empty would measure a different search.
+        """
         ranks: dict[str, int | None] = {}
         top: dict[str, list[Passage]] = {}
         for q in questions:
-            search = replay_search(captured[q.id], params.strategies, self.defaults,
+            rankings = captured.get(q.id)
+            if rankings is None:
+                raise CaptureFailed(f"question {q.id} was not captured")
+            missing = [name for name in params.strategies if name not in rankings]
+            if missing:
+                raise CaptureFailed(
+                    f"strategy {', '.join(missing)} was not captured for question {q.id}")
+            search = replay_search(rankings, params.strategies, self.defaults,
                                    self._hydrator, weights=params.weight_map(),
                                    rrf_k=params.rrf_k,
                                    sparse_floor=params.sparse_min_top_score)
@@ -165,7 +182,7 @@ class TuneMeasure:
             except JobCancelled:
                 raise
             except Exception as exc:                                # noqa: BLE001
-                raise CaptureFailed(str(exc)) from exc
+                raise CaptureFailed(_message(exc)) from exc
             top[q.id] = passages[:TOP]
             if q.kind == "gold":
                 ranks[q.id] = rank_of_hit(q.expect, passages, list(q.anchor_books))

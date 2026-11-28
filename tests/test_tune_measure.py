@@ -291,3 +291,27 @@ def test_a_hydration_failure_during_replay_is_a_capture_failure():
     q = MeasureQuestion("q:n", "n", "served", norm="n")
     with pytest.raises(CaptureFailed, match="postgres is down"):
         measure.replay(DENSE, [q], {"q:n": {"dense": _rows([1])}})
+
+
+def test_replaying_a_strategy_that_was_not_captured_is_a_capture_failure():
+    # Never replay a missing ranking as an empty one: the run is not measured.
+    q = MeasureQuestion("q:n", "n", "served", norm="n")
+    with pytest.raises(CaptureFailed, match="lexical"):
+        _measure().replay(BOTH, [q], {"q:n": {"dense": _rows([1])}})
+    with pytest.raises(CaptureFailed, match="q:n"):
+        _measure().replay(DENSE, [q], {})
+
+
+def test_a_failure_without_a_message_is_named_by_its_type():
+    measure = _measure(strategies={"dense": _Fixed("dense", [], RuntimeError())})
+    with pytest.raises(CaptureFailed, match="^RuntimeError$"):
+        measure.capture([MeasureQuestion("q:n", "n", "served", norm="n")], ("dense",))
+
+    class _Silent:
+        def hydrate(self, keys):
+            raise ConnectionError()
+
+    with pytest.raises(CaptureFailed, match="^ConnectionError$"):
+        _measure(hydrator=_Silent()).replay(
+            DENSE, [MeasureQuestion("q:n", "n", "served", norm="n")],
+            {"q:n": {"dense": _rows([1])}})
