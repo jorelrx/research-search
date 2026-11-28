@@ -42,3 +42,21 @@ def test_record_search_ranks_hits_in_order() -> None:
 
 def test_record_search_swallows_a_failing_log() -> None:
     assert RecordSearch(FakeLog(fail=True))("q", {}, [], 1, 200) is None
+
+
+def test_repository_record_asks_for_a_bounded_connection(monkeypatch) -> None:
+    from contextlib import contextmanager
+    from domain.growth.records import SearchRecord
+    from infrastructure.persistence.postgres.repositories import search_log_repository as repo
+
+    seen = {}
+
+    @contextmanager
+    def fake_connect(timeout=None):
+        seen["timeout"] = timeout
+        raise TimeoutError("pool exhausted")
+        yield
+
+    monkeypatch.setattr(repo, "connect", fake_connect)
+    assert RecordSearch(repo.SearchLogRepository())("q", {}, [], 1, 200) is None
+    assert seen["timeout"] == repo.RECORD_TIMEOUT <= 1.0

@@ -13,6 +13,9 @@ from domain.growth.gaps import normalise_question, search_is_bad
 from domain.growth.records import Feedback, Hit, Judgement, SearchRecord
 from infrastructure.persistence.postgres.connection import connect
 
+# Logging is best-effort: never wait the pool's 30 s default on the /search path.
+RECORD_TIMEOUT = 1.0
+
 _COLUMNS = "l.id, l.ts, l.question, l.question_norm, l.params, l.took_ms, l.status, l.origin"
 
 # Searches nobody has answered yet for this prompt version: HTTP 200, no client
@@ -53,7 +56,7 @@ class SearchLogRepository:
 
     def record(self, r: SearchRecord) -> int:
         norm = r.question_norm or normalise_question(r.question)
-        with connect() as connection:
+        with connect(timeout=RECORD_TIMEOUT) as connection:
             search_id = connection.execute(
                 "INSERT INTO search_log (question, question_norm, params, took_ms, status, origin) "
                 "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",

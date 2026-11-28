@@ -44,19 +44,22 @@ def close_pool() -> None:
 
 
 @contextmanager
-def connect() -> Iterator[psycopg.Connection]:
+def connect(*, timeout: float | None = None) -> Iterator[psycopg.Connection]:
     """Opens a transactional connection. Commit on success, rollback on error.
 
     Inside an open `PostgresUnitOfWork` this yields that unit's connection
     instead, without committing — the unit owns the transaction. Outside one
     the behaviour is what it always was, and callers still must not know a
     pool is underneath.
+
+    `timeout` bounds the wait for a pooled connection (seconds); `None` keeps
+    the pool's own default. Best-effort writers pass a short one.
     """
     joined = _current.get()
     if joined is not None:
         yield joined
         return
-    with pool().connection() as conn:
+    with pool().connection(timeout=timeout) as conn:
         yield conn
 
 

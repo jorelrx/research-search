@@ -29,8 +29,24 @@ def fake_pool(monkeypatch):
     connection.close_pool()
 
 
-def test_connect_signature_is_unchanged() -> None:
-    assert list(inspect.signature(connection.connect).parameters) == []
+def test_connect_signature_only_adds_an_optional_timeout() -> None:
+    params = inspect.signature(connection.connect).parameters
+    assert list(params) == ["timeout"] and params["timeout"].default is None
+
+
+def test_connect_passes_its_timeout_to_the_pool(monkeypatch) -> None:
+    from contextlib import nullcontext
+    seen = {}
+
+    class Pool:
+        def connection(self, timeout=None):
+            seen["timeout"] = timeout
+            return nullcontext("conn")
+
+    monkeypatch.setattr(connection, "pool", lambda: Pool())
+    with connection.connect(timeout=0.7):
+        pass
+    assert seen["timeout"] == 0.7
 
 
 def test_pool_is_created_once() -> None:
