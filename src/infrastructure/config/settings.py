@@ -274,6 +274,9 @@ class Settings:
     # paths
     data_dir: Path = field(default_factory=lambda: ROOT / "dados")
     gaps_file: Path = field(default_factory=lambda: ROOT / "dados" / "unanswered_questions.txt")
+    # Where generated gold for growth books goes (default: per version, under
+    # `data_dir`, never in the repository's hand-written `tests/gold/`).
+    growth_gold_dir_override: str = field(default_factory=lambda: _text("GROWTH_GOLD_DIR", ""))
 
     # Which ingestion version this process reads and writes — see
     # ACERVO_VERSION above. Validated in __post_init__.
@@ -289,6 +292,16 @@ class Settings:
             raise ValueError(
                 f"ACERVO_VERSION must look like 1.0 or 1.0.1, got "
                 f"{self.acervo_version!r}")
+
+    @property
+    def hand_gold_dir(self) -> Path:
+        return ROOT / "tests" / "gold" / "books"
+
+    @property
+    def growth_gold_dir(self) -> Path:
+        if self.growth_gold_dir_override:
+            return Path(self.growth_gold_dir_override)
+        return self.data_dir / "gold" / self.acervo_version / "books"
 
     @property
     def llm_resolved_model(self) -> str:

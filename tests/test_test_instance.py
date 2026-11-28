@@ -2,6 +2,8 @@
 the real ones (1.0, 1.0.1, 1.1.0) are refused before any connection opens."""
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 import test_instance
@@ -27,6 +29,55 @@ def test_refuses_real_versions(monkeypatch, no_connections, command, version) ->
     finally:
         monkeypatch.delenv("ACERVO_VERSION")
         settings.cache_clear()
+
+
+def test_down_removes_the_versions_gold_directory(tmp_path, monkeypatch) -> None:
+    import types
+
+    import psycopg
+
+    from infrastructure.persistence.postgres import connection
+    from infrastructure.persistence.qdrant import client as qdrant_client
+
+    class _Admin:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, *args, **kwargs):
+            return None
+
+    class _Qdrant:
+        def collection_exists(self, name):
+            return False
+
+    monkeypatch.setenv("ACERVO_VERSION", "0.0.98")
+    settings.cache_clear()
+    try:
+        import dataclasses
+
+        from infrastructure.config import settings as settings_module
+        pointed = dataclasses.replace(settings(), data_dir=tmp_path)
+        monkeypatch.setattr(settings_module, "settings", lambda: pointed)
+        gone = tmp_path / "gold" / "0.0.98" / "books"
+        kept = tmp_path / "gold" / "1.1.0" / "books"
+        for directory in (gone, kept):
+            directory.mkdir(parents=True)
+            (directory / "1.json").write_text("{}", encoding="utf-8")
+        monkeypatch.setattr(psycopg, "connect", lambda *a, **k: _Admin())
+        monkeypatch.setattr(connection, "close_pool", lambda: None)
+        monkeypatch.setattr(qdrant_client, "client", lambda: _Qdrant())
+        monkeypatch.setitem(sys.modules, "infrastructure.persistence.neo4j.driver",
+                            types.SimpleNamespace(
+                                driver=lambda: (_ for _ in ()).throw(RuntimeError("off"))))
+        test_instance._down()
+    finally:
+        monkeypatch.delenv("ACERVO_VERSION")
+        settings.cache_clear()
+    assert not (tmp_path / "gold" / "0.0.98").exists()
+    assert (tmp_path / "gold" / "1.1.0" / "books" / "1.json").exists()
 
 
 def test_accepts_a_throwaway_version(monkeypatch) -> None:

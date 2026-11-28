@@ -139,8 +139,9 @@ def balance(queries: list[dict]) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--books", type=Path, default=gold.BOOKS,
-                        help="the gold set directory (one file per book)")
+    parser.add_argument("--books", type=Path, default=None,
+                        help="one gold directory (one file per book); default: "
+                             "the hand-written set plus the growth books'")
     parser.add_argument("--quiet", action="store_true",
                         help="problems only, no balance tables")
     args = parser.parse_args()

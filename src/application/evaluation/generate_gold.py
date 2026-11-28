@@ -8,10 +8,13 @@ verifier's error) or in several books (its warning) cannot reach the file.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
+
 from application.evaluation import gold_candidates as candidates
 from application.evaluation import gold_file as gold_entries
 from domain.chunking.fragment import Fragment
-from domain.evaluation.ports import GoldCorpus
+from domain.evaluation.ports import GoldCorpus, GoldFileStore
 
 # Below this share of surviving lexemes a phrase is one the search's lexical
 # half can barely see. Measured against the hand-written set: the stopword
@@ -84,3 +87,33 @@ def generate(book_id: int, corpus: GoldCorpus, fragments: list[Fragment],
            for text in stopword_phrases]
         + [gold_entries.entry("rare_term", text, book_id) for text in terms]
     )
+
+
+@dataclass
+class GenerateGrowthGold:
+    """Literal gold for one growth book, written to the growth gold directory.
+
+    Idempotent: a second run over the same book adds nothing and writes
+    nothing. A book with hand-written gold is never touched.
+    """
+
+    corpus: GoldCorpus
+    fragments: Callable[[int], list[Fragment]]
+    metadata: Callable[[int], tuple[str, str] | None]
+    files: GoldFileStore
+
+    def __call__(self, book_id: int) -> dict:
+        if self.files.hand_written(book_id):
+            return {"book_id": book_id, "skipped": "hand-written gold exists"}
+        book_fragments = self.fragments(book_id)
+        if not book_fragments:
+            return {"book_id": book_id, "skipped": "no fragments"}
+        entries = generate(book_id, self.corpus, book_fragments, DEFAULTS)
+        existing = self.files.read(book_id)
+        if existing is None:
+            title, language = self.metadata(book_id) or ("", "en")
+            existing = {**gold_entries.empty(book_id, title, language),
+                        "source": "generated"}
+        merged, added = gold_entries.merge(existing, entries)
+        path = self.files.write(book_id, merged) if added else None
+        return {"book_id": book_id, "added": len(added), "path": path}

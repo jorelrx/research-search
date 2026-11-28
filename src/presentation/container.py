@@ -12,6 +12,7 @@ from application.relations.relate_book import RelateBook
 from application.chunking.chunk_book import ChunkBook
 from application.chunking.slice_windows import SliceWindows
 from application.documents.discover_books import DiscoverBooks
+from application.evaluation.generate_gold import GenerateGrowthGold
 from application.documents.fetch_book import FetchBook
 from application.ingestion.ingest_book import IngestBook
 from application.ingestion.remove_book import RemoveBook
@@ -63,6 +64,8 @@ from domain.growth.settings import GrowthSettings
 from domain.ingestion.ingestion_stage import COMPLETED, OK
 from shared.contracts.progress import NullProgress, ProgressReporter
 from infrastructure.config.settings import settings
+from infrastructure.evaluation.gold_files import GoldFiles
+from infrastructure.persistence.postgres.repositories.gold_corpus import PostgresGoldCorpus
 from infrastructure.annotation.llm_annotator import LLMAnnotator
 from infrastructure.annotation.llm_concept_judge import LLMConceptJudge
 from infrastructure.relations.llm_relation_judge import LLMRelationJudge
@@ -434,11 +437,17 @@ def build(progress: ProgressReporter | None = None,
         inventor_factory=inventor_factory, jobs=jobs,
         progress=progress)
 
+    generate_growth_gold = GenerateGrowthGold(
+        corpus=PostgresGoldCorpus(), fragments=fragments.for_book,
+        metadata=lambda i: ((m.title, (m.languages or ["en"])[0])
+                            if (m := books.metadata_for(i)) else None),
+        files=GoldFiles(s.hand_gold_dir, s.growth_gold_dir))
+
     growth_followup = GrowthFollowup(
         jobs=jobs, books=growth_books, gaps=gaps, check_gap=check_gap,
         choose_book=choose_book, launch=launch, settings=growth_settings, ledger=ledger,
         judge_factory=judge_factory, librarian_factory=librarian_factory,
-        today=date.today, progress=progress)
+        today=date.today, generate_gold=generate_growth_gold, progress=progress)
 
     request_book = RequestBook(search=search_acervo, record=record_search, gaps=gaps,
                                encoder=QuestionEncoder(embedding_model))

@@ -160,7 +160,7 @@ JUDGE = object()
 
 
 def followup(job, books, gaps=None, check=None, librarian=None, ledger=None,
-             jobs=None, progress=None):
+             jobs=None, progress=None, generate_gold=None):
     jobs = jobs or FakeJobs(job)
     librarian = librarian or FakeLibrarian()
     use_case = GrowthFollowup(
@@ -170,7 +170,7 @@ def followup(job, books, gaps=None, check=None, librarian=None, ledger=None,
         settings=FakeSettings(),
         ledger=ledger or FakeLedger(), judge_factory=lambda gs: JUDGE,
         librarian_factory=lambda gs: librarian, today=lambda: TODAY,
-        progress=progress or NullProgress())
+        generate_gold=generate_gold, progress=progress or NullProgress())
     return use_case, jobs
 
 
@@ -238,6 +238,56 @@ def test_a_user_book_whose_annotation_failed_starts_pending():
     use_case(params())
 
     assert books.recorded[0][-1] == "pending"
+
+
+def test_a_completed_growth_book_gets_its_gold_before_the_check():
+    order = []
+
+    class OrderedCheck(FakeCheckGap):
+        def __call__(self, gap_id, *args):
+            order.append(f"check {gap_id}")
+            return super().__call__(gap_id, *args)
+
+    books, check = FakeBooks(attempt()), OrderedCheck("closed")
+
+    def gold(book_id):
+        order.append(f"gold {book_id}")
+        return {"book_id": book_id, "added": 3, "path": "p"}
+
+    use_case, _ = followup(ingest("completed", {}), books, check=check, generate_gold=gold)
+
+    out = use_case(params())
+
+    assert order == ["gold 11", "check 4"]
+    assert out["gold"] == {"book_id": 11, "added": 3, "path": "p"}
+
+
+def test_a_gold_failure_is_logged_and_the_gap_is_still_checked(caplog):
+    check = FakeCheckGap("closed")
+
+    def gold(book_id):
+        raise RuntimeError("gold boom")
+
+    use_case, _ = followup(ingest("completed", {}), FakeBooks(attempt()), check=check,
+                           generate_gold=gold)
+
+    with caplog.at_level("WARNING"):
+        out = use_case(params())
+
+    assert out["gold"] == {"error": "gold boom"}
+    assert len(check.calls) == 1
+    assert "gold boom" in caplog.text
+
+
+def test_a_skipped_ingest_generates_no_gold():
+    calls = []
+    use_case, _ = followup(ingest("completed", {"skipped": True}),
+                           FakeBooks(attempt(preexisting=True)), check=FakeCheckGap("open"),
+                           generate_gold=lambda book_id: calls.append(book_id))
+
+    out = use_case(params())
+
+    assert calls == [] and "gold" not in out
 
 
 def test_a_skipped_ingest_is_not_counted_as_growth():

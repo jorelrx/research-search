@@ -8,11 +8,13 @@
 The version comes from `ACERVO_VERSION`, like every process of the acervo, and
 only `0.0.*` is accepted: the real acervos (1.0, 1.0.1, 1.1.0) are refused
 with exit 2 before any connection opens. `down` drops the version's database,
-its Qdrant collections and the Neo4j nodes carrying its `v`.
+its Qdrant collections, the Neo4j nodes carrying its `v` and its growth
+gold directory (`dados/gold/<version>`).
 """
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
 from pathlib import Path
 
@@ -52,6 +54,8 @@ def _down() -> None:
                         " IN TRANSACTIONS OF 1000 ROWS", v=s.acervo_version).consume()
     except Exception as exc:                                      # noqa: BLE001
         print(f"neo4j: nodes of {s.acervo_version} not removed ({exc})", file=sys.stderr)
+    # The growth gold generated for this version's books.
+    shutil.rmtree(s.data_dir / "gold" / s.acervo_version, ignore_errors=True)
 
 
 def main(argv: list[str] | None = None) -> int:

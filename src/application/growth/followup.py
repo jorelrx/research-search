@@ -25,6 +25,7 @@ nothing. Nothing here runs against a book whose ingest did not end `completed`:
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -41,7 +42,10 @@ from domain.growth.ports import (GapStore, GrowthBooks, GrowthLedger, GrowthSett
 from domain.growth.settings import GrowthSettings
 from domain.jobs.job import TERMINAL_STATES, Job, JobKind, JobState
 from domain.jobs.ports import JobStore
+from shared.exceptions import JobCancelled
 from shared.contracts.progress import NullProgress, ProgressReporter
+
+log = logging.getLogger(__name__)
 
 STAGES = ("1/1 follow up",)
 
@@ -62,6 +66,7 @@ class GrowthFollowup:
     judge_factory: Callable[[GrowthSettings], RelevanceJudge]
     librarian_factory: Callable[[GrowthSettings], Librarian]
     today: Callable[[], date]
+    generate_gold: Callable[[int], dict] | None = None
     progress: ProgressReporter = field(default_factory=NullProgress)
 
     def __call__(self, params: dict) -> dict:
@@ -126,6 +131,8 @@ class GrowthFollowup:
             if attempt.gap_id is not None:
                 book_attempts = self.gaps.add_book_attempt(attempt.gap_id, attempt.id)
             self.books.finish_attempt(attempt.id, "completed")
+            if self.generate_gold is not None:
+                out["gold"] = self._gold(attempt.book_id)
         if attempt.gap_id is None:
             return out
         gs = self.settings.get()
@@ -136,6 +143,16 @@ class GrowthFollowup:
             out["gap"] = self.check_gap.settle(attempt.gap_id, book_attempts,
                                                gs.max_book_attempts)
         return out
+
+    def _gold(self, book_id: int) -> dict:
+        """Literal gold for the new book: idempotent, and never fatal."""
+        try:
+            return self.generate_gold(book_id)
+        except JobCancelled:
+            raise
+        except Exception as exc:                                  # noqa: BLE001
+            log.warning("growth gold for book %s failed: %s", book_id, exc)
+            return {"error": str(exc)}
 
     def _failed(self, attempt: Attempt, job: Job, params: dict) -> dict:
         state = failed_attempt_state(job.state, job.error)
