@@ -1,0 +1,138 @@
+"""Follow a growth ingest: read how it ended and act on it (job `growth_followup`).
+
+The worker is serial and FIFO, so the followup normally runs right after its
+ingest. A restart can requeue the ingest behind it: then the followup requeues
+itself, at most `MAX_FOLLOWUP_WAITS` times. Nothing here runs against a book
+whose ingest did not end `completed`:
+
+- `completed`: the attempt is completed, the book recorded as growth (unless
+  the ingest was skipped: the book came in another way, D-j) and the gap
+  checked; a gap still open is settled (`stuck` at `max_book_attempts`).
+- `failed`: the next candidate of the shortlist is launched, at most
+  `MAX_CHAIN` times in a row, from the same cycle's LLM budget.
+- `cancelled`: nothing follows; whoever cancelled decided.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date
+
+from application.growth.budget import LlmBudget
+from application.growth.check_gap import CheckGap
+from application.growth.choose_book import ChooseBook
+from application.growth.launch_ingest import LaunchIngest
+from domain.growth.books import Attempt
+from domain.growth.budget import BudgetExhausted
+from domain.growth.ports import (GapStore, GrowthBooks, GrowthLedger, GrowthSettingsStore,
+                                 Librarian, RelevanceJudge)
+from domain.growth.settings import GrowthSettings
+from domain.jobs.job import TERMINAL_STATES, Job, JobKind, JobState
+from domain.jobs.ports import JobStore
+from shared.contracts.progress import NullProgress, ProgressReporter
+
+STAGES = ("1/1 follow up",)
+
+MAX_FOLLOWUP_WAITS = 3
+MAX_CHAIN = 3
+
+
+@dataclass
+class GrowthFollowup:
+    jobs: JobStore
+    books: GrowthBooks
+    gaps: GapStore
+    check_gap: CheckGap
+    choose_book: ChooseBook
+    launch: LaunchIngest
+    settings: GrowthSettingsStore
+    ledger: GrowthLedger
+    judge_factory: Callable[[GrowthSettings], RelevanceJudge]
+    librarian_factory: Callable[[GrowthSettings], Librarian]
+    today: Callable[[], date]
+    progress: ProgressReporter = field(default_factory=NullProgress)
+
+    def __call__(self, params: dict) -> dict:
+        self.progress.plan(list(STAGES))
+        self.progress.begin_stage(STAGES[0])
+        try:
+            return self._follow(params)
+        finally:
+            self.progress.end_stage()
+
+    def _follow(self, params: dict) -> dict:
+        attempt = self.books.attempt(params["attempt_id"])
+        if attempt is None:
+            return {"attempt": None}
+        job = self.jobs.get(params["ingest_job_id"])
+        if job is None or job.state not in TERMINAL_STATES:
+            return self._wait(attempt, params)
+        if job.state == JobState.COMPLETED:
+            return self._completed(attempt, job, params)
+        if job.state == JobState.FAILED:
+            return self._failed(attempt, job, params)
+        self.books.finish_attempt(attempt.id, "failed", "ingest cancelled")
+        return {"attempt": attempt.id, "ingest": job.state}
+
+    def _wait(self, attempt: Attempt, params: dict) -> dict:
+        waits = params.get("waits", 0)
+        if waits < MAX_FOLLOWUP_WAITS:
+            followup_id = self.jobs.enqueue(JobKind.GROWTH_FOLLOWUP, attempt.book_id,
+                                            {**params, "waits": waits + 1})
+            self.books.attach_jobs(attempt.id, followup_job_id=followup_id)
+            return {"waiting": True, "followup_job_id": followup_id}
+        self.books.finish_attempt(attempt.id, "failed", "ingest did not finish")
+        return {"attempt": attempt.id, "ingest": "unfinished"}
+
+    def _completed(self, attempt: Attempt, job: Job, params: dict) -> dict:
+        result = job.result or {}
+        skipped = bool(result.get("skipped"))
+        out: dict = {"attempt": attempt.id, "ingest": job.state, "skipped": skipped}
+        if skipped:
+            # The book came in another way (D-j): not growth, no attempt spent.
+            self.books.finish_attempt(attempt.id, "completed", "already in the acervo")
+        else:
+            self.books.finish_attempt(attempt.id, "completed")
+            annotated = attempt.origin == "user" and isinstance(result.get("annotation"), dict)
+            self.books.record_book(attempt.book_id, attempt.origin, attempt.gap_id, attempt.id,
+                                   self.today(), "annotated" if annotated else "pending")
+        if attempt.gap_id is None:
+            return out
+        book_attempts = None if skipped else self.gaps.add_book_attempt(attempt.gap_id)
+        gs = self.settings.get()
+        budget = LlmBudget(self.ledger, params["cycle_id"], gs.max_llm_calls)
+        check = self.check_gap(attempt.gap_id, self.judge_factory(gs), budget, attempt.id)
+        out["check"] = check
+        if check["outcome"] == "open" and book_attempts is not None:
+            out["gap"] = self.check_gap.settle(attempt.gap_id, book_attempts,
+                                               gs.max_book_attempts)
+        return out
+
+    def _failed(self, attempt: Attempt, job: Job, params: dict) -> dict:
+        self.books.finish_attempt(attempt.id, "failed", job.error)
+        out: dict = {"attempt": attempt.id, "ingest": job.state, "next": None}
+        chain = params.get("chain", 0)
+        if chain >= MAX_CHAIN:
+            return out
+        tried = (self.books.tried_for_gap(attempt.gap_id) if attempt.gap_id is not None
+                 else {attempt.book_id})
+        remaining = self.choose_book.remaining(attempt.shortlist, tried)
+        gs = self.settings.get()
+        cycle_id = params["cycle_id"]
+        budget = LlmBudget(self.ledger, cycle_id, gs.max_llm_calls)
+        questions = list(attempt.questions)
+        try:
+            choice = self.choose_book.pick(self.librarian_factory(gs), budget, questions,
+                                           remaining)
+        except BudgetExhausted:
+            # The gap waits for the next cycle's budget.
+            out["next"] = "budget exhausted"
+            return out
+        if choice is None:
+            return out
+        out["next"] = self.launch(choice, attempt.origin, attempt.gap_id, cycle_id,
+                                  questions, chain + 1)
+        if not self.jobs.list_jobs(1, state=JobState.QUEUED, kind=JobKind.GROWTH_MIND):
+            out["mind_job_id"] = self.jobs.enqueue(JobKind.GROWTH_MIND, None,
+                                                   {"cycle_id": cycle_id})
+        return out

@@ -1,0 +1,359 @@
+"""GrowthFollowup: read how a growth ingest ended and act on it."""
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from application.growth.choose_book import ChooseBook
+from application.growth.followup import MAX_CHAIN, MAX_FOLLOWUP_WAITS, STAGES, GrowthFollowup
+from application.growth.launch_ingest import LaunchIngest
+from domain.growth.books import Attempt, Candidate
+from domain.growth.settings import GrowthSettings
+from domain.jobs.job import Job
+from shared.contracts.progress import NullProgress
+
+TODAY = date(2026, 11, 28)
+QUESTIONS = ("what is virtue?", "is virtue taught?")
+
+
+def cand(book_id):
+    return Candidate(book_id, f"t{book_id}", (), (), (), "", 0)
+
+
+def attempt(origin="demand", gap_id=4, book_id=11):
+    return Attempt(gap_id, book_id, origin, "pending", "why",
+                   (cand(11), cand(12), cand(13)), QUESTIONS, "c", id=1,
+                   ingest_job_id="ing", followup_job_id="fol")
+
+
+class FakeJobs:
+    def __init__(self, job=None, queued_mind=False):
+        self.job = job
+        self.queued_mind = queued_mind
+        self.enqueued = []
+
+    def get(self, job_id):
+        assert job_id == "ing"
+        return self.job
+
+    def enqueue(self, kind, book_id, params):
+        self.enqueued.append((kind, book_id, params))
+        return f"j{len(self.enqueued)}"
+
+    def list_jobs(self, limit=50, *, state=None, kind=None, book_id=None):
+        assert (state, kind) == ("queued", "growth_mind")
+        return [Job("m0", "growth_mind", "queued")] if self.queued_mind else []
+
+
+class FakeBooks:
+    def __init__(self, attempt=None, tried=(11,)):
+        self._attempt = attempt
+        self._tried = set(tried)
+        self.finished, self.recorded, self.attached, self.started = [], [], [], []
+
+    def attempt(self, attempt_id):
+        return self._attempt
+
+    def finish_attempt(self, attempt_id, state, error=""):
+        self.finished.append((attempt_id, state, error))
+
+    def record_book(self, *args):
+        self.recorded.append(args)
+
+    def attach_jobs(self, attempt_id, ingest_job_id="", followup_job_id=""):
+        self.attached.append((attempt_id, ingest_job_id, followup_job_id))
+
+    def tried_for_gap(self, gap_id):
+        return set(self._tried)
+
+    def failed_books(self):
+        return set()
+
+    def start_attempt(self, a):
+        self.started.append(a)
+        return 2
+
+
+class FakeGaps:
+    def __init__(self, attempts=1):
+        self.attempts = attempts
+        self.added = []
+
+    def add_book_attempt(self, gap_id):
+        self.added.append(gap_id)
+        return self.attempts
+
+
+class FakeCheckGap:
+    def __init__(self, outcome="closed"):
+        self.outcome = outcome
+        self.calls, self.settled = [], []
+
+    def __call__(self, gap_id, judge, budget, attempt_id):
+        self.calls.append((gap_id, judge, budget.cycle_id, budget.limit, attempt_id))
+        return {"outcome": self.outcome, "served": 0, "total": 3, "judged": 0}
+
+    def settle(self, gap_id, book_attempts, max_book_attempts):
+        self.settled.append((gap_id, book_attempts, max_book_attempts))
+        return "open"
+
+
+class FakeSettings:
+    def get(self):
+        return GrowthSettings(max_llm_calls=7, max_book_attempts=3)
+
+
+class FakeLedger:
+    def __init__(self, used=0):
+        self.used = used
+
+    def llm_used(self, cycle_id):
+        return self.used
+
+    def add_llm_call(self, cycle_id, role):
+        self.used += 1
+
+
+class FakeLibrarian:
+    def __init__(self, pick=12):
+        self.pick = pick
+        self.calls = []
+
+    def choose(self, questions, candidates):
+        self.calls.append((questions, [c.book_id for c in candidates]))
+        return self.pick, "best fit"
+
+
+class RecordingProgress(NullProgress):
+    def __init__(self):
+        self.calls = []
+
+    def plan(self, labels):
+        self.calls.append(("plan", list(labels)))
+
+    def begin_stage(self, label, total=None):
+        self.calls.append(("begin", label))
+
+    def end_stage(self, summary=""):
+        self.calls.append(("end",))
+
+
+JUDGE = object()
+
+
+def followup(job, books, gaps=None, check=None, librarian=None, ledger=None,
+             jobs=None, progress=None):
+    jobs = jobs or FakeJobs(job)
+    librarian = librarian or FakeLibrarian()
+    use_case = GrowthFollowup(
+        jobs=jobs, books=books, gaps=gaps or FakeGaps(), check_gap=check or FakeCheckGap(),
+        choose_book=ChooseBook(finder=None, ingested=lambda: [], books=books),
+        launch=LaunchIngest(jobs, books), settings=FakeSettings(),
+        ledger=ledger or FakeLedger(), judge_factory=lambda gs: JUDGE,
+        librarian_factory=lambda gs: librarian, today=lambda: TODAY,
+        progress=progress or NullProgress())
+    return use_case, jobs
+
+
+def params(**overrides):
+    return {"ingest_job_id": "ing", "attempt_id": 1, "cycle_id": "c", "waits": 0,
+            "chain": 0, **overrides}
+
+
+def ingest(state, result=None, error=""):
+    return Job("ing", "ingest", state, book_id=11, result=result, error=error)
+
+
+def test_a_completed_ingest_records_the_book_and_checks_the_gap():
+    books, gaps, check = FakeBooks(attempt()), FakeGaps(attempts=1), FakeCheckGap("closed")
+    use_case, jobs = followup(ingest("completed", {"annotation": "deferred"}), books, gaps, check)
+
+    out = use_case(params())
+
+    assert books.finished == [(1, "completed", "")]
+    assert books.recorded == [(11, "demand", 4, 1, TODAY, "pending")]
+    assert gaps.added == [4]
+    assert check.calls == [(4, JUDGE, "c", 7, 1)]
+    assert check.settled == []
+    assert out["check"]["outcome"] == "closed"
+    assert jobs.enqueued == []
+
+
+def test_an_open_gap_after_the_check_is_settled_with_the_attempt_count():
+    books, gaps, check = FakeBooks(attempt()), FakeGaps(attempts=3), FakeCheckGap("open")
+    use_case, _ = followup(ingest("completed", {}), books, gaps, check)
+
+    out = use_case(params())
+
+    assert check.settled == [(4, 3, 3)]
+    assert out["gap"] == "open"
+
+
+def test_a_user_book_annotated_on_ingest_starts_annotated():
+    books = FakeBooks(attempt(origin="user", gap_id=None))
+    check = FakeCheckGap()
+    use_case, _ = followup(ingest("completed", {"annotation": {"claims": 5}}), books, check=check)
+
+    use_case(params())
+
+    assert books.recorded == [(11, "user", None, 1, TODAY, "annotated")]
+    assert check.calls == []                         # no gap to check
+
+
+def test_a_user_book_whose_annotation_failed_starts_pending():
+    books = FakeBooks(attempt(origin="user"))
+    use_case, _ = followup(ingest("completed", {"annotation": "failed: quota"}), books)
+
+    use_case(params())
+
+    assert books.recorded[0][-1] == "pending"
+
+
+def test_a_skipped_ingest_is_not_counted_as_growth():
+    books, gaps, check = FakeBooks(attempt()), FakeGaps(), FakeCheckGap("open")
+    use_case, _ = followup(ingest("completed", {"skipped": True}), books, gaps, check)
+
+    use_case(params())
+
+    assert books.finished == [(1, "completed", "already in the acervo")]
+    assert books.recorded == []
+    assert gaps.added == []
+    assert check.calls == [(4, JUDGE, "c", 7, 1)]
+    assert check.settled == []                       # no attempt was spent
+
+
+def test_a_failed_ingest_launches_the_next_candidate():
+    books, check, librarian = FakeBooks(attempt()), FakeCheckGap(), FakeLibrarian(pick=12)
+    ledger = FakeLedger()
+    use_case, jobs = followup(ingest("failed", error="coverage 0.4"), books, check=check,
+                              librarian=librarian, ledger=ledger)
+
+    out = use_case(params())
+
+    assert books.finished == [(1, "failed", "coverage 0.4")]
+    assert librarian.calls == [(list(QUESTIONS), [12, 13])]
+    assert ledger.used == 1                          # the librarian's call, from the cycle
+    [launched] = books.started
+    assert (launched.book_id, launched.origin, launched.gap_id, launched.cycle_id,
+            launched.questions, launched.reason) == (12, "demand", 4, "c", QUESTIONS, "best fit")
+    assert [(k, b) for k, b, _p in jobs.enqueued[:2]] == [("ingest", 12), ("growth_followup", 12)]
+    assert jobs.enqueued[1][2]["chain"] == 1
+    assert out["next"] == 2
+    assert check.calls == [] and books.recorded == []
+
+
+def test_a_chained_launch_queues_growth_mind_after_it():
+    books = FakeBooks(attempt())
+    use_case, jobs = followup(ingest("failed", error="x"), books)
+
+    out = use_case(params())
+
+    assert [k for k, _b, _p in jobs.enqueued] == ["ingest", "growth_followup", "growth_mind"]
+    assert jobs.enqueued[2] == ("growth_mind", None, {"cycle_id": "c"})
+    assert out["mind_job_id"] == "j3"
+
+
+def test_a_queued_growth_mind_is_not_queued_twice():
+    books = FakeBooks(attempt())
+    jobs = FakeJobs(ingest("failed", error="x"), queued_mind=True)
+    use_case, _ = followup(None, books, jobs=jobs)
+
+    use_case(params())
+
+    assert [k for k, _b, _p in jobs.enqueued] == ["ingest", "growth_followup"]
+
+
+def test_a_failed_ingest_without_a_gap_excludes_only_its_own_book():
+    books = FakeBooks(attempt(origin="user", gap_id=None), tried=())
+    librarian = FakeLibrarian(pick=13)
+    use_case, _ = followup(ingest("failed", error="x"), books, librarian=librarian)
+
+    use_case(params())
+
+    assert librarian.calls == [(list(QUESTIONS), [12, 13])]
+    assert books.started[0].book_id == 13
+
+
+def test_an_exhausted_budget_leaves_the_gap_for_the_next_cycle():
+    books = FakeBooks(attempt())
+    use_case, jobs = followup(ingest("failed", error="x"), books, ledger=FakeLedger(used=7))
+
+    out = use_case(params())
+
+    assert out["next"] == "budget exhausted"
+    assert jobs.enqueued == [] and books.started == []
+
+
+def test_a_failed_chain_stops_after_three():
+    books, librarian = FakeBooks(attempt()), FakeLibrarian()
+    use_case, jobs = followup(ingest("failed", error="x"), books, librarian=librarian)
+
+    out = use_case(params(chain=MAX_CHAIN))
+
+    assert MAX_CHAIN == 3
+    assert books.finished == [(1, "failed", "x")]
+    assert jobs.enqueued == [] and books.started == [] and librarian.calls == []
+    assert out["next"] is None
+
+
+def test_a_cancelled_ingest_launches_nothing():
+    books, check, librarian = FakeBooks(attempt()), FakeCheckGap(), FakeLibrarian()
+    use_case, jobs = followup(ingest("cancelled"), books, check=check, librarian=librarian)
+
+    use_case(params())
+
+    assert books.finished == [(1, "failed", "ingest cancelled")]
+    assert jobs.enqueued == [] and books.started == [] and librarian.calls == []
+    assert check.calls == [] and books.recorded == []
+
+
+@pytest.mark.parametrize("state", ["queued", "running", None])
+def test_an_unfinished_ingest_requeues_the_followup_at_most_three_times(state):
+    job = ingest(state) if state else None
+    assert MAX_FOLLOWUP_WAITS == 3
+    for waits in range(MAX_FOLLOWUP_WAITS):
+        books, check = FakeBooks(attempt()), FakeCheckGap()
+        use_case, jobs = followup(job, books, check=check)
+
+        out = use_case(params(waits=waits))
+
+        assert jobs.enqueued == [("growth_followup", 11, params(waits=waits + 1))]
+        assert out == {"waiting": True, "followup_job_id": "j1"}
+        assert books.attached == [(1, "", "j1")]
+        assert books.finished == [] and check.calls == []
+
+    books, check = FakeBooks(attempt()), FakeCheckGap()
+    use_case, jobs = followup(job, books, check=check)
+    use_case(params(waits=MAX_FOLLOWUP_WAITS))
+    assert books.finished == [(1, "failed", "ingest did not finish")]
+    assert jobs.enqueued == [] and check.calls == [] and books.recorded == []
+
+
+def test_the_followup_never_checks_a_book_whose_ingest_did_not_complete():
+    for job in (ingest("failed", error="x"), ingest("cancelled"), ingest("running")):
+        books, gaps, check = FakeBooks(attempt()), FakeGaps(), FakeCheckGap()
+        use_case, _ = followup(job, books, gaps, check)
+
+        use_case(params(chain=MAX_CHAIN))
+
+        assert check.calls == [] and books.recorded == [] and gaps.added == []
+
+
+def test_a_missing_attempt_does_nothing():
+    books = FakeBooks(None)
+    use_case, jobs = followup(ingest("completed", {}), books)
+
+    assert use_case(params()) == {"attempt": None}
+    assert books.finished == [] and jobs.enqueued == []
+
+
+def test_the_followup_owns_one_stage():
+    progress = RecordingProgress()
+    use_case, _ = followup(ingest("completed", {}), FakeBooks(attempt()), progress=progress)
+
+    use_case(params())
+
+    assert STAGES == ("1/1 follow up",)
+    assert progress.calls == [("plan", ["1/1 follow up"]), ("begin", "1/1 follow up"),
+                              ("end",)]
