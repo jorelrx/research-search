@@ -43,8 +43,13 @@ class RunGrowthCycle:
         self.progress.plan(list(STAGES))
         result: dict = {}
         with self._stage(STAGES[0]):
-            unanswered, bad_answers = self.read_backlog()
-            result["backlog"] = import_backlog(unanswered, bad_answers)
+            if import_backlog.already_imported():
+                # One-time (spec 6.3): the files are never read again; later
+                # lines in them are left to the clients' feedback.
+                result["backlog"] = {"imported": 0, "skipped": 0, "already_imported": True}
+            else:
+                unanswered, bad_answers = self.read_backlog()
+                result["backlog"] = import_backlog(unanswered, bad_answers)
         with self._stage(STAGES[1]):
             # Each search judged is at most one call: the budget caps the sample.
             limit = min(gs.judge_sample, gs.max_llm_calls)

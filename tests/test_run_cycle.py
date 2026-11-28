@@ -34,10 +34,14 @@ class RecordingProgress(NullProgress):
 class FakeImport:
     calls: list = field(default_factory=list)
     progress: object = None
+    done: bool = False
+
+    def already_imported(self):
+        return self.done
 
     def __call__(self, unanswered_lines, bad_answer_lines):
         self.calls.append((unanswered_lines, bad_answer_lines, self.progress))
-        return {"imported": 1, "skipped": 0}
+        return {"imported": 1, "skipped": 0, "failed": 0}
 
 
 @dataclass
@@ -73,13 +77,15 @@ class FakeStore:
         return self.gs
 
 
-def _cycle(gs=None, progress=None, judge_error=None):
+def _cycle(gs=None, progress=None, judge_error=None, imported=False, reads=None):
     built = []
+    reads = [] if reads is None else reads
     cycle = RunGrowthCycle(
-        import_backlog=FakeImport(), judge_sample=FakeJudgeSample(error=judge_error),
+        import_backlog=FakeImport(done=imported),
+        judge_sample=FakeJudgeSample(error=judge_error),
         group_gaps=FakeGroup(), settings=FakeStore(gs or GrowthSettings()),
         judge_factory=lambda s: built.append(s) or "judge",
-        read_backlog=lambda: (["u"], ["b"]), now=lambda: NOW,
+        read_backlog=lambda: reads.append(1) or (["u"], ["b"]), now=lambda: NOW,
         progress=progress or NullProgress())
     return cycle, built
 
@@ -94,7 +100,7 @@ def test_the_cycle_runs_three_stages_in_order():
         ("begin_stage", "2/3 judge sample"), ("end_stage",),
         ("begin_stage", "3/3 group gaps"), ("end_stage",),
     ]
-    assert result == {"backlog": {"imported": 1, "skipped": 0},
+    assert result == {"backlog": {"imported": 1, "skipped": 0, "failed": 0},
                       "judge": {"judged": 20}, "gaps": {"assigned": 0, "created": 1}}
     assert cycle.settings.reads == 1
 
@@ -147,3 +153,21 @@ def test_the_growth_cycle_handler_runs_the_cycle_with_the_jobs_reporter():
     assert result["gaps"] == {"assigned": 0, "created": 1}
     assert progress.calls[0] == ("plan", STAGES)
     assert cycle.progress is not progress          # the container's instance is untouched
+
+
+def test_the_backlog_is_read_while_it_was_never_imported():
+    reads = []
+    cycle, _ = _cycle(reads=reads)
+    cycle()
+    assert reads == [1]
+    assert [c[:2] for c in cycle.import_backlog.calls] == [(["u"], ["b"])]
+
+
+def test_an_imported_backlog_is_never_read_again():
+    progress, reads = RecordingProgress(), []
+    cycle, _ = _cycle(progress=progress, imported=True, reads=reads)
+    result = cycle()
+    assert reads == [] and cycle.import_backlog.calls == []
+    assert result["backlog"] == {"imported": 0, "skipped": 0, "already_imported": True}
+    assert progress.calls[1:3] == [("begin_stage", "1/3 import backlog"), ("end_stage",)]
+    assert len(cycle.judge_sample.calls) == 1 and len(cycle.group_gaps.calls) == 1

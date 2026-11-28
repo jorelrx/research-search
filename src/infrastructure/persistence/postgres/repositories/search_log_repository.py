@@ -158,3 +158,9 @@ class SearchLogRepository:
                 "SELECT 1 FROM search_log WHERE question_norm = %s AND origin = %s "
                 "AND status = 200 LIMIT 1",
                 (question_norm, origin)).fetchone() is not None
+
+    def has_backlog(self) -> bool:
+        """Any `backlog` search at all: the one-time import already ran."""
+        with connect() as connection:
+            return connection.execute(
+                "SELECT 1 FROM search_log WHERE origin = 'backlog' LIMIT 1").fetchone() is not None

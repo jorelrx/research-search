@@ -138,3 +138,12 @@ def test_one_path_in_two_books_is_two_rows(repo):
             "ORDER BY p.book_id", (sid,)).fetchall()
     assert judged == [(11, "2.1.p3", "relevant"), (2680, "2.1.p3", "irrelevant")]
     assert pointed == [(11, "2.1.p3"), (2680, "2.1.p3")]
+
+
+def test_has_backlog_says_whether_any_backlog_search_exists(repo):
+    with connect() as c:
+        others = c.execute(
+            "SELECT count(*) FROM search_log WHERE origin = 'backlog'").fetchone()[0]
+    assert repo.has_backlog() is (others > 0)
+    repo.record(_rec("first import", origin="backlog"))
+    assert repo.has_backlog() is True
