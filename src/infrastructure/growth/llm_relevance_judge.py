@@ -43,10 +43,6 @@ Each passage gets one verdict:
 - `irrelevant`: the passage does not touch what was asked: a passage on the
   weather of a harbour, returned for a question about courage.
 
-When the question names a work or an author, a passage from another work can
-still be relevant if it truly answers the question, but a claim about what one
-author holds is decided only by that author's text.
-
 The search gets one verdict, from the passages:
 
 - `served` when at least one passage is `relevant`;
