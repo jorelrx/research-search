@@ -14,7 +14,8 @@ from domain.jobs.job import JobKind
 from infrastructure.llm.factory import PROVIDERS
 from presentation.api.deps import get_container, get_jobs
 from presentation.api.schemas.growth import (
-    GapDetailOut, GapListOut, GrowthSettingsIn, GrowthSettingsOut,
+    GapDetailOut, GapListOut, GrowthRequestIn, GrowthRequestOut, GrowthSettingsIn,
+    GrowthSettingsOut,
 )
 from presentation.api.schemas.jobs import JobAccepted
 
@@ -67,3 +68,34 @@ def gap(request: Request, gap_id: int) -> GapDetailOut:
     if found is None:
         raise HTTPException(status_code=404, detail=f"gap {gap_id} not found")
     return GapDetailOut(**found)
+
+
+@router.post("/growth/requests", response_model=GrowthRequestOut, status_code=201)
+def request_book(request: Request, body: GrowthRequestIn) -> GrowthRequestOut:
+    """A user's wish for a book: it becomes a gap already diagnosed as missing,
+    so the next cycle goes straight to the book queue."""
+    if not any(c.isalnum() for c in body.description):
+        raise HTTPException(status_code=422,
+                            detail="description needs at least a letter or a digit")
+    try:
+        gap_id = get_container(request).request_book(body.description)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    job_id = None
+    if body.run_now:
+        job_id = get_jobs(request).enqueue(
+            JobKind.GROWTH_CYCLE, None, {"manual": True, "request": gap_id})
+    return GrowthRequestOut(gap_id=gap_id, job_id=job_id)
+
+
+@router.post("/growth/gaps/{gap_id}/reopen", response_model=GapDetailOut)
+def reopen_gap(request: Request, gap_id: int) -> GapDetailOut:
+    gaps = get_container(request).gaps
+    found = gaps.get(gap_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail=f"gap {gap_id} not found")
+    if not gaps.reopen(gap_id):
+        raise HTTPException(
+            status_code=409,
+            detail=f"gap {gap_id} is {found['state']}, only stuck or closed gaps reopen")
+    return GapDetailOut(**gaps.get(gap_id))

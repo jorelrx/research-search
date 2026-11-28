@@ -53,6 +53,9 @@ class GapOut(BaseModel):
     size: int
     created_at: datetime
     updated_at: datetime
+    origin: str
+    diagnosis: str | None = None
+    book_attempts: int = 0
 
 
 class GapListOut(BaseModel):
@@ -68,5 +71,31 @@ class GapQuestionOut(BaseModel):
     judgement: str | None = None
 
 
+class GapAttemptOut(BaseModel):
+    id: int
+    book_id: int | None = None
+    origin: str
+    state: str
+    reason: str | None = None
+    outcome: str | None = None
+    served: int | None = None
+    total: int | None = None
+    error: str | None = None
+    created_at: datetime
+
+
 class GapDetailOut(GapOut):
     questions: list[GapQuestionOut]
+    evidence: dict = Field(default_factory=dict)
+    attempts: list[GapAttemptOut] = Field(default_factory=list)
+
+
+class GrowthRequestIn(BaseModel):
+    description: str = Field(min_length=3, max_length=2000,
+                             description="The book or subject the user wants in the acervo.")
+    run_now: bool = Field(False, description="Also enqueue a growth cycle right away.")
+
+
+class GrowthRequestOut(BaseModel):
+    gap_id: int
+    job_id: str | None = None

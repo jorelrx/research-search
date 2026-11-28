@@ -27,6 +27,7 @@ from application.growth.invent_questions import InventQuestions
 from application.growth.judge_sample import JudgeSample
 from application.growth.launch_ingest import LaunchIngest
 from application.growth.record_search import RecordSearch
+from application.growth.request_book import RequestBook
 from application.growth.run_cycle import RunGrowthCycle
 from application.retrieval.log_unanswered import LogUnanswered
 from infrastructure.growth.llm_librarian import LLMLibrarian
@@ -207,6 +208,7 @@ class Container:
     # the cycle and the followups share.
     growth_books: GrowthBookRepository
     growth_followup: GrowthFollowup
+    request_book: RequestBook
     choose_book: ChooseBook
 
 
@@ -432,6 +434,9 @@ def build(progress: ProgressReporter | None = None,
         judge_factory=judge_factory, librarian_factory=librarian_factory,
         today=date.today, progress=progress)
 
+    request_book = RequestBook(search=search_acervo, record=record_search, gaps=gaps,
+                               encoder=QuestionEncoder(embedding_model))
+
     return Container(
         ingest_book=ingest_book,
         remove_book=remove_book,
@@ -470,5 +475,6 @@ def build(progress: ProgressReporter | None = None,
         run_growth_cycle=run_growth_cycle,
         growth_books=growth_books,
         growth_followup=growth_followup,
+        request_book=request_book,
         choose_book=choose_book,
     )

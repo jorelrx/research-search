@@ -1893,6 +1893,90 @@
         }
       }
     },
+    "/growth/requests": {
+      "post": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Request Book",
+        "description": "A user's wish for a book: it becomes a gap already diagnosed as missing,\nso the next cycle goes straight to the book queue.",
+        "operationId": "request_book_growth_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrowthRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthRequestOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/gaps/{gap_id}/reopen": {
+      "post": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Reopen Gap",
+        "operationId": "reopen_gap_growth_gaps__gap_id__reopen_post",
+        "parameters": [
+          {
+            "name": "gap_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Gap Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GapDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/jobs": {
       "get": {
         "tags": [
@@ -3343,6 +3427,101 @@
         "title": "FrontOut",
         "description": "What one Gutendex front answered beyond the rows themselves.\n\n`count` is everything it has for the term, `next` the page after the one\nserved. Together they replace the old `limit`: the caller sees how deep\nthe catalogue goes without a second request being made on its behalf."
       },
+      "GapAttemptOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "served": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Served"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "origin",
+          "state",
+          "created_at"
+        ],
+        "title": "GapAttemptOut"
+      },
       "GapDetailOut": {
         "properties": {
           "id": {
@@ -3371,12 +3550,44 @@
             "format": "date-time",
             "title": "Updated At"
           },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "diagnosis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnosis"
+          },
+          "book_attempts": {
+            "type": "integer",
+            "title": "Book Attempts",
+            "default": 0
+          },
           "questions": {
             "items": {
               "$ref": "#/components/schemas/GapQuestionOut"
             },
             "type": "array",
             "title": "Questions"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Evidence"
+          },
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/GapAttemptOut"
+            },
+            "type": "array",
+            "title": "Attempts"
           }
         },
         "type": "object",
@@ -3387,6 +3598,7 @@
           "size",
           "created_at",
           "updated_at",
+          "origin",
           "questions"
         ],
         "title": "GapDetailOut"
@@ -3434,6 +3646,26 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "diagnosis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnosis"
+          },
+          "book_attempts": {
+            "type": "integer",
+            "title": "Book Attempts",
+            "default": 0
           }
         },
         "type": "object",
@@ -3443,7 +3675,8 @@
           "label",
           "size",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "origin"
         ],
         "title": "GapOut"
       },
@@ -3497,6 +3730,52 @@
           "ts"
         ],
         "title": "GapQuestionOut"
+      },
+      "GrowthRequestIn": {
+        "properties": {
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 3,
+            "title": "Description",
+            "description": "The book or subject the user wants in the acervo."
+          },
+          "run_now": {
+            "type": "boolean",
+            "title": "Run Now",
+            "description": "Also enqueue a growth cycle right away.",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "description"
+        ],
+        "title": "GrowthRequestIn"
+      },
+      "GrowthRequestOut": {
+        "properties": {
+          "gap_id": {
+            "type": "integer",
+            "title": "Gap Id"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "gap_id"
+        ],
+        "title": "GrowthRequestOut"
       },
       "GrowthSettingsIn": {
         "properties": {
