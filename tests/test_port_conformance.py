@@ -27,7 +27,7 @@ from domain.documents.ports import (
 from domain.annotation.ports import ConceptLexicon, ConceptVectorIndex
 from domain.evaluation.ports import GoldCorpus
 from domain.growth.ports import (
-    GrowthEventStore, ImprovementMirror, ImprovementStore, ImprovementWriter,
+    GrowthEventStore, ImprovementMirror, ImprovementStore, ImprovementWriter, InheritSource,
 )
 from infrastructure.growth.improvement_files import ImprovementFiles
 from infrastructure.growth.llm_improvement_writer import LLMImprovementWriter
@@ -51,6 +51,9 @@ from infrastructure.persistence.postgres.repositories.growth_event_repository im
 )
 from infrastructure.persistence.postgres.repositories.improvement_repository import (
     ImprovementRepository,
+)
+from infrastructure.persistence.postgres.repositories.inherit_source import (
+    PostgresInheritSource,
 )
 from infrastructure.persistence.postgres.repositories.job_repository import (
     JobRepository,
@@ -92,6 +95,7 @@ PAIRS = [
     (ImprovementStore, ImprovementRepository),
     (ImprovementWriter, LLMImprovementWriter),
     (ImprovementMirror, ImprovementFiles),
+    (InheritSource, PostgresInheritSource),
 ]
 
 

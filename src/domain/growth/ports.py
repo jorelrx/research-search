@@ -8,6 +8,7 @@ from domain.growth.books import Attempt, Candidate
 from domain.growth.diary import GrowthEvent
 from domain.growth.gaps import GapCentroid, GapQuestion, GapSummary
 from domain.growth.improvements import Improvement
+from domain.growth.inheritance import InheritedBook
 from domain.growth.records import Feedback, Judgement, PassageToJudge, SearchRecord
 from domain.growth.settings import GrowthSettings
 
@@ -216,4 +217,16 @@ class ImprovementWriter(Protocol):
 class ImprovementMirror(Protocol):
     def write(self, imp: Improvement) -> str:
         """The path written; may raise `OSError`."""
+        ...
+
+
+class InheritSource(Protocol):
+    """Another acervo version's database, read and never written."""
+
+    def exists(self, version: str) -> bool:
+        """`ValueError` when the version is malformed."""
+        ...
+    def books(self, version: str) -> list[InheritedBook]:
+        """The version's completed books by id, with their growth origin;
+        `UnknownVersion` when it has no database."""
         ...
