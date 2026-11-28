@@ -24,10 +24,11 @@ from infrastructure.persistence.postgres.repositories.job_repository import (
 )
 from infrastructure.persistence.postgres.worker_lock import WorkerLock
 from presentation import container as composition
+from presentation.api.growth_clock import GrowthClock
 from presentation.api.registry import JobRegistry
 from presentation.api.routers import (
-    annotations, books, concepts, discovery, fragments, graph, gutendex, health,
-    ingestion, jobs, relations, search,
+    annotations, books, concepts, discovery, fragments, graph, growth, gutendex,
+    health, ingestion, jobs, relations, search,
 )
 
 logger = logging.getLogger(__name__)
@@ -64,6 +65,18 @@ def _start_worker(state) -> None:
     state.worker_status = "running"
 
 
+def _start_clock(state) -> None:
+    """The daily growth clock lives where the worker does: a standby process
+    enqueueing the day's cycle would race the owner for nothing. A container
+    without growth settings (a test double) has no clock."""
+    state.growth_clock = None
+    store = getattr(state.container, "growth_settings", None)
+    if state.worker is None or store is None:
+        return
+    state.growth_clock = GrowthClock(store, state.jobs)
+    state.growth_clock.start()
+
+
 def _warm_up(state) -> None:
     """Loads the models before the API takes a request: one query through the
     embedder, and with `PRELOAD_RERANKER` one pair through the cross-encoder.
@@ -96,10 +109,13 @@ async def lifespan(app: FastAPI):
 
     _warm_up(app.state)
     _start_worker(app.state)
+    _start_clock(app.state)
 
     try:
         yield
     finally:
+        if app.state.growth_clock is not None:
+            app.state.growth_clock.stop()
         if app.state.worker is not None:
             app.state.worker.stop()
         app.state.worker_lock.release()
@@ -126,6 +142,7 @@ app.include_router(graph.router)
 app.include_router(annotations.router)
 app.include_router(relations.router)
 app.include_router(concepts.router)
+app.include_router(growth.router)
 app.include_router(jobs.router)
 
 

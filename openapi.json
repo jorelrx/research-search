@@ -1705,6 +1705,192 @@
         }
       }
     },
+    "/growth/settings": {
+      "get": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Get Settings",
+        "operationId": "get_settings_growth_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthSettingsOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Patch Settings",
+        "description": "Merged with the current row and validated as a whole before anything\nis written: 422 with every error, and nothing changed.",
+        "operationId": "patch_settings_growth_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrowthSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthSettingsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/run": {
+      "post": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Run",
+        "description": "A cycle now, whatever the clock says. It claims no day: the clock's\ncycle of today still runs (or already ran) on its own.",
+        "operationId": "run_growth_run_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/gaps": {
+      "get": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Gaps",
+        "operationId": "gaps_growth_gaps_get",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GapListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/gaps/{gap_id}": {
+      "get": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Gap",
+        "operationId": "gap_growth_gaps__gap_id__get",
+        "parameters": [
+          {
+            "name": "gap_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Gap Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GapDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/jobs": {
       "get": {
         "tags": [
@@ -3151,6 +3337,291 @@
         "type": "object",
         "title": "FrontOut",
         "description": "What one Gutendex front answered beyond the rows themselves.\n\n`count` is everything it has for the term, `next` the page after the one\nserved. Together they replace the old `limit`: the caller sees how deep\nthe catalogue goes without a second request being made on its behalf."
+      },
+      "GapDetailOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/GapQuestionOut"
+            },
+            "type": "array",
+            "title": "Questions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "label",
+          "size",
+          "created_at",
+          "updated_at",
+          "questions"
+        ],
+        "title": "GapDetailOut"
+      },
+      "GapListOut": {
+        "properties": {
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/GapOut"
+            },
+            "type": "array",
+            "title": "Gaps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "gaps"
+        ],
+        "title": "GapListOut"
+      },
+      "GapOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "label",
+          "size",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "GapOut"
+      },
+      "GapQuestionOut": {
+        "properties": {
+          "search_id": {
+            "type": "integer",
+            "title": "Search Id"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "ts": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ts"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          },
+          "judgement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judgement"
+          }
+        },
+        "type": "object",
+        "required": [
+          "search_id",
+          "question",
+          "origin",
+          "ts"
+        ],
+        "title": "GapQuestionOut"
+      },
+      "GrowthSettingsIn": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "daily_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily At"
+          },
+          "judge_sample": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Sample"
+          },
+          "gap_merge_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Merge Score"
+          },
+          "max_llm_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Llm Calls"
+          },
+          "judge_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Provider"
+          },
+          "judge_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Model"
+          }
+        },
+        "type": "object",
+        "title": "GrowthSettingsIn",
+        "description": "Every field optional: what is left out keeps its current value."
+      },
+      "GrowthSettingsOut": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "daily_at": {
+            "type": "string",
+            "title": "Daily At",
+            "description": "Local time (HH:MM) after which the day's cycle runs."
+          },
+          "judge_sample": {
+            "type": "integer",
+            "title": "Judge Sample"
+          },
+          "gap_merge_score": {
+            "type": "number",
+            "title": "Gap Merge Score"
+          },
+          "max_llm_calls": {
+            "type": "integer",
+            "title": "Max Llm Calls"
+          },
+          "judge_provider": {
+            "type": "string",
+            "title": "Judge Provider",
+            "description": "Empty inherits RESEARCH_LLM_PROVIDER."
+          },
+          "judge_model": {
+            "type": "string",
+            "title": "Judge Model",
+            "description": "Empty inherits the provider's model."
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "daily_at",
+          "judge_sample",
+          "gap_merge_score",
+          "max_llm_calls",
+          "judge_provider",
+          "judge_model"
+        ],
+        "title": "GrowthSettingsOut"
       },
       "HTTPValidationError": {
         "properties": {
