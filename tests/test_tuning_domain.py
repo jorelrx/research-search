@@ -83,6 +83,16 @@ def test_phase_three_vocabulary_and_settings():
     assert len(GrowthSettings(tune_min_net_wins=0, tune_judge_calls=101).validate(("codex",))) == 2
 
 
+def test_the_jobs_reference_lists_every_job_kind():
+    from pathlib import Path
+
+    doc = (Path(__file__).resolve().parents[1] / "docs" / "COMANDOS.md").read_text(
+        encoding="utf-8")
+    row = next(line for line in doc.splitlines() if line.startswith("| `kind` |"))
+    listed = {part.strip(" `") for part in row.split("|")[2].split(",")}
+    assert listed == {k.value for k in JobKind}
+
+
 def test_stuck_after_tune_needs_a_tune_and_the_book_limit():
     g = lambda **kw: GapSummary(4, "demand", "diagnosed", kw.pop("diagnosis", "missing"), "", 1, False,
                                 datetime(2026, 11, 1), kw.pop("books", 3), **kw)
