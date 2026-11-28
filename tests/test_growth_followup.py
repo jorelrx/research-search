@@ -93,7 +93,7 @@ class FakeGaps:
 
     def __init__(self, attempts=1):
         self.attempts = attempts
-        self.added, self.calls = [], []
+        self.added, self.calls, self.states = [], [], []
 
     def add_book_attempt(self, gap_id, attempt_id=None):
         self.calls.append((gap_id, attempt_id))
@@ -101,19 +101,18 @@ class FakeGaps:
             self.added.append(gap_id)
         return self.attempts
 
+    def set_state(self, gap_id, state):
+        self.states.append((gap_id, state))
+
 
 class FakeCheckGap:
     def __init__(self, outcome="closed"):
         self.outcome = outcome
-        self.calls, self.settled = [], []
+        self.calls = []
 
     def __call__(self, gap_id, judge, budget, attempt_id):
         self.calls.append((gap_id, judge, budget.cycle_id, budget.limit, attempt_id))
         return {"outcome": self.outcome, "served": 0, "total": 3, "judged": 0}
-
-    def settle(self, gap_id, book_attempts, max_book_attempts):
-        self.settled.append((gap_id, book_attempts, max_book_attempts))
-        return "open"
 
 
 class FakeSettings:
@@ -193,19 +192,20 @@ def test_a_completed_ingest_records_the_book_and_checks_the_gap():
     assert books.recorded == [(11, "demand", 4, 1, TODAY, "pending")]
     assert gaps.added == [4]
     assert check.calls == [(4, JUDGE, "c", 7, 1)]
-    assert check.settled == []
     assert out["check"]["outcome"] == "closed"
     assert jobs.enqueued == []
 
 
-def test_an_open_gap_after_the_check_is_settled_with_the_attempt_count():
+def test_a_third_book_that_does_not_close_its_gap_leaves_it_open_for_the_tune():
+    # Final review, finding 3: stuck only after a tune on the final corpus,
+    # which the tune stage decides.
     books, gaps, check = FakeBooks(attempt()), FakeGaps(attempts=3), FakeCheckGap("open")
     use_case, _ = followup(ingest("completed", {}), books, gaps, check)
 
     out = use_case(params())
 
-    assert check.settled == [(4, 3, 3)]
-    assert out["gap"] == "open"
+    assert gaps.added == [4] and gaps.states == []
+    assert out["check"]["outcome"] == "open" and "gap" not in out
 
 
 def test_a_user_book_annotated_on_ingest_starts_annotated():
@@ -251,14 +251,17 @@ def test_a_completed_growth_book_gets_its_gold_before_the_check():
     books, check = FakeBooks(attempt()), OrderedCheck("closed")
 
     def gold(book_id):
-        order.append(f"gold {book_id}")
+        order.append(f"gold {book_id} (attempt finished: {bool(books.finished)})")
         return {"book_id": book_id, "added": 3, "path": "p"}
 
     use_case, _ = followup(ingest("completed", {}), books, check=check, generate_gold=gold)
 
     out = use_case(params())
 
-    assert order == ["gold 11", "check 4"]
+    # Before `finish_attempt`: a restart in between generates it again
+    # (idempotent) instead of leaving the book without gold.
+    assert order == ["gold 11 (attempt finished: False)", "check 4"]
+    assert books.finished == [(1, "completed", "")]
     assert out["gold"] == {"book_id": 11, "added": 3, "path": "p"}
 
 
@@ -300,7 +303,7 @@ def test_a_skipped_ingest_is_not_counted_as_growth():
     assert books.recorded == []
     assert gaps.added == []
     assert check.calls == [(4, JUDGE, "c", 7, 1)]
-    assert check.settled == []                       # no attempt was spent
+    assert gaps.states == []                         # no attempt was spent
 
 
 def test_a_skip_of_a_book_absent_at_launch_is_this_ingest_after_a_restart():
@@ -316,7 +319,7 @@ def test_a_skip_of_a_book_absent_at_launch_is_this_ingest_after_a_restart():
     assert books.recorded == [(11, "demand", 4, 1, TODAY, "pending")]
     assert gaps.added == [4]
     assert check.calls == [(4, JUDGE, "c", 7, 1)]
-    assert check.settled == [(4, 3, 3)]
+    assert gaps.states == []
     assert out["skipped"] is True
 
 

@@ -9,6 +9,7 @@ import pytest
 from domain.growth.books import Attempt, Candidate
 from domain.growth.ports import CitationSource, GrowthBooks, GrowthLedger
 from infrastructure.persistence.postgres.connection import connect
+from infrastructure.persistence.postgres.repositories.book_repository import BookRepository
 from infrastructure.persistence.postgres.repositories.gap_repository import GapRepository
 from infrastructure.persistence.postgres.repositories.citation_repository import (
     CitationRepository,
@@ -213,6 +214,41 @@ def test_the_daily_count_reads_completed_day_and_skips_user_books(repos):
     repos.record_book(990003, "citation", None, None, TODAY - timedelta(days=1), "pending")
     repos.record_book(990001, "citation", None, None, TODAY - timedelta(days=1), "pending")
     assert repos.counted_on(TODAY) == before + 1
+
+
+def _book(book_id: int, stage: str | None, status: str = "ok") -> None:
+    with connect() as c:
+        c.execute("INSERT INTO book (id, work_key, title) VALUES (%s, 'test', 'test-growth')",
+                  (book_id,))
+        if stage is not None:
+            c.execute("INSERT INTO ingestion (book_id, stage, status, chunker_version, "
+                      "model_version) VALUES (%s, %s, %s, 'c', 'm')", (book_id, stage, status))
+
+
+@pytest.fixture
+def books_rows(isolated_instance):
+    def clean():
+        with connect() as c:
+            c.execute("DELETE FROM book WHERE id >= 990000")
+    clean()
+    yield
+    clean()
+
+
+def test_completed_ids_and_incomplete_growth_books(repos, books_rows):
+    _book(990011, "completed")
+    _book(990012, "vectors")
+    _book(990013, "completed", "error")
+    _book(990014, None)
+    for book_id in (990010, 990011, 990012, 990013, 990014):
+        repos.record_book(book_id, "demand", None, None, TODAY, "pending")
+
+    completed = set(BookRepository().completed_ids())
+    assert {990011} == completed & {990010, 990011, 990012, 990013, 990014}
+    assert {990011, 990012, 990013, 990014} <= set(BookRepository().all_ids())
+    # 990010 has no `book` row at all: its ingest never wrote the text.
+    assert [b for b in repos.incomplete_books() if b >= 990000] == [
+        990010, 990012, 990013, 990014]
 
 
 def test_failed_and_tried_books(repos):

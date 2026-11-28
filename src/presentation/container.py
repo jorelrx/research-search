@@ -450,7 +450,7 @@ def build(progress: ProgressReporter | None = None,
     # the search uses.
     gold_files = GoldFiles(s.hand_gold_dir, s.growth_gold_dir)
     tune_measure = TuneMeasure(
-        gold=gold_files, book_ids=books.all_ids,
+        gold=gold_files, book_ids=books.completed_ids,
         gaps=gaps, log=search_log, strategy_factory=strategy_factory,
         prepare_query=PrepareQuery(embedding_model), hydrator=PassageHydrationRepository(),
         defaults=replay_defaults(s))
@@ -473,7 +473,8 @@ def build(progress: ProgressReporter | None = None,
         # be read in the session's time zone.
         now=lambda: datetime.now().astimezone(),
         # The plain search: a diagnosis is a probe, never a `search_log` row (R4).
-        diagnose_gaps=DiagnoseGaps(gaps=gaps, search=search_acervo, book_ids=books.all_ids),
+        diagnose_gaps=DiagnoseGaps(gaps=gaps, search=search_acervo,
+                                   book_ids=books.completed_ids),
         grow_books=GrowBooks(
             gaps=gaps, books=growth_books, choose_book=choose_book, launch=launch,
             check_gap=check_gap, citations=CitationRepository(),

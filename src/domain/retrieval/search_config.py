@@ -7,6 +7,16 @@ from datetime import datetime
 KNOWN_STRATEGIES = ("dense", "sparse", "lexical")
 DEFAULT_STRATEGIES = ("dense", "lexical")
 CONFIG_ORIGINS = ("env", "growth", "user")
+MAX_WEIGHT = 10.0
+# Why an accepted tune was stored inactive: another version was activated
+# while it measured, and it was compared with the one that is gone.
+ACTIVE_CHANGED = "active changed during the tune"
+
+
+def superseded(measures: dict) -> dict:
+    """An accepted tune's measures once the active version changed under it."""
+    return {**measures, "accepted": False,
+            "reasons": [*measures.get("reasons", []), ACTIVE_CHANGED]}
 
 
 def parse_strategy_names(configured: str) -> list[str]:
@@ -72,8 +82,11 @@ class SearchParams:
                 errors.append(f"strategy {name!r} is listed twice")
             seen.add(name)
         for name, weight in self.weights:
-            if not 0 <= weight <= 10:
-                errors.append(f"weight of {name!r} must be between 0 and 10, got {weight}")
+            if name not in known:
+                errors.append(f"weight for unknown strategy {name!r} — known: {', '.join(known)}")
+            elif not 0 <= weight <= MAX_WEIGHT:
+                errors.append(f"weight of {name!r} must be between 0 and {MAX_WEIGHT:g}, "
+                              f"got {weight}")
         if not 1 <= self.rrf_k <= 1000:
             errors.append(f"rrf_k must be between 1 and 1000, got {self.rrf_k}")
         if not 0 <= self.sparse_min_top_score <= 1:

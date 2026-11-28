@@ -31,9 +31,9 @@ V = 11
 
 def gap(gap_id: int, diagnosis: str = "missing", book_attempts: int = 0,
         tune_attempts: int = 0, state: str = "diagnosed",
-        rechecked_config: int | None = None) -> GapSummary:
+        rechecked_config: int | None = None, tuned_after_book: bool = False) -> GapSummary:
     return GapSummary(gap_id, "demand", state, diagnosis, f"gap {gap_id}", 1, False, T0,
-                      book_attempts, tune_attempts, rechecked_config)
+                      book_attempts, tune_attempts, rechecked_config, tuned_after_book)
 
 
 class FakeActive:
@@ -58,10 +58,11 @@ class FakeGaps:
                 and (g.diagnosis == "misranked"
                      or (g.diagnosis == "missing" and g.book_attempts >= 1))]
 
-    def add_tune_attempt(self, gap_ids):
+    def add_tune_attempt(self, gap_ids, version=V, day=None):
         self.tuned.append(list(gap_ids))
         for i in gap_ids:
-            self.rows[i] = replace(self.rows[i], tune_attempts=self.rows[i].tune_attempts + 1)
+            self.rows[i] = replace(self.rows[i], tune_attempts=self.rows[i].tune_attempts + 1,
+                                   tuned_after_book=True)
 
     def set_state(self, gap_id, state):
         self.states.append((gap_id, state))
@@ -246,6 +247,33 @@ def test_quota_and_cancellation_in_a_recheck_rise(error):
     assert w.gaps.states == []
 
 
+def test_a_gap_whose_third_book_failed_is_stuck_after_the_next_tune_and_recheck():
+    # Tuned once before its third book: that tune does not count (finding 3).
+    before = gap(4, book_attempts=3, tune_attempts=1, tuned_after_book=False)
+    outage = World([before], {"ran": True, "captured": False, "measured": False,
+                              "accepted": False})
+    assert outage()["stuck"] == [] and outage.gaps.states == []
+
+    w = World([before], REJECTED, outcomes={4: "open"})
+    out = w()
+    assert w.gaps.tuned == [[4]] and w.check.calls == [(4, JUDGE, None)]
+    assert w.gaps.states == [(4, "stuck")] and out["stuck"] == [4]
+
+
+def test_a_tune_that_predates_the_last_book_does_not_make_a_missing_gap_stuck():
+    class TuneElsewhere(FakeTune):
+        """Measured, but over a set that did not cover gap 4."""
+
+        def __call__(self, *args, **kwargs):
+            self.calls.append(args)
+            return dict(self.result)
+
+    w = World([gap(4, book_attempts=3, tune_attempts=2, tuned_after_book=False)])
+    w.tune = TuneElsewhere(w.gaps, REJECTED)
+    out = w()
+    assert w.check.calls == [] and w.gaps.states == [] and out["stuck"] == []
+
+
 def test_a_misranked_gap_is_stuck_after_three_tunes():
     w = World([gap(4, diagnosis="misranked", tune_attempts=2)])
     out = w()
@@ -311,6 +339,17 @@ def test_a_rejected_tune_with_an_exhausted_budget_decides_only_what_was_rechecke
               {**REJECTED, "budget_exhausted": True})
     out = w()
     # Gap 4 was decided under V and needs no call; gap 5 waits for its recheck.
+    assert w.check.calls == []
+    assert w.gaps.states == [(4, "stuck")] and out["budget_exhausted"] is True
+
+
+def test_a_budget_spent_before_the_stage_rechecks_nothing_and_decides_what_it_can():
+    # The cycle runs the stage with judging disabled after an earlier stage
+    # spent the budget (M7): no recheck is started, none can be judged.
+    w = World([gap(4, book_attempts=3, rechecked_config=V, tuned_after_book=True),
+               gap(5, book_attempts=3)], REJECTED)
+    w.budget = LlmBudget(Ledger(), "c9", 0)
+    out = w()
     assert w.check.calls == []
     assert w.gaps.states == [(4, "stuck")] and out["budget_exhausted"] is True
 

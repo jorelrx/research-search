@@ -172,6 +172,15 @@ class GrowthBookRepository:
                 " ORDER BY created_at, book_id").fetchall()
         return [(r[0], r[1]) for r in rows]
 
+    def incomplete_books(self) -> list[int]:
+        with connect() as connection:
+            rows = connection.execute(
+                "SELECT g.book_id FROM growth_book g"
+                " LEFT JOIN ingestion i ON i.book_id = g.book_id"
+                " WHERE i.book_id IS NULL OR i.stage <> 'completed' OR i.status <> 'ok'"
+                " ORDER BY g.book_id").fetchall()
+        return [r[0] for r in rows]
+
     def set_mind_phase(self, book_id: int, phase: str) -> None:
         with connect() as connection:
             connection.execute("UPDATE growth_book SET mind_phase = %s WHERE book_id = %s",

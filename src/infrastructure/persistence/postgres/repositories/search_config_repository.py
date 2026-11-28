@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from psycopg.types.json import Jsonb
 
-from domain.retrieval.search_config import SearchConfig, SearchParams
+from domain.retrieval.search_config import SearchConfig, SearchParams, superseded
 from infrastructure.persistence.postgres.connection import connect
 
 _COLUMNS = "version, params, created_at, origin, active, measures, activated_at"
@@ -50,9 +50,13 @@ class SearchConfigRepository:
             return _active(connection)
 
     def add(self, params: SearchParams, origin: str, active: bool,
-            measures: dict) -> SearchConfig:
+            measures: dict, expected_active: int | None = None) -> SearchConfig:
         with connect() as connection:
             connection.execute(_LOCK)
+            if active and expected_active is not None:
+                current = _active(connection)
+                if current is None or current.version != expected_active:
+                    active, measures = False, superseded(measures)
             if active:
                 connection.execute(
                     "UPDATE search_config SET active = false WHERE active")

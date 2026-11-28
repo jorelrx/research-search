@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 
-from domain.retrieval.search_config import SearchParams
+from domain.retrieval.search_config import ACTIVE_CHANGED, SearchParams
 from infrastructure.persistence.postgres.connection import connect
 from infrastructure.persistence.postgres.repositories.search_config_repository import (
     SearchConfigRepository,
@@ -47,6 +47,18 @@ def test_adding_an_active_config_deactivates_the_previous(repo):
     assert two.version == 2 and repo.active().version == 2 and not repo.get(1).active
     assert repo.get(2).measures == {"net_wins": 4}
     assert repo.get(2).activated_at is not None
+
+
+def test_an_accepted_tune_activates_only_while_the_version_it_beat_is_active(repo):
+    repo.ensure_initial(P1)
+    two = repo.add(P2, "growth", True, {"accepted": True, "reasons": []}, expected_active=1)
+    assert two.active and repo.active().version == 2
+    # Version 1 is no longer the active one: the tune that beat it stays inactive.
+    three = repo.add(replace(P1, rrf_k=90), "growth", True,
+                     {"accepted": True, "reasons": []}, expected_active=1)
+    assert not three.active and repo.active().version == 2
+    assert three.measures == {"accepted": False, "reasons": [ACTIVE_CHANGED]}
+    assert repo.get(3).measures == three.measures and repo.get(3).activated_at is None
 
 
 def test_a_rejected_config_is_recorded_inactive(repo):

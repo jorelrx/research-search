@@ -1,6 +1,8 @@
 """Gaps: clusters of bad searches. Implements `domain.growth.ports.GapStore`."""
 from __future__ import annotations
 
+from datetime import date
+
 from psycopg.types.json import Jsonb
 
 from domain.growth.gaps import GapCentroid, GapQuestion, GapSummary, gap_priority
@@ -20,7 +22,8 @@ _REOPEN_SET = """
     diagnosis = CASE origin WHEN 'user' THEN 'missing' END,
     diagnosed_at = CASE origin WHEN 'user' THEN now() END,
     evidence = '{}', book_attempts = 0, tune_attempts = 0, rechecked_config = NULL,
-    closed_at = NULL, updated_at = now()"""
+    last_book_at = NULL, last_tune_at = NULL, tune_counted_config = NULL,
+    tune_counted_day = NULL, closed_at = NULL, updated_at = now()"""
 
 _SUMMARY = """
     SELECT g.id, g.origin, g.state, g.diagnosis, g.label, g.created_at, g.book_attempts,
@@ -29,7 +32,8 @@ _SUMMARY = """
          JOIN search_log l ON l.id = q.search_id WHERE q.gap_id = g.id),
       EXISTS (SELECT 1 FROM gap_question q JOIN search_feedback f ON f.search_id = q.search_id
               WHERE q.gap_id = g.id),
-      g.rechecked_config
+      g.rechecked_config,
+      g.last_tune_at IS NOT NULL AND (g.last_book_at IS NULL OR g.last_tune_at > g.last_book_at)
     FROM gap g WHERE {where}"""
 
 
@@ -37,7 +41,7 @@ def _summaries(where: str, params: tuple = ()) -> list[GapSummary]:
     with connect() as connection:
         rows = connection.execute(_SUMMARY.format(where=where), params).fetchall()
     summaries = [GapSummary(r[0], r[1], r[2], r[3], r[4], r[8], r[9], r[5], r[6], r[7],
-                            r[10]) for r in rows]
+                            r[10], r[11]) for r in rows]
     return sorted(summaries, key=gap_priority)
 
 
@@ -149,8 +153,9 @@ class GapRepository:
                     return connection.execute(
                         "SELECT book_attempts FROM gap WHERE id = %s", (gap_id,)).fetchone()[0]
             return connection.execute(
-                "UPDATE gap SET book_attempts = book_attempts + 1, updated_at = now() "
-                "WHERE id = %s RETURNING book_attempts", (gap_id,)).fetchone()[0]
+                "UPDATE gap SET book_attempts = book_attempts + 1, last_book_at = now(), "
+                "updated_at = now() WHERE id = %s RETURNING book_attempts",
+                (gap_id,)).fetchone()[0]
 
     def list(self, state: str | None, limit: int) -> list[dict]:
         with connect() as connection:
@@ -204,15 +209,23 @@ class GapRepository:
                 "SELECT tune_attempts FROM gap WHERE id = %s", (gap_id,)).fetchone()
         return row[0] if row else 0
 
-    def add_tune_attempt(self, gap_ids: list[int]) -> None:
-        """Counts one tune run for each given gap. The caller passes the run's
+    def add_tune_attempt(self, gap_ids: list[int], version: int, day: date) -> None:
+        """Counts one tune run for each given gap, at most one per (version,
+        day); `last_tune_at` moves on every run. The caller passes the run's
         targets only, never the whole measured set."""
         if not gap_ids:
             return
         with connect() as connection:
             connection.execute(
-                "UPDATE gap SET tune_attempts = tune_attempts + 1, updated_at = now() "
-                "WHERE id = ANY(%s)", (list(gap_ids),))
+                """
+                UPDATE gap SET
+                  tune_attempts = tune_attempts + CASE
+                    WHEN tune_counted_config = %(version)s AND tune_counted_day = %(day)s
+                    THEN 0 ELSE 1 END,
+                  tune_counted_config = %(version)s, tune_counted_day = %(day)s,
+                  last_tune_at = now(), updated_at = now()
+                WHERE id = ANY(%(ids)s)""",
+                {"version": version, "day": day, "ids": list(gap_ids)})
 
     def set_rechecked(self, gap_id: int, version: int) -> None:
         with connect() as connection:

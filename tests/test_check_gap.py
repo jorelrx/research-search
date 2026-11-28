@@ -28,13 +28,9 @@ def question(search_id: int, text: str, feedback: str | None = None) -> GapQuest
 
 
 class FakeGaps:
-    def __init__(self, questions, tune_attempts=None):
+    def __init__(self, questions):
         self._questions = questions
-        self._tune_attempts = dict(tune_attempts or {})
         self.states = []
-
-    def tune_attempts(self, gap_id):
-        return self._tune_attempts.get(gap_id, 0)
 
     def questions(self, gap_id):
         assert gap_id == GAP
@@ -120,10 +116,10 @@ class CountingLedger:
         self.n += 1
 
 
-def check_gap(questions, search=None, tune_attempts=None):
+def check_gap(questions, search=None):
     log = FakeLog()
     search = search or FakeSearch()
-    gaps, books = FakeGaps(questions, tune_attempts), FakeBooks()
+    gaps, books = FakeGaps(questions), FakeBooks()
     use_case = CheckGap(gaps, books, search, RecordSearch(log), log,
                         JudgeSample(log, FakePassages()))
     return use_case, gaps, books, log, search
@@ -235,15 +231,9 @@ def test_a_quota_failure_defers_the_check_and_stops_the_job():
     assert books.counted == [False]
 
 
-def test_settle_waits_for_a_tune_at_the_limit():
-    use_case, gaps, *_ = check_gap([])
-    assert use_case.settle(GAP, 3, 3) == "open" and gaps.states == []
-
-
-def test_settle_is_stuck_at_the_limit_after_a_tune():
-    use_case, gaps, *_ = check_gap([], tune_attempts={GAP: 1})
-    assert use_case.settle(GAP, 2, 3) == "open" and use_case.settle(GAP, 3, 3) == "stuck"
-    assert gaps.states == [(GAP, "stuck")]
+def test_a_check_never_makes_a_gap_stuck():
+    # Only the tune stage does, after a tune on the corpus the last book left.
+    assert not hasattr(CheckGap, "settle")
 
 
 def test_a_check_without_an_attempt_records_no_attempt():

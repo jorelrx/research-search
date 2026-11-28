@@ -7,10 +7,12 @@ the next cycle. One LLM budget serves the whole cycle, keyed by the cycle's
 job id, and so do the judge (built once) and the followups the cycle queues.
 
 An exhausted budget is not a failure (D-b): the stage that hit it returns
-`budget_exhausted`, the cycle notes it and runs no later stage. The diagnosis
-leaves the last `GROW_RESERVE` calls to the grow stage and reports `reserved`
-when it stops there: not exhaustion, so the grow stage runs; an exhausted grow
-stage skips the tune. Either way the
+`budget_exhausted`, the cycle notes it and skips every later stage but the
+tune, which still runs with judging disabled (`tune_judge_calls = 0` for that
+run): it measures, accepts or rejects on what is already judged, and settles
+the gaps it can without a call. The diagnosis leaves the last `GROW_RESERVE`
+calls to the grow stage and reports `reserved` when it stops there: not
+exhaustion, so the grow stage runs. Either way the
 last act queues a `growth_mind` job, so it runs after the day's ingests and
 followups; an exception (quota, cancellation) fails the job before that.
 """
@@ -95,8 +97,13 @@ class RunGrowthCycle:
             (STAGES[4], "grow",
              lambda: grow_books(gs, self.librarian_factory(gs), self.inventor_factory(gs),
                                 judge, budget, number)),
-            (STAGES[5], "tune", lambda: tune_gaps(gs, judge, budget, budget.cycle_id)),
         ]
+
+        def tune_stage() -> dict:
+            # With the budget spent by an earlier stage the tune still
+            # measures and decides on what is already judged: no judge call.
+            tune_gs = replace(gs, tune_judge_calls=0) if "note" in result else gs
+            return tune_gaps(tune_gs, judge, budget, budget.cycle_id)
 
         self.progress.plan(list(STAGES))
         result: dict = {"cycle": number}
@@ -107,6 +114,11 @@ class RunGrowthCycle:
                 self.progress.note(BUDGET_EXHAUSTED)
                 result["note"] = BUDGET_EXHAUSTED
                 break
+        with self._stage(STAGES[5]):
+            result["tune"] = tune_stage()
+        if result["tune"].get("budget_exhausted") and "note" not in result:
+            self.progress.note(BUDGET_EXHAUSTED)
+            result["note"] = BUDGET_EXHAUSTED
         result["budget"] = {"limit": budget.limit, "used": budget.used()}
         if not self.jobs.list_jobs(1, state=JobState.QUEUED, kind=JobKind.GROWTH_MIND):
             result["mind_job_id"] = self.jobs.enqueue(

@@ -1,6 +1,8 @@
 """GapRepository against the throwaway instance (ACERVO_VERSION=0.0.98)."""
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 import pytest
 
 from domain.growth.records import Feedback, Hit, Judgement, SearchRecord
@@ -13,6 +15,7 @@ from infrastructure.persistence.postgres.repositories.search_log_repository impo
 pytestmark = pytest.mark.live
 
 P = "test-growth "
+DAY = date(2026, 11, 28)
 
 
 def _clean():
@@ -207,15 +210,50 @@ def test_tune_attempts_count_and_reopen_resets_them(repos):
     log, gaps = repos
     g = _gap(log, gaps, "ta", "misranked")
     assert gaps.tune_attempts(g) == 0 and gaps.tune_attempts(-1) == 0
-    gaps.add_tune_attempt([g])
-    gaps.add_tune_attempt([g])
-    gaps.add_tune_attempt([])
+    gaps.add_tune_attempt([g], 2, DAY)
+    gaps.add_tune_attempt([g], 3, DAY)
+    gaps.add_tune_attempt([], 4, DAY)
     assert gaps.tune_attempts(g) == 2
     assert gaps.get(g)["tune_attempts"] == 2
     assert next(s for s in gaps.measured(("diagnosed",)) if s.id == g).tune_attempts == 2
     gaps.set_state(g, "stuck")
     assert gaps.reopen(g)
     assert gaps.tune_attempts(g) == 0
+    # Reopened, the same (version, day) counts again.
+    gaps.add_tune_attempt([g], 3, DAY)
+    assert gaps.tune_attempts(g) == 1
+
+
+def test_one_tune_attempt_per_gap_per_version_and_day(repos):
+    log, gaps = repos
+    g = _gap(log, gaps, "td", "misranked")
+    gaps.add_tune_attempt([g], 2, DAY)
+    gaps.add_tune_attempt([g], 2, DAY)                    # a manual tune, same day
+    assert gaps.tune_attempts(g) == 1
+    gaps.add_tune_attempt([g], 2, DAY + timedelta(days=1))
+    gaps.add_tune_attempt([g], 3, DAY + timedelta(days=1))
+    assert gaps.tune_attempts(g) == 3
+
+
+def test_tuned_after_book_needs_a_tune_after_the_last_book_attempt(repos):
+    log, gaps = repos
+    g = _gap(log, gaps, "tb", "missing")
+
+    def summary():
+        return next(s for s in gaps.measured(("diagnosed",)) if s.id == g)
+
+    assert summary().tuned_after_book is False
+    gaps.add_book_attempt(g)
+    gaps.add_tune_attempt([g], 2, DAY)
+    assert summary().tuned_after_book is True
+    gaps.add_book_attempt(g)                              # the tune now predates the book
+    assert summary().tuned_after_book is False
+    # The same (version, day) counts no attempt, but the tune ran on the new corpus.
+    gaps.add_tune_attempt([g], 2, DAY)
+    assert summary().tuned_after_book is True and summary().tune_attempts == 1
+    gaps.set_state(g, "stuck")
+    assert gaps.reopen(g)
+    assert next(s for s in gaps.measured(("open",)) if s.id == g).tuned_after_book is False
 
 
 def test_a_gap_outside_the_targets_keeps_zero_tune_attempts(repos):
@@ -226,7 +264,7 @@ def test_a_gap_outside_the_targets_keeps_zero_tune_attempts(repos):
     measured = {s.id for s in gaps.measured(("diagnosed",))}
     assert {zero, one} <= measured                    # both are covered by the measurement
     # a tune run bumps only the targets, never the measured set
-    gaps.add_tune_attempt([t.id for t in gaps.tune_targets() if t.id in (zero, one)])
+    gaps.add_tune_attempt([t.id for t in gaps.tune_targets() if t.id in (zero, one)], 2, DAY)
     assert gaps.tune_attempts(zero) == 0 and gaps.tune_attempts(one) == 1
 
 

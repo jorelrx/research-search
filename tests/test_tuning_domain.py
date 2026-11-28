@@ -7,12 +7,12 @@ from datetime import datetime
 import pytest
 
 from domain.evaluation.tuning import (MeasureQuestion, Scored, acceptance, compare, family, grid,
-                                      is_hit, rank_scored, distance)
+                                      gold_rejection, is_hit, rank_scored, distance)
 from domain.growth.gaps import GapSummary, stuck_after_tune, waiting_for_tune
 from domain.growth.records import SEARCH_ORIGINS, TRAFFIC_ORIGINS
 from domain.growth.settings import GrowthSettings
 from domain.jobs.job import JobKind
-from domain.retrieval.search_config import SearchParams
+from domain.retrieval.search_config import MAX_WEIGHT, SearchParams
 
 ACTIVE = SearchParams.of(("dense", "lexical"), {"dense": 1.0, "sparse": 1.0, "lexical": 1.2},
                          60, 0.05, 12)
@@ -86,9 +86,17 @@ def test_phase_three_vocabulary_and_settings():
 def test_stuck_after_tune_needs_a_tune_and_the_book_limit():
     g = lambda **kw: GapSummary(4, "demand", "diagnosed", kw.pop("diagnosis", "missing"), "", 1, False,
                                 datetime(2026, 11, 1), kw.pop("books", 3), **kw)
-    assert not stuck_after_tune(g(tune_attempts=0), 3) and stuck_after_tune(g(tune_attempts=1), 3)
-    assert not stuck_after_tune(g(books=2, tune_attempts=1), 3)
+    assert not stuck_after_tune(g(tune_attempts=0), 3)
+    assert stuck_after_tune(g(tune_attempts=1, tuned_after_book=True), 3)
+    assert not stuck_after_tune(g(books=2, tune_attempts=1, tuned_after_book=True), 3)
     assert stuck_after_tune(g(diagnosis="misranked", books=0, tune_attempts=3), 3)
+    assert not stuck_after_tune(g(diagnosis="misranked", books=0, tune_attempts=2), 3)
+
+
+def test_a_tune_that_predates_the_last_book_does_not_make_a_missing_gap_stuck():
+    g = GapSummary(4, "demand", "diagnosed", "missing", "", 1, False, datetime(2026, 11, 1), 3,
+                   tune_attempts=2, tuned_after_book=False)
+    assert waiting_for_tune(g, 3) and not stuck_after_tune(g, 3)
 
 
 def test_acceptance_with_one_sided_none_is_a_caller_bug():
@@ -121,3 +129,44 @@ def test_waiting_for_tune_is_a_missing_gap_at_the_book_limit():
     assert waiting_for_tune(g(), 3) and waiting_for_tune(g(books=5), 3)
     assert not waiting_for_tune(g(books=2), 3)
     assert not waiting_for_tune(g(diagnosis="misranked"), 3)
+
+
+# The pairwise gold guard (final review, finding 1): the family degradation
+# tables of two different families never compare a candidate with the active.
+
+def test_a_candidate_that_loses_more_gold_top1_than_it_gains_is_rejected():
+    active = {"g1": 1, "g2": 1, "g3": 2}
+    ok, reasons = acceptance(5, 3, 0, 0, [], active, {"g1": 2, "g2": 2, "g3": 1})
+    assert not ok and "gold top-1 lost: 2 lost, 1 gained" in reasons
+    # Lost g1, gained g3: even, and the MRR is unchanged.
+    assert acceptance(5, 3, 0, 0, [], active, {"g1": 2, "g2": 1, "g3": 1}) == (True, [])
+
+
+def test_a_candidate_whose_gold_mrr_drops_beyond_the_tolerance_is_rejected():
+    active = {"g1": 1, "g2": 2}                                      # mrr 0.75
+    assert acceptance(5, 3, 0, 0, [], active, {"g1": 1, "g2": 3}) == (
+        False, ["gold mrr dropped: 0.667 < 0.750"])
+    # Within 0.01 of the active's: not a drop.
+    many = {f"g{i}": 2 for i in range(60)}
+    assert acceptance(5, 3, 0, 0, [], many, {**many, "g0": 3}) == (True, [])
+
+
+def test_an_empty_gold_set_passes_the_gold_guard():
+    assert acceptance(3, 3, None, None, [], {}, {}) == (True, [])
+    assert gold_rejection(None, None, {}, {}) == []
+
+
+def test_the_gold_reasons_come_between_the_degradation_and_the_closed_gaps():
+    ok, reasons = acceptance(1, 3, 0, 2, ["q:x"], {"g1": 1}, {"g1": None})
+    assert not ok
+    assert reasons == ["net wins 1 < 3", "degradation 2 > 0",
+                       "gold top-1 lost: 1 lost, 0 gained",
+                       "gold mrr dropped: 0.000 < 1.000",
+                       "closed gap questions lost: q:x"]
+    assert gold_rejection(0, 2, {"g1": 1}, {"g1": None}) == reasons[1:4]
+
+
+def test_grid_weights_never_go_above_the_validate_maximum():
+    high = SearchParams.of(("dense", "lexical"), {"dense": 9.9, "lexical": 1.0}, 60, 0.05, 12)
+    assert max(p.weight_map()["dense"] for p in grid(high)) == MAX_WEIGHT == 10.0
+    assert all(not p.validate() for p in grid(high))

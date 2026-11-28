@@ -7,9 +7,9 @@ In order, each step reading the state the previous one left:
    holds no slot and would stay pending for ever: its followup is queued
    again (`swept`), at most `MAX_SWEEPS` times, then the attempt ends
    `error`. Then every completed attempt whose gap check was deferred is
-   checked again before any book is chosen; a gap still open after it is
-   settled (`CheckGap.settle`: `stuck` at `max_book_attempts` only once a
-   tune has run for it, else it waits for the tune stage). A gap whose
+   checked again before any book is chosen; a gap still open after it
+   stays open (at `max_book_attempts` only the tune stage makes it stuck,
+   after a tune that ran after its last book attempt). A gap whose
    check is deferred again gets no new book this cycle (the book already in
    may close it), unless that check has now been deferred `MAX_DEFERRALS` times: the
    attempt is checked `deferred_out` and the gap is no longer held (not
@@ -19,11 +19,16 @@ In order, each step reading the state the previous one left:
 1. **Slots**: the daily limit, less today's growth books and the growth
    ingests still pending (a second cycle on the same day sees the first one's).
 2. **Demand**: each gap of the queue (user gaps first) gets a shortlist and a
-   choice. A gap at `max_book_attempts` gets none: it waits for a real check
-   and its settle (or the tune), never a book past the max; a missing one
-   there that has had no tune yet is listed in `awaiting_tune` (E-j). No candidate spends a book
-   attempt (D-c); a book search that failed (an outage) spends none and the
-   gap waits. A user gap takes no slot.
+   choice. A gap at `max_book_attempts` gets none: it waits for the tune
+   stage, never a book past the max; a missing one there with no tune since
+   its last book attempt is listed in `awaiting_tune` (E-j). No candidate
+   spends a book attempt (D-c), and leaves the gap open even at the limit; a
+   book search that failed (an outage) spends none and the gap waits. A user
+   gap takes no slot.
+
+The result lists `incomplete_books`: growth books whose ingestion has not
+completed. They stay excluded as candidates, but the measurement set and the
+diagnosis only read books whose ingestion completed.
 3. **Citation** (6.7.1), only when a slot is left and no counted book was
    launched: the most quoted author the acervo does not hold, by an author
    search; an author Gutendex holds nothing of is skipped for good (never
@@ -105,11 +110,14 @@ class GrowBooks:
     def __call__(self, gs: GrowthSettings, librarian: Librarian, inventor: QuestionInventor,
                  judge: RelevanceJudge, budget: LlmBudget, cycle_number: int) -> dict:
         out: dict = {"swept": 0, "rechecked": 0, "deferred_out": [], "launched": [],
-                     "no_candidate": [], "stuck": [], "failed": 0, "citation": None,
-                     "invented": None, "awaiting_tune": []}
+                     "no_candidate": [], "failed": 0, "citation": None,
+                     "invented": None, "awaiting_tune": [],
+                     # In the acervo, so never chosen again, but outside the
+                     # measurement and the diagnosis until their ingest completes.
+                     "incomplete_books": self.books.incomplete_books()}
         try:
             self._sweep(out)
-            deferred = self._recheck(gs, judge, budget, out)
+            deferred = self._recheck(judge, budget, out)
             slots = max(0, gs.daily_limit - self.books.counted_on(self.today())
                         - self.books.pending_counted())
             slots, counted = self._demand(gs, librarian, budget, slots, deferred, out)
@@ -153,7 +161,7 @@ class GrowBooks:
             self.launch.follow_again(attempt)
             out["swept"] += 1
 
-    def _recheck(self, gs: GrowthSettings, judge: RelevanceJudge, budget: LlmBudget,
+    def _recheck(self, judge: RelevanceJudge, budget: LlmBudget,
                  out: dict) -> set[int]:
         """The gaps whose check is still deferred (their attempt stays unchecked)."""
         deferred: set[int] = set()
@@ -173,16 +181,6 @@ class GrowBooks:
                     out["deferred_out"].append(attempt.gap_id)
                 else:
                     deferred.add(attempt.gap_id)
-                continue
-            if check["outcome"] != "open":
-                continue
-            # Read now: an earlier recheck may have settled this gap already.
-            summary = next((g for g in self.gaps.queue() if g.id == attempt.gap_id), None)
-            if summary is None:
-                continue
-            if self.check_gap.settle(attempt.gap_id, summary.book_attempts,
-                                     gs.max_book_attempts) == "stuck":
-                out["stuck"].append(attempt.gap_id)
         return deferred
 
     def _demand(self, gs: GrowthSettings, librarian: Librarian, budget: LlmBudget,
@@ -194,8 +192,9 @@ class GrowBooks:
         streak = 0
         for gap in queue:
             self.progress.detail(gap.label[:60])
-            if waiting_for_tune(gap, gs.max_book_attempts) and gap.tune_attempts == 0:
-                # E-j: books are spent; only the tune stage can still help.
+            if waiting_for_tune(gap, gs.max_book_attempts) and not gap.tuned_after_book:
+                # E-j: books are spent; only a tune on the corpus the last
+                # book left can still help (or make the gap stuck).
                 out["awaiting_tune"].append(gap.id)
                 self.progress.advance()
                 continue
@@ -243,21 +242,19 @@ class GrowBooks:
             lambda: self.choose_book.pick(librarian, budget, questions, found.candidates))
         origin = book_origin_of(gap.origin)
         if choice is None:
-            self._no_candidate(gap, origin, terms, gs, out)
+            self._no_candidate(gap, origin, terms, out)
             return "no_candidate"
         self.launch(choice, origin, gap.id, budget.cycle_id, questions)
         out["launched"].append(choice.candidate.book_id)
         return "launched"
 
-    def _no_candidate(self, gap: GapSummary, origin: str, terms: list[str],
-                      gs: GrowthSettings, out: dict) -> None:
-        """D-c: no candidate spends a book attempt, so the gap cannot spin forever."""
+    def _no_candidate(self, gap: GapSummary, origin: str, terms: list[str], out: dict) -> None:
+        """D-c: no candidate spends a book attempt, so the gap cannot spin
+        forever; at the limit it waits for the tune stage, still open."""
         self.books.start_attempt(Attempt(gap.id, None, origin, "no_candidate",
                                          f"no candidate for terms: {', '.join(terms)}"))
-        attempts = self.gaps.add_book_attempt(gap.id)
+        self.gaps.add_book_attempt(gap.id)
         out["no_candidate"].append(gap.id)
-        if self.check_gap.settle(gap.id, attempts, gs.max_book_attempts) == "stuck":
-            out["stuck"].append(gap.id)
 
     def _citation(self, librarian: Librarian, budget: LlmBudget, out: dict) -> dict:
         authors = cited_authors(self.citations.quoted_counts(),

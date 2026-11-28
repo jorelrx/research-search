@@ -13,6 +13,10 @@ missing verdicts count toward `deferred_out`; budget and quota never do.
 
 Without an attempt (`attempt_id=None`: the tune stage rechecking a gap after
 a new search configuration) nothing is recorded on any attempt, in no branch.
+
+A check closes a gap, never makes it stuck: a missing gap whose books are
+spent stays open, and only the tune stage makes it stuck, after a tune that
+ran after its last book attempt (`TuneGaps`, `stuck_after_tune`).
 """
 from __future__ import annotations
 
@@ -100,16 +104,3 @@ class CheckGap:
         if exhausted:
             out["budget_exhausted"] = True
         return out
-
-    def settle(self, gap_id: int, book_attempts: int, max_book_attempts: int) -> str:
-        """What an open gap becomes after a book did not close it.
-
-        Below `max_book_attempts`: `open`, the next book may close it. At the
-        limit: `stuck` only once a search tune has run for the gap
-        (`tune_attempts >= 1`); before that it stays `open`, waiting for the
-        tune stage (T5), which settles it after the tune.
-        """
-        if book_attempts >= max_book_attempts and self.gaps.tune_attempts(gap_id) >= 1:
-            self.gaps.set_state(gap_id, "stuck")
-            return "stuck"
-        return "open"

@@ -8,9 +8,11 @@ diagnosed, misranked, or missing with at least one book attempt). Then:
 2. **The concept route** (`ConceptRoute`) over the same targets: a misranked
    gap the concept route already reaches queues one `resolve_concepts`.
 3. **The settle** (E-i), only when the tune measured (Q5): the targets are
-   read again (their `tune_attempts` just changed), and each one that
-   `stuck_after_tune` (books spent and a tune run, or a misranked gap tuned
-   `MAX_TUNE_ATTEMPTS` times) is decided under the **active** search
+   read again (their tune marks just changed), and each one that
+   `stuck_after_tune` (a missing gap with its books spent and a tune that
+   ran after its last book attempt — never one from before it — or a
+   misranked gap tuned `MAX_TUNE_ATTEMPTS` times; the store counts at most
+   one tune attempt per version and day) is decided under the **active** search
    configuration, whether this run's candidate was accepted or not. A gap
    is made `stuck` only after a recheck that decided under the active
    version (`rechecked_config`): one not rechecked under it yet is rechecked
@@ -24,8 +26,8 @@ A tune that failed in any other way than quota or cancellation (a failed
 capture returns `measured: False`; an unexpected error is caught here) never
 fails the stage and changes no gap. A recheck that fails the same way is
 counted in `failed` and the next gap is settled. `AnnotatorUnavailable` and
-`JobCancelled` rise. Running out of budget, in the tune or in a recheck,
-ends the stage with `budget_exhausted`.
+`JobCancelled` rise. Running out of budget, before the stage, in the tune or
+in a recheck, ends the stage with `budget_exhausted`.
 """
 from __future__ import annotations
 
@@ -67,7 +69,9 @@ class TuneGaps:
         out["tune"] = self._tune(gs, judge, budget, run_id)
         out["concepts"] = replace(self.concept_route, progress=self.progress)(
             targets, gs.diagnose_questions)
-        exhausted = bool(out["tune"].get("budget_exhausted"))
+        # A budget already spent (the cycle runs this stage with judging off
+        # after an earlier stage exhausted it) starts no recheck either.
+        exhausted = bool(out["tune"].get("budget_exhausted")) or budget.remaining() == 0
         if out["tune"].get("measured"):
             exhausted = self._settle(gs, judge, budget, exhausted, out) or exhausted
         if exhausted:

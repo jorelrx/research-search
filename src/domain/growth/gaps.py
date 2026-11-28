@@ -71,6 +71,9 @@ class GapSummary:
     # The search_config version the tune stage last rechecked the gap under
     # to a decision (closed or open); None: never.
     rechecked_config: int | None = None
+    # A tune ran after the gap's last book attempt, so on the corpus that
+    # book left (False: never tuned, or only before the last book).
+    tuned_after_book: bool = False
 
 
 MAX_TUNE_ATTEMPTS = 3
@@ -82,9 +85,12 @@ def waiting_for_tune(g: GapSummary, max_book_attempts: int) -> bool:
 
 
 def stuck_after_tune(g: GapSummary, max_book_attempts: int) -> bool:
-    return g.tune_attempts >= 1 and (
-        waiting_for_tune(g, max_book_attempts)
-        or (g.diagnosis == "misranked" and g.tune_attempts >= MAX_TUNE_ATTEMPTS))
+    """May the tune stage make the gap stuck (after a recheck)? A missing gap
+    once its books are spent and a tune ran after the last of them; a
+    misranked one after `MAX_TUNE_ATTEMPTS` tunes."""
+    if g.diagnosis == "missing":
+        return waiting_for_tune(g, max_book_attempts) and g.tuned_after_book
+    return g.diagnosis == "misranked" and g.tune_attempts >= MAX_TUNE_ATTEMPTS
 
 
 @dataclass(frozen=True)

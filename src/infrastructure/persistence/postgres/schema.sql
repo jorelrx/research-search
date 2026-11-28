@@ -811,6 +811,14 @@ ALTER TABLE gap ADD COLUMN IF NOT EXISTS tune_attempts INTEGER NOT NULL DEFAULT 
 -- The search_config version the tune stage last rechecked the gap under to a
 -- decision (closed or open); NULL: never. No FK, like `config_version`.
 ALTER TABLE gap ADD COLUMN IF NOT EXISTS rechecked_config INTEGER;
+-- When the gap's last book attempt and last tune were counted: a missing gap
+-- is stuck only after a tune that ran after its last book.
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS last_book_at TIMESTAMPTZ;
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS last_tune_at TIMESTAMPTZ;
+-- The (active version, local day) of the last tune attempt counted: at most
+-- one per gap per pair.
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS tune_counted_config INTEGER;
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS tune_counted_day DATE;
 
 CREATE TABLE IF NOT EXISTS schema_version (
   version     TEXT PRIMARY KEY,

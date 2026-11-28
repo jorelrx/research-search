@@ -315,3 +315,18 @@ def test_a_failure_without_a_message_is_named_by_its_type():
         _measure(hydrator=_Silent()).replay(
             DENSE, [MeasureQuestion("q:n", "n", "served", norm="n")],
             {"q:n": {"dense": _rows([1])}})
+
+
+def test_the_container_measures_and_diagnoses_only_completed_books():
+    """A book row exists from stage 3 on, before its vectors: the measurement
+    set and the diagnosis read the completed ones; candidate exclusion keeps
+    every book row (Fase 2, parked)."""
+    import inspect
+    import re
+
+    import presentation.container as container
+
+    source = re.sub(r"\s+", " ", inspect.getsource(container.build))
+    assert "TuneMeasure( gold=gold_files, book_ids=books.completed_ids," in source
+    assert "DiagnoseGaps(gaps=gaps, search=search_acervo, book_ids=books.completed_ids)" in source
+    assert "ChooseBook(finder=GutendexFinder(discover_books), ingested=books.all_ids" in source

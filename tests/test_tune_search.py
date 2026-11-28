@@ -11,7 +11,7 @@ targets at the time of the run.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
@@ -26,10 +26,12 @@ from domain.growth.gaps import GapSummary
 from domain.growth.records import Judgement, passage_key
 from domain.growth.settings import GrowthSettings
 from domain.retrieval.passage import Passage
-from domain.retrieval.search_config import SearchConfig, SearchParams
+from domain.retrieval.search_config import (ACTIVE_CHANGED, SearchConfig, SearchParams,
+                                            superseded)
 from shared.contracts.progress import NullProgress
 from shared.exceptions import AnnotatorUnavailable, JobCancelled
 
+TODAY = date(2026, 11, 28)
 P = SearchParams.of(("dense", "lexical"), {"dense": 1.0, "lexical": 1.0}, 60, 0.05, 12)
 BEST = SearchParams.of(("dense", "lexical"), {"dense": 1.2, "lexical": 1.0}, 60, 0.05, 12)
 DENSE = SearchParams.of(("dense",), {"dense": 1.0, "lexical": 1.0}, 60, 0.05, 12)
@@ -106,10 +108,17 @@ class FakeMeasure:
 
 
 class FakeConfigs:
+    """`now_active`: the version another process activated meanwhile (None: no race)."""
+
     def __init__(self):
         self.added: list = []
+        self.expected: list = []
+        self.now_active: int | None = None
 
-    def add(self, params, origin, active, measures):
+    def add(self, params, origin, active, measures, expected_active=None):
+        self.expected.append(expected_active)
+        if active and self.now_active is not None and self.now_active != expected_active:
+            active, measures = False, superseded(measures)
         self.added.append((params, origin, active, measures))
         return SearchConfig(version=10 + len(self.added), params=params, origin=origin,
                             active=active, measures=measures)
@@ -138,12 +147,14 @@ class FakeGaps:
     def __init__(self, targets=()):
         self.targets = list(targets)
         self.tuned: list = []
+        self.tuned_under: list = []
 
     def tune_targets(self):
         return [_gap(i) for i in self.targets]
 
-    def add_tune_attempt(self, gap_ids):
+    def add_tune_attempt(self, gap_ids, version, day):
         self.tuned.append(list(gap_ids))
+        self.tuned_under.append((version, day))
 
 
 class FakeJudgeSearch:
@@ -197,7 +208,7 @@ class World:
         self.judge_search = judge_search or FakeJudgeSearch()
         kwargs = {"progress": progress} if progress is not None else {}
         self.tune = TuneSearch(measure, self.configs, self.active, self.judge_search,
-                               self.gaps, **kwargs)
+                               self.gaps, today=lambda: TODAY, **kwargs)
 
     def __call__(self, min_net_wins: int = 3, judge_calls: int = 15, limit: int = 50,
                  run_id: str = "r1") -> dict:
@@ -249,17 +260,76 @@ def test_a_rejected_candidate_is_recorded_inactive_with_its_reasons():
     assert (out["accepted"], out["measured"], out["version"]) == (False, True, 11)
 
 
-def test_only_the_best_candidate_gets_its_unjudged_passages_judged():
+def test_the_unjudged_passages_of_the_best_and_the_active_are_judged_together():
     qs = [gap_q(n) for n in "abcd"]
     verdicts = {**relevant("abc"), "d": {(1, "d"): "irrelevant"}}
     best_tops = {**wins("abc"), "q:d": [(1, "d"), (2, "n")]}
     # The active (and every other candidate) holds an unjudged passage too.
-    w = world(qs, verdicts, best_tops, active_tops={"q:d": [(3, "m")]})
+    w = world(qs, verdicts, best_tops, active_tops={"q:d": [(3, "m"), (2, "n")]})
     w()
 
     assert w.judge_search.calls == [(
-        "question d", {"tune": "r1", "config": BEST.to_dict(), "unjudged_only": True},
-        "tune", [(2, "n")])]
+        "question d", {"tune": "r1", "config": BEST.to_dict(), "active": P.to_dict(),
+                       "unjudged_only": True},
+        "tune", [(2, "n"), (3, "m")])]
+
+
+def test_both_serving_through_different_unjudged_passages_is_no_win():
+    # Judging only the best's passage would have made "a" the third win.
+    qs = [gap_q(n) for n in "abc"]
+    w = world(qs, relevant("bc"), {**wins("bc"), "q:a": [(1, "x")]},
+              active_tops={"q:a": [(2, "y")]},
+              judge_search=FakeJudgeSearch({(1, "x"): "relevant", (2, "y"): "relevant"}))
+    out = w(min_net_wins=3)
+
+    assert [c[3] for c in w.judge_search.calls] == [[(1, "x"), (2, "y")]]
+    [(params, _, active, measures)] = w.configs.added
+    assert params == BEST and measures["net_wins"] == 2
+    assert active is False and out["accepted"] is False
+
+
+def test_a_win_through_a_judged_passage_is_checked_against_the_actives_unjudged_one():
+    qs = [gap_q("a")]
+    w = world(qs, {"a": {(1, "x"): "relevant"}}, {"q:a": [(1, "x")]},
+              active_tops={"q:a": [(2, "y")]},
+              judge_search=FakeJudgeSearch({(2, "y"): "relevant"}))
+    w(min_net_wins=0)
+
+    assert w.judge_search.calls[0][3] == [(2, "y")]
+    [(_, _, _, measures)] = w.configs.added
+    assert measures["net_wins"] == 0
+
+
+def test_when_the_gold_already_rejects_the_best_no_judge_call_is_made():
+    qs = [gold_q("g1")] + [served_q(f"s{i}") for i in range(4)]
+    active = replayed(qs, ranks={"g1": 1})
+    best_tops = {f"q:s{i}": [(1, f"s{i}")] for i in range(4)}
+    # Two wins already judged make BEST the best; two unjudged could reach 3.
+    measure = FakeMeasure(qs, {f"s{i}": {(1, f"s{i}"): "relevant"} for i in range(2)}, [4], {
+        P.key(): active, BEST.key(): replayed(qs, best_tops, ranks={"g1": 3})},
+        default=active)
+    w = World(measure, [4], judge_search=FakeJudgeSearch(
+        {(1, f"s{i}"): "relevant" for i in range(4)}))
+    w(min_net_wins=3)
+
+    assert w.judge_search.calls == []
+    [(params, _, active_flag, measures)] = w.configs.added
+    assert params == BEST and active_flag is False and measures["judged"] == 0
+    assert "gold top-1 lost: 1 lost, 0 gained" in measures["reasons"]
+
+
+def test_an_accepted_tune_stays_inactive_when_the_active_changed_meanwhile():
+    qs = [gap_q(n) for n in "abc"]
+    w = world(qs, relevant("abc"), wins("abc"))
+    w.configs.now_active = 5                      # activated by hand during the run
+    out = w()
+
+    assert w.configs.expected == [2]
+    [(params, _, active, measures)] = w.configs.added
+    assert params == BEST and active is False
+    assert measures["accepted"] is False and measures["reasons"] == [ACTIVE_CHANGED]
+    assert out["accepted"] is False and w.active.invalidated == 0
+    assert w.gaps.tuned_under == [(2, TODAY)]
 
 
 def test_judging_stops_at_tune_judge_calls():
@@ -373,10 +443,10 @@ def test_a_failed_candidate_replay_records_nothing_and_counts_no_tune_attempt():
     assert w.configs.added == [] and w.gaps.tuned == []
 
 
-def test_a_failed_family_replay_after_judging_keeps_the_verdicts_and_counts_nothing(
-        monkeypatch):
+def test_a_failed_family_replay_judges_nothing_and_counts_nothing(monkeypatch):
     # With today's grid every family member was already replayed in step 3;
-    # a member outside it reaches the late failure path.
+    # a member outside it reaches the late failure path, which comes before
+    # any judging (the gold is decided first).
     outside = SearchParams.of(("dense", "lexical"), {"dense": 1.0, "lexical": 1.0}, 60,
                               0.05, 13)
     monkeypatch.setattr(tune_module, "family", lambda p: [p, outside])
@@ -387,8 +457,8 @@ def test_a_failed_family_replay_after_judging_keeps_the_verdicts_and_counts_noth
     out = w()
 
     assert out == {"ran": True, "captured": False, "error": "qdrant down",
-                   "accepted": False, "measured": False, "judged": 2}
-    assert len(w.judge_search.judged) == 2               # stored, and left stored
+                   "accepted": False, "measured": False}
+    assert w.judge_search.calls == []
     assert w.configs.added == [] and w.gaps.tuned == [] and w.active.invalidated == 0
 
 
@@ -399,6 +469,8 @@ def test_covered_gaps_get_one_tune_attempt_when_the_run_completes(accepted_wins)
     out = w()
 
     assert w.gaps.tuned == [[4, 7]]
+    # Counted under the version the run compared against, on the local day.
+    assert w.gaps.tuned_under == [(2, TODAY)]
     assert out["covered_gaps"] == [4, 7] and out["tuned_gaps"] == [4, 7]
 
 

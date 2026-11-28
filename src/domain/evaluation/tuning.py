@@ -4,12 +4,16 @@ from __future__ import annotations
 import itertools
 from dataclasses import dataclass, replace
 
-from domain.retrieval.search_config import SearchParams
+from domain.retrieval.search_config import MAX_WEIGHT, SearchParams
 
 WEIGHT_STEP = 0.2
 RRF_KS = (30, 60, 90)
 TOP = 8
 RELEVANT_MARKS = ("relevant", "client")
+# How far below the active's gold MRR a candidate may fall and still pass.
+GOLD_MRR_TOLERANCE = 0.01
+
+GoldRanks = dict[str, int | None]
 
 
 @dataclass(frozen=True)
@@ -48,7 +52,7 @@ def grid(active: SearchParams) -> list[SearchParams]:
                 # One list alone: neither its weight nor k changes its order.
                 keep(replace(active, strategies=subset))
                 continue
-            steps = [sorted({max(0.0, round(weights.get(n, 1.0) + d, 4))
+            steps = [sorted({min(MAX_WEIGHT, max(0.0, round(weights.get(n, 1.0) + d, 4)))
                              for d in (-WEIGHT_STEP, 0.0, WEIGHT_STEP)}) for n in subset]
             for k in ks:
                 for combo in itertools.product(*steps):
@@ -95,19 +99,51 @@ def compare(active_hits: dict[str, bool],
     return len(only_candidate) - len(only_active), only_candidate, only_active
 
 
-def acceptance(net: int, min_net_wins: int, degradation_active: int | None,
-               degradation_candidate: int | None,
-               closed_lost: list[str]) -> tuple[bool, list[str]]:
-    """Accepted when the net wins reach the minimum, the candidate degrades no
-    more than the active (an empty gold set gives None on both sides: not
-    worse) and no question of a closed gap is lost."""
+def _mrr(ranks: GoldRanks) -> float:
+    return sum(1 / r for r in ranks.values() if r) / len(ranks)
+
+
+def gold_rejection(degradation_active: int | None, degradation_candidate: int | None,
+                   active_ranks: GoldRanks, candidate_ranks: GoldRanks) -> list[str]:
+    """Every gold reason to reject the candidate; judging never changes one
+    (a gold hit is a rank, not a verdict).
+
+    The family degradation tables compare each configuration with its own
+    smaller members, never the candidate with the active, so the gold is
+    also compared pairwise: the candidate may not lose more top-1 gold hits
+    than it gains, nor fall more than `GOLD_MRR_TOLERANCE` below the
+    active's gold MRR. An empty gold set passes (None degradation on both
+    sides, no ranks).
+    """
     if (degradation_active is None) != (degradation_candidate is None):
         raise ValueError("degradation must be None on both sides or on neither")
     reasons: list[str] = []
-    if net < min_net_wins:
-        reasons.append(f"net wins {net} < {min_net_wins}")
     if degradation_active is not None and degradation_candidate > degradation_active:
         reasons.append(f"degradation {degradation_candidate} > {degradation_active}")
+    if not active_ranks:
+        return reasons
+    ids = set(active_ranks) | set(candidate_ranks)
+    lost1 = sum(1 for i in ids if active_ranks.get(i) == 1 and candidate_ranks.get(i) != 1)
+    gained1 = sum(1 for i in ids if candidate_ranks.get(i) == 1 and active_ranks.get(i) != 1)
+    if lost1 > gained1:
+        reasons.append(f"gold top-1 lost: {lost1} lost, {gained1} gained")
+    active_mrr, candidate_mrr = _mrr(active_ranks), _mrr(candidate_ranks)
+    if candidate_mrr < active_mrr - GOLD_MRR_TOLERANCE:
+        reasons.append(f"gold mrr dropped: {candidate_mrr:.3f} < {active_mrr:.3f}")
+    return reasons
+
+
+def acceptance(net: int, min_net_wins: int, degradation_active: int | None,
+               degradation_candidate: int | None, closed_lost: list[str],
+               gold_active: GoldRanks | None = None,
+               gold_candidate: GoldRanks | None = None) -> tuple[bool, list[str]]:
+    """Accepted when the net wins reach the minimum, the gold rejects nothing
+    (`gold_rejection`) and no question of a closed gap is lost."""
+    reasons: list[str] = []
+    if net < min_net_wins:
+        reasons.append(f"net wins {net} < {min_net_wins}")
+    reasons += gold_rejection(degradation_active, degradation_candidate,
+                              gold_active or {}, gold_candidate or {})
     if closed_lost:
         reasons.append(f"closed gap questions lost: {', '.join(closed_lost)}")
     return not reasons, reasons

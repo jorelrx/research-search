@@ -277,12 +277,16 @@ def test_budget_exhausted_in_the_judge_skips_the_rest_and_still_enqueues_the_min
     result = cycle(cycle_id="j9")
     assert cycle.group_gaps.calls == []
     assert cycle.diagnose_gaps.calls == [] and cycle.grow_books.calls == []
-    assert cycle.tune_gaps.calls == []
+    # The tune still runs, with judging disabled (final review, M7).
+    [(tune_gs, *_)] = cycle.tune_gaps.calls
+    assert tune_gs.tune_judge_calls == 0
     assert result["note"] == "budget exhausted"
     assert progress.notes == ["budget exhausted"]
     assert result["judge"] == {"judged": 2, "budget_exhausted": True}
     assert "diagnose" not in result and "grow" not in result
-    assert progress.calls[-2:] == [("begin_stage", "2/6 judge sample"), ("end_stage",)]
+    assert result["tune"] == {"ran": True, "stuck": [], "closed": []}
+    assert progress.calls[-4:] == [("begin_stage", "2/6 judge sample"), ("end_stage",),
+                                   ("begin_stage", "6/6 tune"), ("end_stage",)]
     assert cycle.jobs.enqueued == [(JobKind.GROWTH_MIND, None, {"cycle_id": "j9"})]
     assert result["mind_job_id"] == "mind-1"
 
@@ -293,16 +297,21 @@ def test_budget_exhausted_in_the_diagnosis_skips_the_grow_stage():
     cycle, _ = _cycle(diagnose_exhausted=True)
     result = cycle(cycle_id="j9")
     assert cycle.grow_books.calls == []
+    assert [c[0].tune_judge_calls for c in cycle.tune_gaps.calls] == [0]
     assert result["note"] == "budget exhausted"
     assert result["diagnose"]["budget_exhausted"] is True
     assert result["mind_job_id"] == "mind-1"
 
 
-def test_budget_exhausted_in_the_grow_stage_skips_the_tune():
-    cycle, _ = _cycle(grow_exhausted=True)
+def test_budget_exhausted_in_the_grow_stage_runs_the_tune_without_judging():
+    gs = GrowthSettings(tune_judge_calls=15, tune_min_net_wins=4)
+    cycle, _ = _cycle(gs, grow_exhausted=True)
     result = cycle(cycle_id="j9")
-    assert len(cycle.grow_books.calls) == 1 and cycle.tune_gaps.calls == []
-    assert result["note"] == "budget exhausted" and "tune" not in result
+    assert len(cycle.grow_books.calls) == 1
+    [(tune_gs, judge, budget, run_id, _)] = cycle.tune_gaps.calls
+    assert tune_gs.tune_judge_calls == 0 and tune_gs.tune_min_net_wins == 4
+    assert gs.tune_judge_calls == 15                     # the settings are untouched
+    assert result["note"] == "budget exhausted" and result["tune"]["ran"] is True
     assert cycle.jobs.enqueued == [(JobKind.GROWTH_MIND, None, {"cycle_id": "j9"})]
     assert result["mind_job_id"] == "mind-1"
 

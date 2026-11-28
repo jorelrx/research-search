@@ -122,6 +122,14 @@ def test_an_invalid_user_config_is_422_with_every_error(env) -> None:
     assert active.invalidated == 0
 
 
+def test_a_weight_for_an_unknown_strategy_is_422_and_nothing_is_written(env) -> None:
+    client, store, active = env
+    r = client.post("/search/config", json={"weights": {"lexcial": 1.4}})
+    assert r.status_code == 422 and store.added == [] and active.invalidated == 0
+    assert r.json()["detail"] == [
+        "weight for unknown strategy 'lexcial' — known: dense, sparse, lexical"]
+
+
 def test_an_out_of_range_version_is_422_not_a_server_error(env) -> None:
     client, _, active = env
     assert client.post(f"/search/config/{2**31}/activate").status_code == 422

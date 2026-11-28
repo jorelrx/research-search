@@ -332,6 +332,16 @@ class BookRepository:
             rows = connection.execute("SELECT id FROM book ORDER BY id").fetchall()
         return [row[0] for row in rows]
 
+    def completed_ids(self) -> list[int]:
+        """The books whose ingestion completed: a `book` row is written in
+        stage 3, before the vectors, so `all_ids` also holds books a search
+        cannot reach yet."""
+        with connect() as connection:
+            rows = connection.execute(
+                "SELECT b.id FROM book b JOIN ingestion i ON i.book_id = b.id "
+                "WHERE i.stage = 'completed' AND i.status = 'ok' ORDER BY b.id").fetchall()
+        return [row[0] for row in rows]
+
     def catalogue_for(self, book_id: int) -> dict:
         """Shelves, subjects, languages, summaries, formats, editors and the
         fragment count of one book."""

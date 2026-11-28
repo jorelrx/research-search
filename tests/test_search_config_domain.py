@@ -22,6 +22,12 @@ def test_validation_names_every_problem():
     assert len(bad.validate()) == 6
 
 
+def test_a_weight_for_an_unknown_strategy_is_a_problem():
+    bad = SearchParams.of(("dense",), {"dense": 1.0, "grpah": 1.0}, 60, 0.05, 12)
+    assert bad.validate() == [
+        "weight for unknown strategy 'grpah' — known: dense, sparse, lexical"]
+
+
 def test_a_valid_configuration_has_no_problem():
     assert ACTIVE.validate() == []
 

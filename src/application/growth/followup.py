@@ -6,11 +6,12 @@ itself, at most `MAX_FOLLOWUP_WAITS` times. A restart can also requeue the
 followup itself: it acts only on a `pending` attempt, so a second run does
 nothing. Nothing here runs against a book whose ingest did not end `completed`:
 
-- `completed`: the book recorded as growth and counted for the gap, then
-  the attempt completed (in that order: a restart in between runs this again,
-  and both writes are idempotent), then the gap checked; a gap still open is
-  settled (`CheckGap.settle`: `stuck` at `max_book_attempts` only once a
-  tune has run for it).
+- `completed`: the book recorded as growth and counted for the gap, its
+  literal gold generated, then the attempt completed (in that order: a
+  restart in between runs this again, and the three are idempotent), then
+  the gap checked. A gap still open stays open, even at `max_book_attempts`:
+  only the tune stage makes it stuck, after a tune on the corpus this book
+  left.
   An ingest that ended `skipped` is D-j (the book came in another way: not
   growth, no attempt spent) only when the book was already in the acervo at
   launch (`attempt.preexisting`); otherwise it is this growth ingest
@@ -114,7 +115,6 @@ class GrowthFollowup:
         skipped = bool(result.get("skipped"))
         out: dict = {"attempt": attempt.id, "ingest": job.state, "skipped": skipped}
         came_another_way = skipped and attempt.preexisting
-        book_attempts = None
         if came_another_way:
             # The book came in another way (D-j): not growth, no attempt spent.
             self.books.finish_attempt(attempt.id, "completed", "already in the acervo")
@@ -130,19 +130,18 @@ class GrowthFollowup:
             self.books.record_book(attempt.book_id, attempt.origin, attempt.gap_id, attempt.id,
                                    self.today(), "annotated" if annotated else "pending")
             if attempt.gap_id is not None:
-                book_attempts = self.gaps.add_book_attempt(attempt.gap_id, attempt.id)
-            self.books.finish_attempt(attempt.id, "completed")
+                self.gaps.add_book_attempt(attempt.gap_id, attempt.id)
+            # Before `finish_attempt`: a restart in between generates it
+            # again (idempotent) rather than leave the book without gold.
             if self.generate_gold is not None:
                 out["gold"] = self._gold(attempt.book_id)
+            self.books.finish_attempt(attempt.id, "completed")
         if attempt.gap_id is None:
             return out
         gs = self.settings.get()
         budget = LlmBudget(self.ledger, params["cycle_id"], gs.max_llm_calls)
-        check = self.check_gap(attempt.gap_id, self.judge_factory(gs), budget, attempt.id)
-        out["check"] = check
-        if check["outcome"] == "open" and book_attempts is not None:
-            out["gap"] = self.check_gap.settle(attempt.gap_id, book_attempts,
-                                               gs.max_book_attempts)
+        out["check"] = self.check_gap(attempt.gap_id, self.judge_factory(gs), budget,
+                                      attempt.id)
         return out
 
     def _gold(self, book_id: int) -> dict:
