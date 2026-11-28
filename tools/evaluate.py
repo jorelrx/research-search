@@ -31,10 +31,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+# Matching, capture, replay, metrics and degradation live in
+# `application/evaluation`. The names below stay importable from here because
+# other tools and tests reach for them (`experiment_windows.py` uses
+# `_NoNeighbours`, `rank_of_hit` and `metrics`; the gold tests `satisfies`).
+from application.evaluation import replay as _replay                  # noqa: E402
+from application.evaluation.matching import (                          # noqa: E402,F401
+    normalise as _normalise, rank_of_hit, satisfies,
+)
+from application.evaluation.metrics import (                           # noqa: E402,F401
+    degradation, lost as _lost, metrics,
+)
+from application.evaluation.replay import (                            # noqa: E402,F401
+    CAPTURE_LIMIT, NoNeighbours as _NoNeighbours, Replay as _Replay, ReplayDefaults,
+    replay_search,
+)
+from application.retrieval.prepare_query import PrepareQuery          # noqa: E402
 from application.retrieval.search_acervo import SearchAcervo          # noqa: E402
 from domain.retrieval.filters import Filters                          # noqa: E402
-from domain.retrieval.query import Query                              # noqa: E402
-from domain.retrieval.result import Result                            # noqa: E402
 from infrastructure.config.settings import settings                   # noqa: E402
 from infrastructure.persistence.postgres.repositories.passage_hydration_repository import (  # noqa: E402,E501
     PassageHydrationRepository,
@@ -43,7 +57,6 @@ import by_book                                                        # noqa: E4
 import gold                                                           # noqa: E402
 
 CACHE = ROOT / ".cache_evaluation"
-CAPTURE_LIMIT = 150          # matches settings().strategy_limit
 
 # Every configuration worth comparing. `strategies` is what fans out; the
 # flags below are the guards whose contribution we want to see isolated.
@@ -76,48 +89,6 @@ RERANK_CONFIGS = [
     {"name": "all+rerank(nofl)", "strategies": ["dense", "sparse", "lexical"],
      "rerank": True, "rerank_floor": False, "weaker_than": "all+rerank"},
 ]
-
-
-# --------------------------------------------------------------------------
-# matching a returned passage against what the gold set expects
-# --------------------------------------------------------------------------
-
-def _normalise(text: str) -> str:
-    """Typographic quotes are an accident of the edition, not of the answer."""
-    return text.translate(str.maketrans("’‘“”", "''\"\"")).casefold()
-
-
-def satisfies(expect: dict, fragment, anchor_books: list[int]) -> bool:
-    """Is this the passage the question meant — not merely one that matches.
-
-    The book guard is what `contains` never had. A literal names no book, and
-    at nineteen books several of them occur in more than one: `Aristophanes`
-    is in 1600, 1656, 1658, 2680 and 57001, while `rt-aristophanes` was
-    written about the Apology. Without this, a passage from Meditations scores
-    as a hit.
-
-    For `division` and `paths` the guard is redundant — they carry the book
-    already, and `anchor_books` was derived from them — so it changes nothing
-    there by construction.
-    """
-    if fragment.book_id not in anchor_books:
-        return False
-    if "contains" in expect:
-        return _normalise(expect["contains"]) in _normalise(fragment.text)
-    if "division" in expect:
-        book_id, title = expect["division"]
-        return (fragment.book_id == book_id
-                and _normalise(fragment.division_title) == _normalise(title))
-    if "paths" in expect:
-        return f"{fragment.book_id}:{fragment.path}" in set(expect["paths"])
-    raise ValueError(f"unknown expectation: {expect}")
-
-
-def rank_of_hit(expect: dict, passages, anchor_books: list[int]) -> int | None:
-    for position, passage in enumerate(passages, start=1):
-        if satisfies(expect, passage.fragment, anchor_books):
-            return position
-    return None
 
 
 # --------------------------------------------------------------------------
@@ -184,44 +155,15 @@ def capture(queries: list[dict]) -> dict:
     # floor 0.0: the ablation needs the ranking the floor would have hidden,
     # and re-applies it per configuration below.
     strategies = [DenseStrategy(), SparseStrategy(min_top_score=0.0), LexicalStrategy()]
-
-    captured: dict = {}
-    for index, entry in enumerate(queries, start=1):
-        print(f"  [{index:>2}/{len(queries)}] {entry['id']}", flush=True)
-        dense, sparse = model.encode_query(entry["question"])
-        query = Query(text=entry["question"], dense=dense, sparse=sparse)
-        captured[entry["id"]] = {
-            strategy.name: [
-                [r.book_id, r.path, r.score]
-                for r in strategy.execute(query, Filters(), CAPTURE_LIMIT)
-            ]
-            for strategy in strategies
-        }
-    return captured
+    return _replay.capture(
+        [(entry["id"], entry["question"]) for entry in queries],
+        strategies, PrepareQuery(model), CAPTURE_LIMIT,
+        on_question=lambda i, n, qid: print(f"  [{i:>2}/{n}] {qid}", flush=True))
 
 
 # --------------------------------------------------------------------------
 # phase 2 — replay each configuration through the real use case
 # --------------------------------------------------------------------------
-
-class _Replay:
-    """A strategy that returns what the capture phase already saw."""
-
-    def __init__(self, name: str, rows: list):
-        self.name = name
-        self._rows = rows
-
-    def execute(self, query, filters, limit):
-        return [Result(book_id=b, path=p, score=s, strategy=self.name)
-                for b, p, s in self._rows[:limit]]
-
-
-class _NoNeighbours:
-    """Neighbour expansion costs queries and cannot change the ranking."""
-
-    def expand(self, passages):
-        return None
-
 
 class CachingReranker:
     """Real cross-encoder, but every (question, passage) pair is paid once."""
@@ -257,28 +199,25 @@ class CachingReranker:
         return [self.cache[self._key(question, t)] for t in texts]
 
 
+def _defaults(s) -> ReplayDefaults:
+    """The eight search settings a replay runs under, read off `settings()`."""
+    return ReplayDefaults(
+        weights=s.weights, rrf_k=s.rrf_k, strategy_limit=s.strategy_limit,
+        strategy_timeout=s.strategy_timeout, default_top=s.default_top,
+        rerank_candidates=s.rerank_candidates,
+        rerank_min_top_score=s.rerank_min_top_score,
+        sparse_min_top_score=s.sparse_min_top_score)
+
+
 def build(config: dict, rankings: dict, hydrator, reranker) -> SearchAcervo:
     s = settings()
-    rows = {}
-    for name in config["strategies"]:
-        ranking = rankings.get(name, [])
-        if name == "sparse" and config.get("sparse_floor", True):
-            if not ranking or ranking[0][2] < s.sparse_min_top_score:
-                ranking = []
-        rows[name] = ranking
-    return SearchAcervo(
-        strategies=[_Replay(name, rows[name]) for name in config["strategies"]],
-        prepare_query=lambda question: Query(text=question),
-        hydrator=hydrator,
-        neighborhood=_NoNeighbours(),
-        weights={**s.weights, **config.get("weights", {})},
-        rrf_k=s.rrf_k, strategy_limit=s.strategy_limit,
-        strategy_timeout=s.strategy_timeout, default_top=s.default_top,
+    return replay_search(
+        rankings, config["strategies"], _defaults(s), hydrator,
+        weights=config.get("weights"),
+        sparse_floor=(s.sparse_min_top_score if config.get("sparse_floor", True)
+                      else None),
         reranker=reranker if config.get("rerank") else None,
-        rerank_candidates=s.rerank_candidates,
-        rerank_min_top_score=(
-            s.rerank_min_top_score if config.get("rerank_floor", True) else 0.0),
-    )
+        rerank_floor=config.get("rerank_floor", True))
 
 
 def evaluate(configs, queries, captured, reranker) -> dict:
@@ -299,22 +238,6 @@ def evaluate(configs, queries, captured, reranker) -> dict:
 # --------------------------------------------------------------------------
 # reporting
 # --------------------------------------------------------------------------
-
-def metrics(ranks: dict) -> dict:
-    total = len(ranks)
-    found = [r for r in ranks.values() if r]
-    return {
-        "top1": sum(1 for r in found if r == 1) / total,
-        "top3": sum(1 for r in found if r <= 3) / total,
-        "recall": len(found) / total,
-        "mrr": sum(1 / r for r in found) / total,
-    }
-
-
-def _lost(results: dict, smaller: str, bigger: str) -> list[tuple[str, int | None]]:
-    return [(q, results[bigger][q]) for q in results[bigger]
-            if results[smaller][q] == 1 and results[bigger][q] != 1]
-
 
 def report(results: dict, queries: list[dict], configs: list[dict]) -> None:
     by_id = {q["id"]: q for q in queries}
@@ -346,28 +269,12 @@ def report(results: dict, queries: list[dict], configs: list[dict]) -> None:
     print("\n" + "=" * 78)
     print("DEGRADATION — a hit that a SMALLER configuration had and this one lost")
     print("=" * 78)
-    # Two ways one configuration can contain another: it fans out a superset of
-    # the strategies, or it adds a stage/guard on top of the same ones. The
-    # second is declared, because no naming convention can infer it.
-    by_name = {c["name"]: c for c in configs}
-    pairs: list[tuple[str, str]] = []
-    for name, config in by_name.items():
-        others = {n: set(c["strategies"]) for n, c in by_name.items()}
-        for other in others:
-            if other != name and others[other] < others[name]:
-                pairs.append((other, name))
-        if config.get("adds_to"):
-            pairs.append((config["adds_to"], name))
-        if config.get("weaker_than"):
-            pairs.append((name, config["weaker_than"]))
-
     found_any = False
-    for smaller, bigger in pairs:
-        for query_id, now in _lost(results, smaller, bigger):
-            found_any = True
-            print(f"  {smaller:>16} -> {bigger:<16} {query_id:<20} "
-                  f"#1 -> {'not found' if now is None else f'#{now}'} "
-                  f"[{by_id[query_id]['kind']}]")
+    for smaller, bigger, query_id, now in degradation(results, configs):
+        found_any = True
+        print(f"  {smaller:>16} -> {bigger:<16} {query_id:<20} "
+              f"#1 -> {'not found' if now is None else f'#{now}'} "
+              f"[{by_id[query_id]['kind']}]")
     if not found_any:
         print("  none — every configuration keeps every hit its subsets had.")
 
