@@ -227,3 +227,37 @@ def test_claims_do_not_touch_neo4j(client, monkeypatch, concepts) -> None:
     response = client.get("/search", params={"q": "x", "claims": "true"})
     assert response.status_code == 200
     assert response.json()["passages"][0]["claims"] == [CLAIM]
+
+
+def test_the_strategy_override_keeps_the_active_weights(client) -> None:
+    """`?strategy=` swaps the list only: weights, k and version stay the active's."""
+    from dataclasses import dataclass, field
+
+    ran = []
+
+    @dataclass
+    class Resolved:
+        strategies: list = field(default_factory=list)
+        weights: dict = field(default_factory=lambda: {"lexical": 1.4})
+        config_version: int = 3
+        strategy_factory: object = None
+
+        def __call__(self, question, filters, top=None):
+            ran.append(self)
+            return [], 0, []
+
+    class Resolvable:
+        def resolve(self):
+            return Resolved()
+
+    from types import SimpleNamespace
+    app.state.container = SimpleNamespace(
+        search_acervo=Resolvable(), record_search=lambda *a, **k: None,
+        log_unanswered=lambda q: None)
+    try:
+        response = client.get("/search", params={"q": "x", "strategy": "lexical"})
+    finally:
+        del app.state.container
+    assert response.status_code == 200
+    assert ran[0].weights == {"lexical": 1.4} and ran[0].config_version == 3
+    assert [type(s).__name__ for s in ran[0].strategies] == ["LexicalStrategy"]

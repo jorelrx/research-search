@@ -118,3 +118,21 @@ def test_feedback_takes_the_largest_bigint(client) -> None:
     _container(log=FakeLog({2**63 - 1}))
     assert client.post(f"/search/{2**63 - 1}/feedback",
                        json={"verdict": "useful"}).status_code == 200
+
+
+def test_the_search_records_its_config_version(client, monkeypatch) -> None:
+    search = FakeSearch(passages=[_passage()])
+    search.config_version = 3
+    _install(monkeypatch, search)
+    seen = []
+    _container(lambda *a, **k: seen.append(k) or 1)
+    client.get("/search", params={"q": "x"})
+    assert seen[0]["config_version"] == 3
+
+
+def test_an_unversioned_search_records_no_version(client, monkeypatch) -> None:
+    _install(monkeypatch, FakeSearch(passages=[_passage()]))
+    seen = []
+    _container(lambda *a, **k: seen.append(k) or 1)
+    client.get("/search", params={"q": "x"})
+    assert seen[0]["config_version"] is None

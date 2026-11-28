@@ -302,6 +302,133 @@
         }
       }
     },
+    "/search/config": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "List Configs",
+        "operationId": "list_configs_search_config_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchConfigListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Add Config",
+        "operationId": "add_config_search_config_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchConfigIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchConfigOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/search/config/{version}/activate": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Activate Config",
+        "operationId": "activate_config_search_config__version__activate_post",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchConfigOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/books/search": {
       "get": {
         "tags": [
@@ -4953,6 +5080,165 @@
         ],
         "title": "RunOut"
       },
+      "SearchConfigIn": {
+        "properties": {
+          "strategies": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategies"
+          },
+          "weights": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weights"
+          },
+          "rrf_k": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rrf K"
+          },
+          "sparse_min_top_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sparse Min Top Score"
+          },
+          "rerank_candidates": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rerank Candidates"
+          },
+          "activate": {
+            "type": "boolean",
+            "title": "Activate",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "SearchConfigIn",
+        "description": "Whatever is left out is inherited from the active configuration;\n`weights` is merged over the active ones."
+      },
+      "SearchConfigListOut": {
+        "properties": {
+          "active": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchConfigOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "configs": {
+            "items": {
+              "$ref": "#/components/schemas/SearchConfigOut"
+            },
+            "type": "array",
+            "title": "Configs",
+            "description": "Newest first."
+          }
+        },
+        "type": "object",
+        "required": [
+          "active",
+          "configs"
+        ],
+        "title": "SearchConfigListOut"
+      },
+      "SearchConfigOut": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin",
+            "description": "env, growth or user."
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "activated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated At"
+          },
+          "params": {
+            "$ref": "#/components/schemas/SearchParamsOut"
+          },
+          "measures": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Measures",
+            "description": "What the tuning measured for this configuration."
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "origin",
+          "active",
+          "params"
+        ],
+        "title": "SearchConfigOut"
+      },
       "SearchOut": {
         "properties": {
           "question": {
@@ -5004,6 +5290,45 @@
           "candidates"
         ],
         "title": "SearchOut"
+      },
+      "SearchParamsOut": {
+        "properties": {
+          "strategies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Strategies"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Weights"
+          },
+          "rrf_k": {
+            "type": "integer",
+            "title": "Rrf K"
+          },
+          "sparse_min_top_score": {
+            "type": "number",
+            "title": "Sparse Min Top Score"
+          },
+          "rerank_candidates": {
+            "type": "integer",
+            "title": "Rerank Candidates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategies",
+          "weights",
+          "rrf_k",
+          "sparse_min_top_score",
+          "rerank_candidates"
+        ],
+        "title": "SearchParamsOut"
       },
       "ValidationError": {
         "properties": {

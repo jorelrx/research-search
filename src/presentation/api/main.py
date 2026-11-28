@@ -29,6 +29,7 @@ from presentation.api.registry import JobRegistry
 from presentation.api.routers import (
     annotations, books, concepts, discovery, fragments, graph, growth, gutendex,
     health, ingestion, jobs, relations, search,
+    search_config,
 )
 
 logger = logging.getLogger(__name__)
@@ -133,6 +134,7 @@ app = FastAPI(
 
 app.include_router(health.router)
 app.include_router(search.router)
+app.include_router(search_config.router)
 app.include_router(discovery.router)
 app.include_router(gutendex.router)
 app.include_router(books.router)

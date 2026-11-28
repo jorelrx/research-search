@@ -104,16 +104,17 @@ def search(
     params = {"strategy": names, "book": list(book), "author": list(author),
               "language": language, "role": role, "voice": voice,
               "top": top, "rerank": rerank}
+    config_version = getattr(search_acervo, "config_version", None)
 
     if not passages and len(warnings) >= len(search_acervo.strategies) and warnings:
         response.status_code = 503
-        search_id = _record(container, q, params, passages, took_ms, 503)
+        search_id = _record(container, q, params, passages, took_ms, 503, config_version)
         return SearchOut(question=q, took_ms=took_ms, candidates=candidates,
                          warnings=warnings, passages=[], search_id=search_id)
 
     if not passages and container is not None:
         container.log_unanswered(q)
-    search_id = _record(container, q, params, passages, took_ms, 200)
+    search_id = _record(container, q, params, passages, took_ms, 200, config_version)
 
     out = [_to_out(passage, excerpt, explain, neighbours, notes) for passage in passages]
     if claims and out:
@@ -122,12 +123,14 @@ def search(
                      warnings=warnings, passages=out, search_id=search_id)
 
 
-def _record(container, q, params, passages, took_ms, status) -> int | None:
+def _record(container, q, params, passages, took_ms, status,
+            config_version: int | None = None) -> int | None:
     """Log the search; never raises, so a broken log cannot break `/search`."""
     if container is None:
         return None
     try:
-        return container.record_search(q, params, passages, took_ms, status)
+        return container.record_search(q, params, passages, took_ms, status,
+                                       config_version=config_version)
     except Exception:                                             # noqa: BLE001
         return None
 
