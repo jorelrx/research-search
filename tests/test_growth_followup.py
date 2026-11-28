@@ -1,6 +1,7 @@
 """GrowthFollowup: read how a growth ingest ended and act on it."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -59,6 +60,8 @@ class FakeBooks:
 
     def finish_attempt(self, attempt_id, state, error=""):
         self.finished.append((attempt_id, state, error))
+        if self._attempt is not None:
+            self._attempt = replace(self._attempt, state=state, error=error)
 
     def record_book(self, *args):
         self.recorded.append(args)
@@ -379,6 +382,24 @@ def test_the_followup_never_checks_a_book_whose_ingest_did_not_complete():
         use_case(params(chain=MAX_CHAIN))
 
         assert check.calls == [] and books.recorded == [] and gaps.added == []
+
+
+@pytest.mark.parametrize("job", [ingest("completed", {}), ingest("failed", error=COVERAGE)])
+def test_a_followup_run_twice_acts_once(job):
+    """`requeue_running` may run a followup again after a restart: the second
+    run finds the attempt no longer pending and does nothing."""
+    books, gaps = FakeBooks(attempt()), FakeGaps()
+    use_case, jobs = followup(job, books, gaps)
+
+    use_case(params())
+    again = use_case(params())
+
+    assert again == {"attempt": 1, "note": "already followed"}
+    assert len(books.finished) == 1
+    assert gaps.added == ([4] if job.state == "completed" else [])
+    assert len(books.recorded) == (1 if job.state == "completed" else 0)
+    assert [k for k, _b, _p in jobs.enqueued].count("ingest") == (
+        0 if job.state == "completed" else 1)
 
 
 def test_a_missing_attempt_does_nothing():

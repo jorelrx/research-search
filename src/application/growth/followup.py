@@ -2,8 +2,9 @@
 
 The worker is serial and FIFO, so the followup normally runs right after its
 ingest. A restart can requeue the ingest behind it: then the followup requeues
-itself, at most `MAX_FOLLOWUP_WAITS` times. Nothing here runs against a book
-whose ingest did not end `completed`:
+itself, at most `MAX_FOLLOWUP_WAITS` times. A restart can also requeue the
+followup itself: it acts only on a `pending` attempt, so a second run does
+nothing. Nothing here runs against a book whose ingest did not end `completed`:
 
 - `completed`: the attempt is completed, the book recorded as growth and the
   gap checked; a gap still open is settled (`stuck` at `max_book_attempts`).
@@ -72,7 +73,12 @@ class GrowthFollowup:
         attempt = self.books.attempt(params["attempt_id"])
         if attempt is None:
             return {"attempt": None}
-        job = self.jobs.get(params["ingest_job_id"])
+        if attempt.state != "pending":
+            # Run again by `requeue_running` after a restart: this followup
+            # already acted. A completed attempt left unchecked is rechecked
+            # by the cycle's step 0, never here.
+            return {"attempt": attempt.id, "note": "already followed"}
+        job =self.jobs.get(params["ingest_job_id"])
         if job is None or job.state not in TERMINAL_STATES:
             return self._wait(attempt, params)
         if job.state == JobState.COMPLETED:
