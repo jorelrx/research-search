@@ -126,3 +126,53 @@ def test_an_error_on_one_gap_moves_on_to_the_next():
     out = route(gaps, jobs, find_9, positions)([gap(4), gap(5)], 3)
     assert out["failed"] == 1 and out["reached"] == [5]
     assert [g for g, _ in gaps.added] == [5]
+
+
+def test_an_error_reading_the_evidence_moves_on_to_the_next_gap():
+    class Gaps(FakeGaps):
+        def evidence(self, gap_id):
+            if gap_id == 4:
+                raise RuntimeError("postgres down")
+            return super().evidence(gap_id)
+
+    gaps, jobs = Gaps(), FakeJobs()
+    out = route(gaps, jobs, find_9, pos_book(2, "x"))([gap(4), gap(5)], 3)
+    assert out["failed"] == 1 and out["reached"] == [5]
+
+
+def test_a_failed_enqueue_marks_nothing_so_the_gap_is_checked_again():
+    class Jobs(FakeJobs):
+        def enqueue(self, kind, book_id, params):
+            raise RuntimeError("postgres down")
+
+    gaps = FakeGaps()
+    out = route(gaps, Jobs(), find_9, pos_book(2, "x"))([gap(4)], 3)
+    assert gaps.added == [] and out["reached"] == [] and out["resolve_job_id"] is None
+
+
+def test_a_failed_queue_lookup_marks_nothing():
+    class Jobs(FakeJobs):
+        def list_jobs(self, *a, **k):
+            raise RuntimeError("postgres down")
+
+    gaps = FakeGaps()
+    out = route(gaps, Jobs(), find_9, pos_book(2, "x"))([gap(4)], 3)
+    assert gaps.added == [] and out["reached"] == []
+
+
+def test_a_gap_without_relevant_passages_is_skipped():
+    gaps = FakeGaps(evidence={4: {}})
+    out = route(gaps, FakeJobs(), never_find, pos_book(2, "x"))([gap(4)], 3)
+    assert out["checked"] == 0
+
+
+def test_max_questions_caps_the_questions_tried():
+    gaps = FakeGaps(questions={4: ["a", "b", "c"]})
+    asked = []
+
+    def find(q, limit):
+        asked.append(q)
+        return [], []
+
+    route(gaps, FakeJobs(), find, pos_book(2, "x"))([gap(4)], 2)
+    assert asked == ["a", "b"]
