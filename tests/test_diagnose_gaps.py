@@ -6,8 +6,10 @@ from datetime import datetime
 import pytest
 
 from application.growth.budget import LlmBudget
-from application.growth.diagnose_gaps import (MAX_JUDGED_PASSAGES, ORIGINAL_TOP,
-                                              WIDE_FUSED_TOP, WIDE_PER_BOOK_TOP, DiagnoseGaps)
+from application.growth.diagnose_gaps import (GROW_RESERVE, MAX_JUDGED_PASSAGES,
+                                              ORIGINAL_TOP, WIDE_FUSED_TOP, WIDE_PER_BOOK_TOP,
+                                              DiagnoseGaps)
+from domain.growth.budget import BudgetExhausted
 from domain.chunking.fragment import Fragment
 from domain.growth.gaps import GapQuestion, GapSummary
 from domain.growth.records import Hit, SearchRecord
@@ -113,6 +115,7 @@ def diagnose(gaps, search, judge, book_ids=(), limit=50, max_questions=5, progre
 
 def test_the_constants_are_the_specified_ones() -> None:
     assert (ORIGINAL_TOP, WIDE_FUSED_TOP, WIDE_PER_BOOK_TOP, MAX_JUDGED_PASSAGES) == (8, 50, 8, 24)
+    assert GROW_RESERVE == 15
 
 
 def test_a_relevant_passage_outside_the_original_top_is_misranked() -> None:
@@ -176,16 +179,61 @@ def test_an_empty_pool_costs_no_call_and_is_missing() -> None:
     assert result["missing"] == 1
 
 
-def test_the_budget_stops_the_stage_and_leaves_the_gap_open() -> None:
+def test_the_diagnosis_stops_at_the_grow_reserve_and_leaves_the_gap_open() -> None:
+    """The last GROW_RESERVE calls belong to stage 5 (user requests, deferred
+    checks): reaching them is not exhaustion, the cycle goes on to grow."""
     gaps = FakeGaps({7: [question(101, "q")], 8: [question(102, "r")]})
     search = FakeSearch({("q", (), 50): [passage(1, "a")], ("r", (), 50): [passage(1, "b")]})
     judge = FakeJudge()
-    result, ledger = diagnose(gaps, search, judge, limit=0)
+    result, ledger = diagnose(gaps, search, judge, limit=GROW_RESERVE + 1)
+
+    assert [d[0] for d in gaps.diagnoses] == [7]
+    assert ledger.n == 1
+    assert result["reserved"] is True and "budget_exhausted" not in result
+    assert ("r", (), 50) not in search.calls       # the stage stopped before the second gap
+
+
+def test_a_gap_reaching_the_reserve_midway_stays_open() -> None:
+    gaps = FakeGaps({7: [question(101, "q1"), question(102, "q2")]})
+    search = FakeSearch({("q1", (), 50): [passage(1, "a")], ("q2", (), 50): [passage(1, "b")]})
+    judge = FakeJudge()
+    result, ledger = diagnose(gaps, search, judge, limit=GROW_RESERVE + 1)
+
+    assert [q for q, _ in judge.seen] == ["q1"] and ledger.n == 1
+    assert gaps.diagnoses == []                    # not `missing` on half the evidence
+    assert result["reserved"] is True and result["diagnosed"] == 0
+
+
+def test_a_budget_already_within_the_reserve_diagnoses_nothing() -> None:
+    gaps = FakeGaps({7: [question(101, "q")]})
+    search = FakeSearch({("q", (), 50): [passage(1, "a")]})
+    judge = FakeJudge()
+    result, ledger = diagnose(gaps, search, judge, limit=GROW_RESERVE)
+
+    assert gaps.diagnoses == [] and judge.seen == [] and search.calls == []
+    assert ledger.n == 0
+    assert result["reserved"] is True and "budget_exhausted" not in result
+
+
+def test_true_exhaustion_still_stops_the_stage_as_exhausted() -> None:
+    class SpentElsewhere:
+        """A budget whose last calls went to someone else between the check and the spend."""
+
+        cycle_id = "c"
+
+        def remaining(self):
+            return GROW_RESERVE + 10
+
+        def spend(self, role):
+            raise BudgetExhausted("spent")
+
+    gaps = FakeGaps({7: [question(101, "q")], 8: [question(102, "r")]})
+    search = FakeSearch({("q", (), 50): [passage(1, "a")], ("r", (), 50): [passage(1, "b")]})
+    result = DiagnoseGaps(gaps, search, lambda: [])(FakeJudge(), SpentElsewhere(), 3)
 
     assert gaps.diagnoses == []
-    assert judge.seen == [] and ledger.n == 0
-    assert result["budget_exhausted"] is True
-    assert ("r", (), 50) not in search.calls       # the stage stopped at the first gap
+    assert result["budget_exhausted"] is True and "reserved" not in result
+    assert ("r", (), 50) not in search.calls
 
 
 def test_diagnosis_writes_nothing_to_the_search_log() -> None:

@@ -80,12 +80,15 @@ class FakeDiagnose:
     calls: list = field(default_factory=list)
     progress: object = None
     exhausted: bool = False
+    reserved: bool = False
 
     def __call__(self, judge, budget, max_questions):
         self.calls.append((judge, budget, max_questions, self.progress))
         out = {"diagnosed": 1, "missing": 1, "misranked": 0, "failed": 0}
         if self.exhausted:
             out["budget_exhausted"] = True
+        if self.reserved:
+            out["reserved"] = True
         return out
 
 
@@ -140,7 +143,7 @@ class FakeStore:
 
 def _cycle(gs=None, progress=None, judge_error=None, imported=False, reads=None,
            judge_exhausted=False, diagnose_exhausted=False, queued_mind=False,
-           ledger=None):
+           ledger=None, diagnose_reserved=False):
     built = []
     reads = [] if reads is None else reads
     cycle = RunGrowthCycle(
@@ -149,7 +152,8 @@ def _cycle(gs=None, progress=None, judge_error=None, imported=False, reads=None,
         group_gaps=FakeGroup(), settings=FakeStore(gs or GrowthSettings()),
         judge_factory=lambda s: built.append(s) or "judge",
         read_backlog=lambda: reads.append(1) or (["u"], ["b"]), now=lambda: NOW,
-        diagnose_gaps=FakeDiagnose(exhausted=diagnose_exhausted), grow_books=FakeGrow(),
+        diagnose_gaps=FakeDiagnose(exhausted=diagnose_exhausted, reserved=diagnose_reserved),
+        grow_books=FakeGrow(),
         ledger=ledger or FakeLedger(),
         librarian_factory=lambda s: ("librarian", s),
         inventor_factory=lambda s: ("inventor", s),
@@ -261,12 +265,75 @@ def test_budget_exhausted_in_the_judge_skips_the_rest_and_still_enqueues_the_min
 
 
 def test_budget_exhausted_in_the_diagnosis_skips_the_grow_stage():
+    # True exhaustion only: a diagnosis stopping at GROW_RESERVE reports
+    # `reserved`, and the grow stage runs (below).
     cycle, _ = _cycle(diagnose_exhausted=True)
     result = cycle(cycle_id="j9")
     assert cycle.grow_books.calls == []
     assert result["note"] == "budget exhausted"
     assert result["diagnose"]["budget_exhausted"] is True
     assert result["mind_job_id"] == "mind-1"
+
+
+def test_a_diagnosis_stopping_at_the_reserve_lets_the_grow_stage_run():
+    cycle, _ = _cycle(diagnose_reserved=True)
+    result = cycle(cycle_id="j9")
+    assert len(cycle.grow_books.calls) == 1
+    assert result["diagnose"]["reserved"] is True and result["grow"] == {"launched": [11]}
+    assert "note" not in result
+
+
+def test_the_reserve_left_by_the_diagnosis_serves_a_user_gap():
+    """The real DiagnoseGaps and GrowBooks over one budget: a backlog of open
+    gaps cannot starve a user's request of the librarian calls it needs."""
+    from application.growth.diagnose_gaps import GROW_RESERVE, DiagnoseGaps
+    from application.growth.grow_books import GrowBooks
+    from test_diagnose_gaps import FakeGaps as DiagnoseStore
+    from test_diagnose_gaps import FakeJudge, FakeSearch, passage, question
+    from test_grow_books import World, gap, row
+
+    class Ledger:
+        def __init__(self):
+            self.calls: dict[str, int] = {}
+
+        def next_cycle(self):
+            return 7
+
+        def llm_used(self, cycle_id):
+            return sum(self.calls.values())
+
+        def add_llm_call(self, cycle_id, role):
+            self.calls[role] = self.calls.get(role, 0) + 1
+
+        def last_invented(self):
+            return 7
+
+        def set_last_invented(self, cycle):
+            raise AssertionError("the inventor's turn has not come")
+
+    # Five open gaps that would each take a judge call: more than the budget
+    # leaves above the reserve.
+    open_gaps = {g: [question(100 + g, f"q{g}")] for g in range(1, 6)}
+    answers = {(f"q{g}", (), 50): [passage(1, f"p{g}")] for g in range(1, 6)}
+    world = World(queue=[gap(9, origin="user")], rows={"virtue": [row(11), row(12)]})
+    ledger = Ledger()
+    gs = GrowthSettings(max_llm_calls=GROW_RESERVE + 2, daily_limit=0)
+    cycle, _ = _cycle(gs, ledger=ledger)
+    cycle.diagnose_gaps = DiagnoseGaps(DiagnoseStore(open_gaps), FakeSearch(answers),
+                                       lambda: [])
+    cycle.grow_books = GrowBooks(world.gaps, world.books, world.choose_book, world.launch,
+                                 world.check_gap, world.citations, world.invent, ledger,
+                                 lambda: NOW.date())
+    cycle.judge_factory = lambda s: FakeJudge()
+    cycle.librarian_factory = lambda s: world.librarian
+
+    result = cycle(cycle_id="j9")
+
+    assert result["diagnose"]["diagnosed"] == 2 and result["diagnose"]["reserved"] is True
+    assert "budget_exhausted" not in result["grow"] and "note" not in result
+    # The user gap got its terms and its choice between two candidates.
+    assert [(c[0], c[1], c[2]) for c in world.launch.calls] == [(11, "user", 9)]
+    assert ledger.calls == {"judge": 2, "librarian": 2}
 
 
 def test_a_queued_growth_mind_is_not_enqueued_twice():

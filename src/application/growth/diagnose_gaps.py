@@ -10,6 +10,12 @@ and out of that queue: the retrieval tuning of Fase 3 consumes it.
 
 Writes nothing to `search_log` (R4): these searches are a probe, not traffic,
 so they hold no `search_id` and their verdicts are kept in the gap's evidence.
+
+The last `GROW_RESERVE` calls of the cycle's budget belong to stage 5 (user
+requests, deferred checks, the librarian): before each judge call the stage
+stops if the budget's remaining calls are at the reserve or below, leaves the
+gap at hand `open` and reports `reserved` — not `budget_exhausted`, so the
+cycle goes on to grow, which may spend the reserve.
 """
 from __future__ import annotations
 
@@ -34,12 +40,18 @@ ORIGINAL_TOP = 8
 WIDE_FUSED_TOP = 50
 WIDE_PER_BOOK_TOP = 8
 MAX_JUDGED_PASSAGES = 24
+# LLM calls of the cycle's budget the diagnosis never spends: stage 5's.
+GROW_RESERVE = 15
 
 _MAX_FAILURES_IN_A_ROW = 3
 
 
 class _BrokenSearch(Exception):
     """Every strategy warned: the acervo is unwell, so this gap waits a cycle."""
+
+
+class _Reserved(Exception):
+    """The budget is down to the grow stage's reserve: this gap waits a cycle."""
 
 
 @dataclass
@@ -61,6 +73,9 @@ class DiagnoseGaps:
             self.progress.detail(gap.label[:60])
             try:
                 diagnosis, evidence = self._diagnose(gap, judge, budget, max_questions, books)
+            except _Reserved:
+                counts["reserved"] = True
+                break
             except BudgetExhausted:
                 counts["budget_exhausted"] = True
                 break
@@ -88,6 +103,7 @@ class DiagnoseGaps:
     def _diagnose(self, gap: GapSummary, judge: RelevanceJudge, budget: LlmBudget,
                   max_questions: int, books: list[int]) -> tuple[str, dict]:
         judged: list[int] = []
+        _check_reserve(budget)
         for item in self.gaps.questions(gap.id)[:max_questions]:
             record = item.record
             hits = sorted(record.hits, key=lambda h: h.rank)[:ORIGINAL_TOP]
@@ -101,6 +117,7 @@ class DiagnoseGaps:
                 continue
             to_judge = [PassageToJudge(b, p, found[(b, p)].book_title, found[(b, p)].fragment.text)
                         for b, p in pool]
+            _check_reserve(budget)
             budget.spend("judge")
             _verdict, per_passage = judge.judge(record.question, to_judge)
             judged.append(record.id)
@@ -121,3 +138,8 @@ class DiagnoseGaps:
             found.setdefault(key, p)
             keys.append(key)
         return keys
+
+
+def _check_reserve(budget: LlmBudget) -> None:
+    if budget.remaining() <= GROW_RESERVE:
+        raise _Reserved(f"{budget.remaining()} LLM calls left, the reserve is {GROW_RESERVE}")

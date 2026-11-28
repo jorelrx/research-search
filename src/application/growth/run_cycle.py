@@ -6,7 +6,9 @@ the next cycle. One LLM budget serves the whole cycle, keyed by the cycle's
 job id, and so do the judge (built once) and the followups the cycle queues.
 
 An exhausted budget is not a failure (D-b): the stage that hit it returns
-`budget_exhausted`, the cycle notes it and runs no later stage. Either way the
+`budget_exhausted`, the cycle notes it and runs no later stage. The diagnosis
+leaves the last `GROW_RESERVE` calls to the grow stage and reports `reserved`
+when it stops there: not exhaustion, so the grow stage runs. Either way the
 last act queues a `growth_mind` job, so it runs after the day's ingests and
 followups; an exception (quota, cancellation) fails the job before that.
 """
