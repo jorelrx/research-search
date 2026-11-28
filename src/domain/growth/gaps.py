@@ -6,8 +6,13 @@ import unicodedata
 from dataclasses import dataclass
 
 
+# Trailing sentence punctuation does not make another question: "O que é a
+# ética?" and "O que é a ética" are one. NFKC already turns "…" into "...".
+_TRAILING = "?!.… "
+
+
 def normalise_question(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().split()).rstrip(_TRAILING)
 
 
 def cosine(a: list[float], b: list[float]) -> float:

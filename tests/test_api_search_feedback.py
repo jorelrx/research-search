@@ -70,11 +70,28 @@ def test_feedback_rejects_an_unknown_verdict(client) -> None:
     assert client.post("/search/9/feedback", json={"verdict": "meh"}).status_code == 422
 
 
-def test_feedback_is_stored_with_its_paths(client) -> None:
+def test_feedback_is_stored_with_its_passages(client) -> None:
     log = FakeLog({41})
     _container(log=log)
     response = client.post("/search/41/feedback", json={
-        "verdict": "partial", "reason": "x", "paths": ["2.1.p3"]})
+        "verdict": "partial", "reason": "x",
+        "passages": [{"book_id": 11, "path": "2.1.p3"}, {"book_id": 2680, "path": "2.1.p3"}]})
     assert response.status_code == 200
     assert response.json() == {"search_id": 41, "verdict": "partial"}
-    assert log.feedback == [Feedback(41, "partial", "x", ("2.1.p3",))]
+    assert log.feedback == [Feedback(41, "partial", "x", ((11, "2.1.p3"), (2680, "2.1.p3")))]
+
+
+def test_feedback_names_a_passage_by_book_and_path(client) -> None:
+    _container(log=FakeLog({41}))
+    bare = client.post("/search/41/feedback", json={"verdict": "partial", "passages": ["2.1.p3"]})
+    assert bare.status_code == 422
+
+
+def test_feedback_takes_at_most_fifty_passages(client) -> None:
+    log = FakeLog({41})
+    _container(log=log)
+    many = [{"book_id": 1, "path": f"p{i}"} for i in range(51)]
+    assert client.post("/search/41/feedback",
+                       json={"verdict": "useless", "passages": many}).status_code == 422
+    assert client.post("/search/41/feedback",
+                       json={"verdict": "useless", "passages": many[:50]}).status_code == 200

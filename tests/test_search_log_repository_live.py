@@ -36,7 +36,7 @@ def _age(search_id, days):
 
 
 def _judge(repo, sid, verdict, pv="j1"):
-    repo.add_judgement(Judgement(sid, verdict, {"1.p1": "irrelevant"}, pv, "p", "m"))
+    repo.add_judgement(Judgement(sid, verdict, {"1:1.p1": "irrelevant"}, pv, "p", "m"))
 
 
 def _since():
@@ -48,7 +48,7 @@ def test_a_record_round_trips_with_its_hits(repo):
                                    [Hit(1, 2680, "2.1.p3", 0.03, "Meditations")], 120, 200))
     got = repo.get(sid)
     assert got.hits[0].path == "2.1.p3"
-    assert got.question_norm == P + "o que é ética?"
+    assert got.question_norm == P + "o que é ética"
     assert got.params == {"top": 8}
     assert repo.get(-1) is None
 
@@ -94,10 +94,47 @@ def test_bad_unassigned_lets_the_client_win(repo):
     repo.add_feedback(Feedback(a, "useful"))
     b = repo.record(_rec("b"))
     _judge(repo, b, "served")
-    repo.add_feedback(Feedback(b, "useless", paths=("1.p1",)))
+    repo.add_feedback(Feedback(b, "useless", passages=((1, "1.p1"),)))
     c_ = repo.record(_rec("c"))
     _judge(repo, c_, "unserved")
     got = [r.id for r in repo.bad_unassigned()]
     assert a not in got
     assert got == [b, c_]
     assert repo.has_question(P + "a", "api") and not repo.has_question(P + "a", "backlog")
+
+
+def test_feedback_on_a_503_search_is_kept_but_never_makes_a_gap(repo):
+    down = repo.record(_rec("outage", status=503))
+    repo.add_feedback(Feedback(down, "useless"))
+    with connect() as c:
+        n = c.execute("SELECT count(*) FROM search_feedback WHERE search_id = %s",
+                      (down,)).fetchone()[0]
+    assert n == 1
+    assert down not in [r.id for r in repo.bad_unassigned()]
+
+
+def test_a_backlog_question_searched_during_an_outage_is_not_known(repo):
+    repo.record(_rec("imported while down", origin="backlog", status=503))
+    assert not repo.has_question(P + "imported while down", "backlog")
+    repo.record(_rec("imported while down", origin="backlog"))
+    assert repo.has_question(P + "imported while down", "backlog")
+
+
+def test_one_path_in_two_books_is_two_rows(repo):
+    sid = repo.record(SearchRecord(P + "twins", {}, [Hit(1, 11, "2.1.p3", 0.5, "A"),
+                                                    Hit(2, 2680, "2.1.p3", 0.4, "B")], 10, 200))
+    repo.add_judgement(Judgement(sid, "served", {"11:2.1.p3": "relevant",
+                                                 "2680:2.1.p3": "irrelevant"}, "j1", "p", "m"))
+    repo.add_feedback(Feedback(sid, "partial", passages=((11, "2.1.p3"), (2680, "2.1.p3"),
+                                                         (11, "2.1.p3"))))
+    with connect() as c:
+        judged = c.execute(
+            "SELECT p.book_id, p.path, p.verdict FROM search_judgement_passage p "
+            "JOIN search_judgement j ON j.id = p.judgement_id WHERE j.search_id = %s "
+            "ORDER BY p.book_id", (sid,)).fetchall()
+        pointed = c.execute(
+            "SELECT p.book_id, p.path FROM search_feedback_passage p "
+            "JOIN search_feedback f ON f.id = p.feedback_id WHERE f.search_id = %s "
+            "ORDER BY p.book_id", (sid,)).fetchall()
+    assert judged == [(11, "2.1.p3", "relevant"), (2680, "2.1.p3", "irrelevant")]
+    assert pointed == [(11, "2.1.p3"), (2680, "2.1.p3")]

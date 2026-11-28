@@ -34,25 +34,44 @@ class SearchRecord:
     ts: datetime | None = None
 
 
+def passage_key(book_id: int, path: str) -> str:
+    """A passage's identity, the same as `Fragment.key`: a `path` alone repeats
+    across books."""
+    return f"{book_id}:{path}"
+
+
+def split_passage_key(key: str) -> tuple[int, str]:
+    """The inverse of `passage_key`. A book id never holds a colon; a path may."""
+    book_id, _, path = key.partition(":")
+    return int(book_id), path
+
+
 @dataclass(frozen=True)
 class Feedback:
     search_id: int
     verdict: str
     reason: str = ""
-    paths: tuple[str, ...] = ()
+    # (book_id, path) of each passage the client points at.
+    passages: tuple[tuple[int, str], ...] = ()
 
 
 @dataclass(frozen=True)
 class PassageToJudge:
+    book_id: int
     path: str
     book_title: str
     text: str
+
+    @property
+    def key(self) -> str:
+        return passage_key(self.book_id, self.path)
 
 
 @dataclass(frozen=True)
 class Judgement:
     search_id: int
     verdict: str
+    # Keyed by `passage_key(book_id, path)`.
     passages: dict[str, str]
     prompt_version: str
     provider: str

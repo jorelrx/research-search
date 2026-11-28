@@ -132,7 +132,8 @@ def search_feedback(search_id: int, body: FeedbackIn, request: Request) -> Feedb
     log = get_container(request).search_log
     if log.get(search_id) is None:
         raise HTTPException(status_code=404, detail="search not found")
-    log.add_feedback(Feedback(search_id, body.verdict, body.reason, tuple(body.paths)))
+    log.add_feedback(Feedback(search_id, body.verdict, body.reason,
+                             tuple((p.book_id, p.path) for p in body.passages)))
     return FeedbackOut(search_id=search_id, verdict=body.verdict)
 
 

@@ -41,7 +41,7 @@ class FakeJudge:
         out = self.outcomes.pop(0) if self.outcomes else "served"
         if isinstance(out, Exception):
             raise out
-        return out, {p.path: "relevant" for p in passages}
+        return out, {p.key: "relevant" for p in passages}
 
 
 def rec(i, hits=True):
@@ -65,7 +65,7 @@ def test_each_record_is_judged_and_stored():
     assert (r["judged"], r["served"], r["partial"], r["unserved"], r["failed"]) == (2, 1, 1, 0, 0)
     j = log.judgements[0]
     assert (j.provider, j.model, j.prompt_version) == ("fake", "m", "j1")
-    assert j.passages == {"p1": "relevant"}
+    assert j.passages == {"1:p1": "relevant"}
 
 
 def test_an_empty_search_is_unserved_without_calling_the_judge():
@@ -108,3 +108,14 @@ def test_quota_failure_propagates():
     judge = FakeJudge([AnnotatorUnavailable("quota")])
     with pytest.raises(AnnotatorUnavailable, match="quota"):
         run([rec(1)], judge)
+
+
+def test_one_path_in_two_books_is_two_passages():
+    r1 = rec(1)
+    r1.hits.append(Hit(2, 2680, "p1", 0.5, "Other book"))
+    judge = FakeJudge()
+    log, _ = run([r1], judge, texts={**TEXTS, (2680, "p1"): "other text"})
+    sent = judge.calls[0][1]
+    assert [(p.book_id, p.path, p.book_title, p.text) for p in sent] == [
+        (1, "p1", "Book", "text 1"), (2680, "p1", "Other book", "other text")]
+    assert log.judgements[0].passages == {"1:p1": "relevant", "2680:p1": "relevant"}

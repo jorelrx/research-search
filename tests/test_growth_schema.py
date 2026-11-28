@@ -18,3 +18,16 @@ def test_growth_vocabularies_are_seeded_with_the_domain_values():
         assert all(f"'{v}'" in insert for v in values)
     assert "'growth_cycle'" in sql
     assert "INSERT INTO schema_version (version) VALUES ('5.0')" in sql
+
+
+def _table(sql, name):
+    return re.search(rf"CREATE TABLE IF NOT EXISTS {name} \((.*?)\n\);", sql, re.S).group(1)
+
+
+def test_a_passage_is_named_by_book_and_path_in_judgements_and_feedback():
+    sql = SCHEMA.read_text(encoding="utf-8")
+    judged = _table(sql, "search_judgement_passage")
+    assert "book_id" in judged and "PRIMARY KEY (judgement_id, book_id, path)" in judged
+    pointed = _table(sql, "search_feedback_passage")
+    assert "book_id" in pointed and "PRIMARY KEY (feedback_id, book_id, path)" in pointed
+    assert "search_feedback_path" not in sql

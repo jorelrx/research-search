@@ -3,12 +3,24 @@ import pytest
 from domain.growth.backlog import bad_answer_queries, dedupe, unanswered_questions
 from domain.growth.gaps import (GapCentroid, cosine, merged_centroid, nearest_gap,
                                 normalise_question, search_is_bad)
+from domain.growth.records import PassageToJudge, passage_key, split_passage_key
 from domain.growth.settings import GrowthSettings
 from domain.jobs.job import JobKind
 
 
 def test_normalise_question_ignores_case_width_and_spacing():
     assert normalise_question("  O que é a   ÉTICA? ") == normalise_question("o que é a ética?")
+
+
+@pytest.mark.parametrize("text", [
+    "O que é a ética?", "O que é a ética", "O que é a ética ?", "o que é a ética?!",
+    "O que é a ética...", "O que é a ética…", "O que é a ética？ "])
+def test_normalise_question_drops_trailing_sentence_punctuation(text):
+    assert normalise_question(text) == "o que é a ética"
+
+
+def test_normalise_question_keeps_punctuation_inside():
+    assert normalise_question("Kant? Hume.") == "kant? hume"
 
 
 def test_cosine_of_a_zero_vector_is_zero():
@@ -46,3 +58,13 @@ def test_settings_validation_names_each_bad_field():
 
 def test_growth_cycle_is_a_job_kind():
     assert JobKind.GROWTH_CYCLE == "growth_cycle"
+
+
+def test_a_passage_is_named_by_book_and_path_like_a_fragment():
+    from domain.chunking.fragment import Fragment
+    fragment = Fragment(book_id=2680, path="2.1.p3", division_path="2.1", work_key="w",
+                        global_order=1, breadcrumb="b", text="t", type="prose",
+                        role="content", voice="author", language="en", word_count=1)
+    assert passage_key(2680, "2.1.p3") == fragment.key == "2680:2.1.p3"
+    assert PassageToJudge(2680, "2.1.p3", "T", "x").key == "2680:2.1.p3"
+    assert split_passage_key("2680:2.1.p3") == (2680, "2.1.p3")

@@ -607,10 +607,13 @@ CREATE TABLE IF NOT EXISTS search_feedback (
 );
 CREATE INDEX IF NOT EXISTS search_feedback_search ON search_feedback (search_id);
 
-CREATE TABLE IF NOT EXISTS search_feedback_path (
+-- A passage is named by book and path, as `Fragment.key`: a path repeats
+-- across books.
+CREATE TABLE IF NOT EXISTS search_feedback_passage (
   feedback_id  BIGINT NOT NULL REFERENCES search_feedback(id) ON DELETE CASCADE,
+  book_id      INTEGER NOT NULL,
   path         TEXT NOT NULL,
-  PRIMARY KEY (feedback_id, path)
+  PRIMARY KEY (feedback_id, book_id, path)
 );
 
 CREATE TABLE IF NOT EXISTS search_judgement (
@@ -626,9 +629,10 @@ CREATE TABLE IF NOT EXISTS search_judgement (
 
 CREATE TABLE IF NOT EXISTS search_judgement_passage (
   judgement_id  BIGINT NOT NULL REFERENCES search_judgement(id) ON DELETE CASCADE,
+  book_id       INTEGER NOT NULL,
   path          TEXT NOT NULL,
   verdict       TEXT NOT NULL REFERENCES passage_verdict(verdict),
-  PRIMARY KEY (judgement_id, path)
+  PRIMARY KEY (judgement_id, book_id, path)
 );
 
 CREATE TABLE IF NOT EXISTS gap (

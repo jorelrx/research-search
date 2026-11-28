@@ -55,7 +55,7 @@ class JudgeSample:
         for hit in record.hits:
             text = self.passages.text_of(hit.book_id, hit.path)
             if text is not None:
-                to_judge.append(PassageToJudge(hit.path, hit.book_title, text))
+                to_judge.append(PassageToJudge(hit.book_id, hit.path, hit.book_title, text))
         if not to_judge:
             return Judgement(record.id, "unserved", {}, judge.prompt_version, "rule", "")
         verdict, per_passage = judge.judge(record.question, to_judge)

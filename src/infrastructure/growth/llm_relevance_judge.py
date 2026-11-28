@@ -25,7 +25,7 @@ PROMPT_VERSION = "j1"
 SYSTEM_PROMPT = """\
 You judge the results of a search over a library of public-domain books. You
 receive a question and the passages the search returned, each headed by its
-`path` and the title of its book. Say of each passage whether it helps answer
+`passage` key and the title of its book. Say of each passage whether it helps answer
 the question, and then whether the search as a whole served the question.
 
 Each passage gets one verdict:
@@ -50,8 +50,8 @@ The search gets one verdict, from the passages:
 - `unserved` otherwise.
 
 Judge only the passages you were given, from their text alone; do not use
-what you know of the books. Answer once per passage, using its `path` exactly
-as given. Return only the JSON object required by the schema.
+what you know of the books. Answer once per passage, with its `passage` key,
+exactly as given, in `path`. Return only the JSON object required by the schema.
 """
 
 JUDGEMENT_SCHEMA: dict = {
@@ -61,6 +61,7 @@ JUDGEMENT_SCHEMA: dict = {
         "passages": {"type": "array", "items": {
             "type": "object",
             "properties": {
+                # The passage key (`<book_id>:<path>`), as in the header.
                 "path": {"type": "string"},
                 "verdict": {"type": "string", "enum": list(PASSAGE_VERDICTS)},
             },
@@ -108,12 +109,14 @@ class LLMRelevanceJudge:
             raise ValueError(f"relevance judge reply is malformed: {exc!r}") from exc
         if verdict not in SEARCH_VERDICTS:
             raise ValueError(f"relevance judge verdict is unknown: {verdict!r}")
-        sent = {p.path for p in passages}
-        return verdict, {path: v for path, v in answers
-                         if path in sent and v in PASSAGE_VERDICTS}
+        sent = {p.key for p in passages}
+        return verdict, {key: v for key, v in answers
+                         if key in sent and v in PASSAGE_VERDICTS}
 
 
 def _render(question: str, passages: list[PassageToJudge]) -> str:
-    blocks = "\n".join(f"=== path={p.path} book={p.book_title}\n{p.text}\n"
+    """Each passage is headed by its key, `<book_id>:<path>`: a path alone
+    repeats across books."""
+    blocks = "\n".join(f"=== passage={p.key} book={p.book_title}\n{p.text}\n"
                        for p in passages)
     return f"Question: {question}\n\n{blocks}"

@@ -59,10 +59,19 @@ class SearchOut(BaseModel):
                                   "the search could not be logged.")
 
 
+class PassageRef(BaseModel):
+    """A passage of the search, by book and path: a path alone repeats across books."""
+
+    book_id: int
+    path: str
+
+
 class FeedbackIn(BaseModel):
     verdict: Literal["useless", "partial", "useful"]
     reason: str = ""
-    paths: list[str] = []
+    passages: list[PassageRef] = Field(
+        default=[], max_length=50,
+        description="The passages the verdict is about (optional).")
 
 
 class FeedbackOut(BaseModel):

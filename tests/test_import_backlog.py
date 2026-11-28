@@ -43,7 +43,7 @@ def test_each_new_question_is_searched_and_recorded_as_backlog() -> None:
     assert search.calls == ["What is free will?", "other"]
     assert [r.origin for r in log.records] == ["backlog", "backlog"]
     assert all(r.status == 200 and r.params == {"top": None} for r in log.records)
-    assert ("what is free will?", "backlog") in log.asked
+    assert ("what is free will", "backlog") in log.asked
 
 
 def test_a_second_import_skips_everything() -> None:

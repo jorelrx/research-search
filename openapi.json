@@ -3147,12 +3147,14 @@
             "title": "Reason",
             "default": ""
           },
-          "paths": {
+          "passages": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/PassageRef"
             },
             "type": "array",
-            "title": "Paths",
+            "maxItems": 50,
+            "title": "Passages",
+            "description": "The passages the verdict is about (optional).",
             "default": []
           }
         },
@@ -4059,6 +4061,25 @@
           "score"
         ],
         "title": "PassageOut"
+      },
+      "PassageRef": {
+        "properties": {
+          "book_id": {
+            "type": "integer",
+            "title": "Book Id"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "book_id",
+          "path"
+        ],
+        "title": "PassageRef",
+        "description": "A passage of the search, by book and path: a path alone repeats across books."
       },
       "PositionClaimOut": {
         "properties": {

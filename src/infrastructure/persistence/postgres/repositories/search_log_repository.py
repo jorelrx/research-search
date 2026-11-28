@@ -10,11 +10,15 @@ from datetime import datetime
 from psycopg.types.json import Jsonb
 
 from domain.growth.gaps import normalise_question, search_is_bad
-from domain.growth.records import Feedback, Hit, Judgement, SearchRecord
+from domain.growth.records import (
+    Feedback, Hit, Judgement, SearchRecord, split_passage_key,
+)
 from infrastructure.persistence.postgres.connection import connect
 
 # Logging is best-effort: never wait the pool's 30 s default on the /search path.
 RECORD_TIMEOUT = 1.0
+# `SET LOCAL`: it lasts only for the record's own transaction.
+RECORD_STATEMENT_TIMEOUT = "SET LOCAL statement_timeout = '1s'"
 
 _COLUMNS = "l.id, l.ts, l.question, l.question_norm, l.params, l.took_ms, l.status, l.origin"
 
@@ -57,16 +61,20 @@ class SearchLogRepository:
     def record(self, r: SearchRecord) -> int:
         norm = r.question_norm or normalise_question(r.question)
         with connect(timeout=RECORD_TIMEOUT) as connection:
+            # The acquire is bounded above; this bounds a statement that hangs.
+            connection.execute(RECORD_STATEMENT_TIMEOUT)
             search_id = connection.execute(
                 "INSERT INTO search_log (question, question_norm, params, took_ms, status, origin) "
                 "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
                 (r.question, norm, Jsonb(r.params), r.took_ms, r.status, r.origin),
             ).fetchone()[0]
-            for h in r.hits:
-                connection.execute(
-                    "INSERT INTO search_hit (search_id, rank, book_id, path, score, book_title) "
-                    "VALUES (%s, %s, %s, %s, %s, %s)",
-                    (search_id, h.rank, h.book_id, h.path, h.score, h.book_title))
+            if r.hits:
+                with connection.cursor() as cursor:
+                    cursor.executemany(
+                        "INSERT INTO search_hit (search_id, rank, book_id, path, score, book_title) "
+                        "VALUES (%s, %s, %s, %s, %s, %s)",
+                        [(search_id, h.rank, h.book_id, h.path, h.score, h.book_title)
+                         for h in r.hits])
         return search_id
 
     def get(self, search_id: int) -> SearchRecord | None:
@@ -81,10 +89,13 @@ class SearchLogRepository:
                 "INSERT INTO search_feedback (search_id, verdict, reason) "
                 "VALUES (%s, %s, %s) RETURNING id",
                 (f.search_id, f.verdict, f.reason)).fetchone()[0]
-            for path in dict.fromkeys(f.paths):
-                connection.execute(
-                    "INSERT INTO search_feedback_path (feedback_id, path) VALUES (%s, %s)",
-                    (feedback_id, path))
+            passages = list(dict.fromkeys(f.passages))
+            if passages:
+                with connection.cursor() as cursor:
+                    cursor.executemany(
+                        "INSERT INTO search_feedback_passage (feedback_id, book_id, path) "
+                        "VALUES (%s, %s, %s)",
+                        [(feedback_id, book_id, path) for book_id, path in passages])
 
     def add_judgement(self, j: Judgement) -> None:
         with connect() as connection:
@@ -95,10 +106,13 @@ class SearchLogRepository:
                 (j.search_id, j.prompt_version, j.provider, j.model, j.verdict)).fetchone()
             if row is None:
                 return
-            for path, verdict in j.passages.items():
-                connection.execute(
-                    "INSERT INTO search_judgement_passage (judgement_id, path, verdict) "
-                    "VALUES (%s, %s, %s)", (row[0], path, verdict))
+            if j.passages:
+                with connection.cursor() as cursor:
+                    cursor.executemany(
+                        "INSERT INTO search_judgement_passage "
+                        "(judgement_id, book_id, path, verdict) VALUES (%s, %s, %s, %s)",
+                        [(row[0], *split_passage_key(key), verdict)
+                         for key, verdict in j.passages.items()])
 
     def to_judge(self, limit: int, prompt_version: str, since: datetime) -> list[SearchRecord]:
         sql = f"""
@@ -119,6 +133,8 @@ class SearchLogRepository:
             return _records(connection, rows)
 
     def bad_unassigned(self) -> list[SearchRecord]:
+        """Bad searches in no gap yet. Only HTTP 200: a 503 says the acervo was
+        broken, not that it lacks the answer, so feedback on it never makes a gap."""
         sql = f"""
             SELECT {_COLUMNS},
               (SELECT f.verdict FROM search_feedback f WHERE f.search_id = l.id
@@ -126,7 +142,8 @@ class SearchLogRepository:
               (SELECT j.verdict FROM search_judgement j WHERE j.search_id = l.id
                ORDER BY j.id DESC LIMIT 1)
             FROM search_log l
-            WHERE NOT EXISTS (SELECT 1 FROM gap_question g WHERE g.search_id = l.id)
+            WHERE l.status = 200
+              AND NOT EXISTS (SELECT 1 FROM gap_question g WHERE g.search_id = l.id)
             ORDER BY l.ts ASC, l.id ASC"""
         with connect() as connection:
             rows = [r for r in connection.execute(sql).fetchall()
@@ -134,7 +151,10 @@ class SearchLogRepository:
             return _records(connection, [r[:8] for r in rows])
 
     def has_question(self, question_norm: str, origin: str) -> bool:
+        """Answered (HTTP 200) searches only: a question searched during an
+        outage is not known yet."""
         with connect() as connection:
             return connection.execute(
-                "SELECT 1 FROM search_log WHERE question_norm = %s AND origin = %s LIMIT 1",
+                "SELECT 1 FROM search_log WHERE question_norm = %s AND origin = %s "
+                "AND status = 200 LIMIT 1",
                 (question_norm, origin)).fetchone() is not None
