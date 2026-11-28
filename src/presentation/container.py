@@ -60,6 +60,7 @@ from application.vector_store.store_vectors import StoreVectors
 from domain.chunking.chunking_policy import ChunkingPolicy, WindowPolicy
 from domain.embeddings.ports import EmbeddingModel
 from domain.growth.settings import GrowthSettings
+from domain.ingestion.ingestion_stage import COMPLETED, OK
 from shared.contracts.progress import NullProgress, ProgressReporter
 from infrastructure.config.settings import settings
 from infrastructure.annotation.llm_annotator import LLMAnnotator
@@ -399,7 +400,12 @@ def build(progress: ProgressReporter | None = None,
     ledger = GrowthLedgerRepository()
     choose_book = ChooseBook(finder=GutendexFinder(discover_books), ingested=books.all_ids,
                              books=growth_books)
-    launch = LaunchIngest(jobs=jobs, books=growth_books)
+    def already_ingested(book_id: int) -> bool:
+        """Read at launch: is the book's ingestion `completed` now?"""
+        current = state.state_of(book_id)
+        return current is not None and current.stage == COMPLETED and current.status == OK
+
+    launch = LaunchIngest(jobs=jobs, books=growth_books, ingested=already_ingested)
     # The rerun of a gap's questions is recorded (`origin = rerun`) by
     # `record_search`; `search_acervo` itself never writes.
     check_gap = CheckGap(gaps=gaps, books=growth_books, search=search_acervo,

@@ -29,9 +29,13 @@ def choice():
     return Choice(c, "why", (c,))
 
 
+def launch(jobs, books, ingested=()):
+    return LaunchIngest(jobs, books, ingested=lambda book_id: book_id in ingested)
+
+
 def test_launch_enqueues_the_ingest_before_its_followup():
     jobs, books = FakeJobs(), FakeBooks()
-    attempt_id = LaunchIngest(jobs, books)(choice(), "growth", 4, "c", ["q"])
+    attempt_id = launch(jobs, books)(choice(), "growth", 4, "c", ["q"])
     assert attempt_id == 1
     assert jobs.enqueued == [
         ("ingest", 11, {"origin": "growth", "annotate": False, "gap_id": 4, "attempt_id": 1}),
@@ -43,10 +47,19 @@ def test_launch_enqueues_the_ingest_before_its_followup():
     assert (attempt.gap_id, attempt.book_id, attempt.origin, attempt.state) == (4, 11, "growth", "pending")
     assert attempt.reason == "why" and attempt.questions == ("q",) and attempt.cycle_id == "c"
     assert attempt.shortlist == choice().shortlist
+    assert attempt.preexisting is False
+
+
+def test_launch_records_whether_the_book_was_already_ingested():
+    """Read at launch: an ingest that later ends `skipped` is told apart from
+    this growth ingest finishing after a restart."""
+    books = FakeBooks()
+    launch(FakeJobs(), books, ingested={11})(choice(), "demand", 4, "c", ["q"])
+    assert books.started[0].preexisting is True
 
 
 def test_a_user_launch_annotates_on_ingest():
     jobs = FakeJobs()
-    LaunchIngest(jobs, FakeBooks())(choice(), "user", None, "c", [], chain=2)
+    launch(jobs, FakeBooks())(choice(), "user", None, "c", [], chain=2)
     assert jobs.enqueued[0][2]["origin"] == "user" and jobs.enqueued[0][2]["annotate"] is True
     assert jobs.enqueued[1][2]["chain"] == 2

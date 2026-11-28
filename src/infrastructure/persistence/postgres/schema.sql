@@ -742,6 +742,9 @@ CREATE TABLE IF NOT EXISTS growth_attempt (
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
   finished_at      TIMESTAMPTZ
 );
+-- Whether the book was already `completed` at launch: only then is an ingest
+-- that ends `skipped` a book that came in another way (D-j).
+ALTER TABLE growth_attempt ADD COLUMN IF NOT EXISTS preexisting BOOLEAN NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS growth_attempt_gap ON growth_attempt (gap_id);
 CREATE INDEX IF NOT EXISTS growth_attempt_state ON growth_attempt (state);
 

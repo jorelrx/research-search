@@ -23,10 +23,10 @@ def cand(book_id):
     return Candidate(book_id, f"t{book_id}", (), (), (), "", 0)
 
 
-def attempt(origin="demand", gap_id=4, book_id=11):
+def attempt(origin="demand", gap_id=4, book_id=11, preexisting=False):
     return Attempt(gap_id, book_id, origin, "pending", "why",
                    (cand(11), cand(12), cand(13)), QUESTIONS, "c", id=1,
-                   ingest_job_id="ing", followup_job_id="fol")
+                   ingest_job_id="ing", followup_job_id="fol", preexisting=preexisting)
 
 
 class FakeJobs:
@@ -151,7 +151,8 @@ def followup(job, books, gaps=None, check=None, librarian=None, ledger=None,
     use_case = GrowthFollowup(
         jobs=jobs, books=books, gaps=gaps or FakeGaps(), check_gap=check or FakeCheckGap(),
         choose_book=ChooseBook(finder=None, ingested=lambda: [], books=books),
-        launch=LaunchIngest(jobs, books), settings=FakeSettings(),
+        launch=LaunchIngest(jobs, books, ingested=lambda book_id: False),
+        settings=FakeSettings(),
         ledger=ledger or FakeLedger(), judge_factory=lambda gs: JUDGE,
         librarian_factory=lambda gs: librarian, today=lambda: TODAY,
         progress=progress or NullProgress())
@@ -213,7 +214,7 @@ def test_a_user_book_whose_annotation_failed_starts_pending():
 
 
 def test_a_skipped_ingest_is_not_counted_as_growth():
-    books, gaps, check = FakeBooks(attempt()), FakeGaps(), FakeCheckGap("open")
+    books, gaps, check = FakeBooks(attempt(preexisting=True)), FakeGaps(), FakeCheckGap("open")
     use_case, _ = followup(ingest("completed", {"skipped": True}), books, gaps, check)
 
     use_case(params())
@@ -223,6 +224,23 @@ def test_a_skipped_ingest_is_not_counted_as_growth():
     assert gaps.added == []
     assert check.calls == [(4, JUDGE, "c", 7, 1)]
     assert check.settled == []                       # no attempt was spent
+
+
+def test_a_skip_of_a_book_absent_at_launch_is_this_ingest_after_a_restart():
+    """A restart during stage 6 or 7 requeues an ingest whose book is already
+    `completed` (marked before the graph): the rerun skips, and the book is
+    still the one this growth ingest brought in."""
+    books, gaps, check = FakeBooks(attempt()), FakeGaps(attempts=3), FakeCheckGap("open")
+    use_case, _ = followup(ingest("completed", {"skipped": True}), books, gaps, check)
+
+    out = use_case(params())
+
+    assert books.finished == [(1, "completed", "")]
+    assert books.recorded == [(11, "demand", 4, 1, TODAY, "pending")]
+    assert gaps.added == [4]
+    assert check.calls == [(4, JUDGE, "c", 7, 1)]
+    assert check.settled == [(4, 3, 3)]
+    assert out["skipped"] is True
 
 
 def test_a_failed_ingest_launches_the_next_candidate():

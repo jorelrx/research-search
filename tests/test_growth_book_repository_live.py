@@ -88,7 +88,14 @@ def test_an_attempt_round_trips_with_its_shortlist(repos):
     assert got.shortlist == (CANDIDATE,)
     assert got.questions == ("q",)
     assert got.state == "pending" and got.cycle_id == "test-c"
+    assert got.preexisting is False
     assert repos.attempt(attempt_id + 10_000_000) is None
+
+
+def test_an_attempt_keeps_whether_its_book_was_already_ingested(repos):
+    attempt_id = repos.start_attempt(Attempt(None, 990001, "demand", cycle_id="test-c",
+                                             preexisting=True))
+    assert repos.attempt(attempt_id).preexisting is True
 
 
 def test_attach_jobs_with_only_the_followup_keeps_the_ingest_id(repos):

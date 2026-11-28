@@ -5,9 +5,13 @@ ingest. A restart can requeue the ingest behind it: then the followup requeues
 itself, at most `MAX_FOLLOWUP_WAITS` times. Nothing here runs against a book
 whose ingest did not end `completed`:
 
-- `completed`: the attempt is completed, the book recorded as growth (unless
-  the ingest was skipped: the book came in another way, D-j) and the gap
-  checked; a gap still open is settled (`stuck` at `max_book_attempts`).
+- `completed`: the attempt is completed, the book recorded as growth and the
+  gap checked; a gap still open is settled (`stuck` at `max_book_attempts`).
+  An ingest that ended `skipped` is D-j (the book came in another way: not
+  growth, no attempt spent) only when the book was already in the acervo at
+  launch (`attempt.preexisting`); otherwise it is this growth ingest
+  finishing after a restart (the book is `completed` before stage 6), and it
+  counts like any completed one.
 - `failed` because of the book itself (`failed_attempt_state`: a coverage
   refusal, no indexable fragment): the attempt is `failed`, the book is
   excluded for good, and the next candidate of the shortlist is launched, at
@@ -94,7 +98,8 @@ class GrowthFollowup:
         result = job.result or {}
         skipped = bool(result.get("skipped"))
         out: dict = {"attempt": attempt.id, "ingest": job.state, "skipped": skipped}
-        if skipped:
+        came_another_way = skipped and attempt.preexisting
+        if came_another_way:
             # The book came in another way (D-j): not growth, no attempt spent.
             self.books.finish_attempt(attempt.id, "completed", "already in the acervo")
         else:
@@ -104,7 +109,8 @@ class GrowthFollowup:
                                    self.today(), "annotated" if annotated else "pending")
         if attempt.gap_id is None:
             return out
-        book_attempts = None if skipped else self.gaps.add_book_attempt(attempt.gap_id)
+        book_attempts = (None if came_another_way
+                         else self.gaps.add_book_attempt(attempt.gap_id))
         gs = self.settings.get()
         budget = LlmBudget(self.ledger, params["cycle_id"], gs.max_llm_calls)
         check = self.check_gap(attempt.gap_id, self.judge_factory(gs), budget, attempt.id)

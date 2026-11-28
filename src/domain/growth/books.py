@@ -98,6 +98,10 @@ class Attempt:
     ingest_job_id: str = ""
     followup_job_id: str = ""
     error: str = ""
+    # The book was already `completed` in the acervo when the attempt was
+    # launched: only then does an ingest that ends `skipped` mean the book came
+    # in another way (D-j), and not this ingest finishing after a restart.
+    preexisting: bool = False
 
 
 # What `IngestBook` raises when the book itself is the cause, as the worker

@@ -11,7 +11,7 @@ from domain.growth.books import Attempt, Candidate
 from infrastructure.persistence.postgres.connection import connect
 
 _COLUMNS = ("id", "gap_id", "book_id", "origin", "state", "reason", "shortlist", "questions",
-            "cycle_id", "ingest_job_id", "followup_job_id", "error")
+            "cycle_id", "ingest_job_id", "followup_job_id", "error", "preexisting")
 
 # An attempt is pending only while its ingest job is alive: an ingest cancelled
 # by hand must not hold a slot forever.
@@ -31,7 +31,7 @@ def _attempt(row) -> Attempt:
     return Attempt(id=row[0], gap_id=row[1], book_id=row[2], origin=row[3], state=row[4],
                    reason=row[5], shortlist=tuple(_candidate(d) for d in row[6]),
                    questions=tuple(row[7]), cycle_id=row[8], ingest_job_id=row[9],
-                   followup_job_id=row[10], error=row[11])
+                   followup_job_id=row[10], error=row[11], preexisting=row[12])
 
 
 class GrowthBookRepository:
@@ -39,10 +39,11 @@ class GrowthBookRepository:
         with connect() as connection:
             return connection.execute(
                 "INSERT INTO growth_attempt (gap_id, book_id, origin, state, reason, shortlist,"
-                " questions, cycle_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                " questions, cycle_id, preexisting)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
                 (a.gap_id, a.book_id, a.origin, a.state, a.reason,
                  Jsonb([asdict(c) for c in a.shortlist]), Jsonb(list(a.questions)),
-                 a.cycle_id)).fetchone()[0]
+                 a.cycle_id, a.preexisting)).fetchone()[0]
 
     def attach_jobs(self, attempt_id: int, ingest_job_id: str = "",
                     followup_job_id: str = "") -> None:
