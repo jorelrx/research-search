@@ -18,6 +18,7 @@ from application.growth.tune_gaps import TuneGaps
 from application.growth.tune_measure import CaptureFailed
 from application.growth.tune_search import TuneSearch
 from domain.growth.budget import BudgetExhausted
+from domain.growth.diary import stage_events
 from domain.growth.gaps import GapSummary
 from domain.growth.settings import GrowthSettings
 from shared.contracts.progress import NullProgress
@@ -245,6 +246,20 @@ def test_quota_and_cancellation_in_a_recheck_rise(error):
     with pytest.raises(type(error)):
         w()
     assert w.gaps.states == []
+
+
+@pytest.mark.parametrize("error", [AnnotatorUnavailable("quota"), JobCancelled("j")])
+def test_a_recheck_stopped_after_a_gap_was_made_stuck_carries_it_as_the_partial(error):
+    """Gap 4 is stuck before quota (or a cancellation) on gap 5's recheck:
+    the cycle's diary still gets the rejected tune and `gap_stuck`."""
+    w = World([gap(4, book_attempts=3, rechecked_config=V), gap(5, book_attempts=3)],
+              outcomes={5: error})
+    with pytest.raises(type(error)) as raised:
+        w()
+    assert w.gaps.states == [(4, "stuck")]
+    partial = raised.value.partial
+    assert partial["stuck"] == [4] and partial["tune"] == REJECTED
+    assert [e.kind for e in stage_events("tune", partial)] == ["tune_rejected", "gap_stuck"]
 
 
 def test_a_gap_whose_third_book_failed_is_stuck_after_the_next_tune_and_recheck():

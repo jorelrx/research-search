@@ -22,10 +22,13 @@ class Recorder:
         self.progress = None
         self.result = result if result is not None else {}
         self.plan = plan
+        self.error: Exception | None = None
 
     def __call__(self, *args, **kwargs):
         self.calls.append((args, kwargs))
         self.reporters.append(self.progress)
+        if self.error is not None:
+            raise self.error
         if self.plan:
             # A use case that owns stages of its own announces them.
             self.progress.plan(self.plan)
@@ -142,6 +145,35 @@ def test_the_followup_handler_writes_the_followup_diary():
                     data={"attempt_id": 3, "state": "completed", "skipped": False}),
         GrowthEvent("gap_closed", gap_id=4, book_id=11, data={"by": "book", "attempt_id": 3}),
     ])]
+
+
+@pytest.mark.parametrize("error", [AnnotatorUnavailable("usage limit"), JobCancelled("stop")])
+def test_a_followup_stopped_in_its_check_still_writes_ingest_finished(error):
+    """Quota (or a cancellation) in the gap check: the attempt already
+    completed, so its `ingest_finished` goes in the diary from the partial."""
+    container, progress = Container(), Progress()
+    error.partial = {"attempt": 3, "book_id": 11, "gap_id": 4, "ingest": "completed",
+                     "skipped": False}
+    container.growth_followup.error = error
+    params = {"ingest_job_id": "ing", "attempt_id": 3, "cycle_id": "c7", "waits": 0,
+              "chain": 0}
+    with pytest.raises(type(error)):
+        build_handlers(container)[JobKind.GROWTH_FOLLOWUP](
+            _job(JobKind.GROWTH_FOLLOWUP, params, book_id=11), progress)
+    assert container.events.saved == [("c7", [
+        GrowthEvent("ingest_finished", gap_id=4, book_id=11,
+                    data={"attempt_id": 3, "state": "completed", "skipped": False})])]
+
+
+def test_a_followup_stopped_without_a_partial_writes_no_diary():
+    container, progress = Container(), Progress()
+    container.growth_followup.error = AnnotatorUnavailable("usage limit")
+    params = {"ingest_job_id": "ing", "attempt_id": 3, "cycle_id": "c7", "waits": 0,
+              "chain": 0}
+    with pytest.raises(AnnotatorUnavailable):
+        build_handlers(container)[JobKind.GROWTH_FOLLOWUP](
+            _job(JobKind.GROWTH_FOLLOWUP, params, book_id=11), progress)
+    assert container.events.saved == []
 
 
 def test_the_mind_handler_writes_the_mind_phases():

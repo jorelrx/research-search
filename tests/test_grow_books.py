@@ -733,3 +733,14 @@ def test_the_recheck_reports_the_gaps_it_closed() -> None:
 def test_a_recheck_that_does_not_close_reports_no_closed_gap(outcome) -> None:
     w = World(unchecked=[Attempt(4, 11, "demand", "completed", id=9)], check_outcome=outcome)
     assert w.grow()["closed"] == []
+
+
+@pytest.mark.parametrize("exc", [AnnotatorUnavailable("quota"), JobCancelled("stop")])
+def test_a_stage_stopped_after_a_recheck_closed_a_gap_carries_it_as_the_partial(exc) -> None:
+    w = World(unchecked=[Attempt(4, 11, "demand", "completed", id=9)], check_outcome="closed",
+              last_invented=0, invent_raises=exc)
+    with pytest.raises(type(exc)) as raised:
+        w.grow(cycle_number=10)
+    assert raised.value.partial["closed"] == [4]
+    assert stage_events("grow", raised.value.partial) == [
+        GrowthEvent("gap_closed", gap_id=4, data={"by": "grow"})]

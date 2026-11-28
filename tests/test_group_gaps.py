@@ -1,9 +1,13 @@
 """GroupGaps clusters bad searches by question embedding."""
 from __future__ import annotations
 
+import pytest
+
 from application.growth.group_gaps import GroupGaps
 from domain.growth.gaps import GapCentroid
 from domain.growth.records import SearchRecord
+from shared.contracts.progress import NullProgress
+from shared.exceptions import JobCancelled
 
 
 class FakeLog:
@@ -129,6 +133,24 @@ def test_grouping_reports_the_gaps_it_opened_and_reopened():
     out = GroupGaps(FakeLog([_rec(1, "a"), _rec(2, "b")]), gaps, enc)(0.8)
     assert out["opened"] == [1] and out["reopened"] == [9]
     assert (out["assigned"], out["created"]) == (1, 1)
+
+
+def test_a_cancellation_carries_the_gaps_opened_so_far():
+    """The first record's gap is written; a cancellation after it rises with
+    the counts so far, so the cycle's diary still gets its `gap_opened`."""
+
+    class CancelOnAdvance(NullProgress):
+        def advance(self, amount=1):
+            raise JobCancelled("stop")
+
+    gaps = FakeGaps()
+    enc = FakeEncoder({"a": [1.0, 0.0], "b": [0.0, 1.0]})
+    use_case = GroupGaps(FakeLog([_rec(1, "a"), _rec(2, "b")]), gaps, enc, CancelOnAdvance())
+    with pytest.raises(JobCancelled) as raised:
+        use_case(0.8)
+    assert raised.value.partial == {"assigned": 0, "created": 1, "opened": [101],
+                                    "reopened": []}
+    assert len(gaps.created) == 1
 
 
 def test_an_attach_to_an_open_gap_reopens_nothing():

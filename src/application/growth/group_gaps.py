@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from application.growth.partial import keeps_partial
 from domain.growth.gaps import GapCentroid, merged_centroid, nearest_gap
 from domain.growth.ports import GapStore, QuestionEncoder, SearchLog
 from domain.growth.records import SearchRecord
@@ -42,27 +43,28 @@ class GroupGaps:
         # Kept in memory: a gap opened in this run is a candidate for the next record.
         centroids = {g.id: g for g in self.gaps.open_centroids()}
         self.progress.set_total(len(records))
-        assigned = created = 0
-        # The ids the diary reads: gaps this run opened, and stuck gaps it reopened.
-        opened: list[int] = []
-        reopened: list[int] = []
-        for record in records:
-            self.progress.detail(record.question[:60])
-            vector = self.encoder.dense(record.question)
-            gap_id = nearest_gap(vector, list(centroids.values()), min_score)
-            if gap_id is None:
-                new_id = self.gaps.create(record.id, record.question, vector, origin="demand")
-                centroids[new_id] = GapCentroid(new_id, list(vector), 1)
-                created += 1
-                opened.append(new_id)
-            else:
-                gap = centroids[gap_id]
-                moved = merged_centroid(gap.centroid, gap.size, vector)
-                if self.gaps.attach(gap_id, record.id, moved, gap.size + 1) \
-                        and gap_id not in reopened:
-                    reopened.append(gap_id)
-                centroids[gap_id] = GapCentroid(gap_id, moved, gap.size + 1)
-                assigned += 1
-            self.progress.advance()
-        return {"assigned": assigned, "created": created, "opened": opened,
-                "reopened": reopened}
+        # `opened`/`reopened`, the ids the diary reads: gaps this run opened,
+        # and stuck gaps it reopened.
+        out: dict = {"assigned": 0, "created": 0, "opened": [], "reopened": []}
+        # A cancellation carries the gaps already written.
+        with keeps_partial(out):
+            for record in records:
+                self.progress.detail(record.question[:60])
+                vector = self.encoder.dense(record.question)
+                gap_id = nearest_gap(vector, list(centroids.values()), min_score)
+                if gap_id is None:
+                    new_id = self.gaps.create(record.id, record.question, vector,
+                                              origin="demand")
+                    centroids[new_id] = GapCentroid(new_id, list(vector), 1)
+                    out["created"] += 1
+                    out["opened"].append(new_id)
+                else:
+                    gap = centroids[gap_id]
+                    moved = merged_centroid(gap.centroid, gap.size, vector)
+                    if self.gaps.attach(gap_id, record.id, moved, gap.size + 1) \
+                            and gap_id not in out["reopened"]:
+                        out["reopened"].append(gap_id)
+                    centroids[gap_id] = GapCentroid(gap_id, moved, gap.size + 1)
+                    out["assigned"] += 1
+                self.progress.advance()
+        return out

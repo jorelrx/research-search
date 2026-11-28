@@ -323,6 +323,16 @@ def test_a_cancelled_draft_stops_the_job():
         w()
 
 
+def test_a_cancelled_draft_carries_the_rows_written_as_the_partial():
+    w = World([gap(4)], script={4: "closed"}, written=[imp(9, gap_id=7)],
+              drafted=JobCancelled("stop"))
+    with pytest.raises(JobCancelled) as raised:
+        w()
+    partial = raised.value.partial
+    assert partial["closed"] == [4]
+    assert [i["id"] for i in partial["improvements"]["written"]] == [9]
+
+
 def test_the_proposals_report_with_the_stage_progress():
     w = World([gap(4)])
     progress = NullProgress()

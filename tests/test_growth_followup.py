@@ -10,9 +10,11 @@ from application.growth.choose_book import ChooseBook
 from application.growth.followup import MAX_CHAIN, MAX_FOLLOWUP_WAITS, STAGES, GrowthFollowup
 from application.growth.launch_ingest import LaunchIngest
 from domain.growth.books import Attempt, Candidate
+from domain.growth.diary import followup_events
 from domain.growth.settings import GrowthSettings
 from domain.jobs.job import Job
 from shared.contracts.progress import NullProgress
+from shared.exceptions import AnnotatorUnavailable, JobCancelled
 
 TODAY = date(2026, 11, 28)
 QUESTIONS = ("what is virtue?", "is virtue taught?")
@@ -541,3 +543,42 @@ def test_every_ended_followup_names_its_book_and_gap(job, waits):
     out = use_case(params(waits=waits))
     assert "ingest" in out
     assert out["book_id"] == 11 and out["gap_id"] == 4
+
+
+class RaisingCheck(FakeCheckGap):
+    def __init__(self, error):
+        super().__init__()
+        self.error = error
+
+    def __call__(self, gap_id, judge, budget, attempt_id):
+        super().__call__(gap_id, judge, budget, attempt_id)
+        raise self.error
+
+
+@pytest.mark.parametrize("error", [AnnotatorUnavailable("usage limit"), JobCancelled("stop")])
+def test_quota_in_the_check_carries_the_completed_attempt_as_the_partial(error):
+    """The attempt is completed before the check: the partial names it, so
+    the handler writes its `ingest_finished`."""
+    books = FakeBooks(attempt())
+    use_case, _ = followup(ingest("completed", {}), books, check=RaisingCheck(error))
+    with pytest.raises(type(error)) as raised:
+        use_case(params())
+    assert books.finished == [(1, "completed", "")]
+    partial = raised.value.partial
+    assert (partial["attempt"], partial["book_id"], partial["gap_id"], partial["ingest"]) == (
+        1, 11, 4, "completed")
+    assert [e.kind for e in followup_events(partial)] == ["ingest_finished"]
+
+
+def test_quota_in_the_next_pick_carries_the_failed_attempt_as_the_partial():
+    class QuotaLibrarian(FakeLibrarian):
+        def choose(self, questions, candidates):
+            raise AnnotatorUnavailable("usage limit")
+
+    books = FakeBooks(attempt())
+    use_case, _ = followup(ingest("failed", error=COVERAGE), books, librarian=QuotaLibrarian())
+    with pytest.raises(AnnotatorUnavailable) as raised:
+        use_case(params())
+    assert books.finished == [(1, "failed", COVERAGE)]
+    assert raised.value.partial["ingest"] == "failed"
+    assert [e.kind for e in followup_events(raised.value.partial)] == ["ingest_finished"]

@@ -16,6 +16,9 @@ requests, deferred checks, the librarian): before each judge call the stage
 stops if the budget's remaining calls are at the reserve or below, leaves the
 gap at hand `open` and reports `reserved` — not `budget_exhausted`, so the
 cycle goes on to grow, which may spend the reserve.
+
+`AnnotatorUnavailable` and `JobCancelled` rise with `partial` set to the
+counts so far: the diagnoses already written reach the cycle's diary.
 """
 from __future__ import annotations
 
@@ -24,6 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from application.growth.budget import LlmBudget
+from application.growth.partial import keeps_partial
 from application.growth.search_and_judge import (ResolvedSearch, resolved_search,
                                                  search_is_broken)
 from domain.growth.budget import BudgetExhausted
@@ -72,36 +76,38 @@ class DiagnoseGaps:
                         "diagnoses": []}
         streak = 0
         books = self.book_ids()
-        for gap in gaps:
-            self.progress.detail(gap.label[:60])
-            try:
-                diagnosis, evidence = self._diagnose(gap, judge, budget, max_questions, books)
-            except _Reserved:
-                counts["reserved"] = True
-                break
-            except BudgetExhausted:
-                counts["budget_exhausted"] = True
-                break
-            except (AnnotatorUnavailable, JobCancelled):
-                raise
-            except _BrokenSearch as exc:
-                log.warning("gap %s left open: %s", gap.id, exc)
-                counts["failed"] += 1
-            except Exception as exc:                              # noqa: BLE001
-                log.warning("diagnosing gap %s failed: %s", gap.id, exc)
-                counts["failed"] += 1
-                streak += 1
-                if streak >= _MAX_FAILURES_IN_A_ROW:
-                    raise AnnotatorUnavailable(
-                        f"{_MAX_FAILURES_IN_A_ROW} gaps in a row failed to diagnose "
-                        f"(last: gap {gap.id})") from exc
-            else:
-                streak = 0
-                self.gaps.set_diagnosis(gap.id, diagnosis, evidence)
-                counts["diagnosed"] += 1
-                counts[diagnosis] += 1
-                counts["diagnoses"].append([gap.id, diagnosis])
-            self.progress.advance()
+        # Quota or a cancellation carries the diagnoses already written.
+        with keeps_partial(counts):
+            for gap in gaps:
+                self.progress.detail(gap.label[:60])
+                try:
+                    diagnosis, evidence = self._diagnose(gap, judge, budget, max_questions, books)
+                except _Reserved:
+                    counts["reserved"] = True
+                    break
+                except BudgetExhausted:
+                    counts["budget_exhausted"] = True
+                    break
+                except (AnnotatorUnavailable, JobCancelled):
+                    raise
+                except _BrokenSearch as exc:
+                    log.warning("gap %s left open: %s", gap.id, exc)
+                    counts["failed"] += 1
+                except Exception as exc:                              # noqa: BLE001
+                    log.warning("diagnosing gap %s failed: %s", gap.id, exc)
+                    counts["failed"] += 1
+                    streak += 1
+                    if streak >= _MAX_FAILURES_IN_A_ROW:
+                        raise AnnotatorUnavailable(
+                            f"{_MAX_FAILURES_IN_A_ROW} gaps in a row failed to diagnose "
+                            f"(last: gap {gap.id})") from exc
+                else:
+                    streak = 0
+                    self.gaps.set_diagnosis(gap.id, diagnosis, evidence)
+                    counts["diagnosed"] += 1
+                    counts[diagnosis] += 1
+                    counts["diagnoses"].append([gap.id, diagnosis])
+                self.progress.advance()
         return counts
 
     def _diagnose(self, gap: GapSummary, judge: RelevanceJudge, budget: LlmBudget,

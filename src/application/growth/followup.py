@@ -24,6 +24,10 @@ nothing. Nothing here runs against a book whose ingest did not end `completed`:
 - any other end (an outage, a hand cancellation, an ingest that never
   finished): the attempt is `error`, transient. Nothing is excluded and no
   candidate is burnt during the outage: the gap tries again next cycle.
+
+Quota or a cancellation after the attempt ended (in the gap check, in the
+next pick) rises with `partial` set to the result so far, so the diary still
+gets its `ingest_finished`.
 """
 from __future__ import annotations
 
@@ -36,6 +40,7 @@ from application.growth.budget import LlmBudget
 from application.growth.check_gap import CheckGap
 from application.growth.choose_book import ChooseBook
 from application.growth.launch_ingest import LaunchIngest
+from application.growth.partial import keeps_partial
 from domain.growth.books import (INGEST_CANCELLED, INGEST_UNFINISHED, Attempt,
                                  failed_attempt_state)
 from domain.growth.budget import BudgetExhausted
@@ -146,8 +151,10 @@ class GrowthFollowup:
             return out
         gs = self.settings.get()
         budget = LlmBudget(self.ledger, params["cycle_id"], gs.max_llm_calls)
-        out["check"] = self.check_gap(attempt.gap_id, self.judge_factory(gs), budget,
-                                      attempt.id)
+        # The attempt has ended: quota in the check still reports it.
+        with keeps_partial(out):
+            out["check"] = self.check_gap(attempt.gap_id, self.judge_factory(gs), budget,
+                                          attempt.id)
         return out
 
     def _gold(self, book_id: int) -> dict:
@@ -176,17 +183,19 @@ class GrowthFollowup:
         cycle_id = params["cycle_id"]
         budget = LlmBudget(self.ledger, cycle_id, gs.max_llm_calls)
         questions = list(attempt.questions)
-        try:
-            choice = self.choose_book.pick(self.librarian_factory(gs), budget, questions,
-                                           remaining)
-        except BudgetExhausted:
-            # The gap waits for the next cycle's budget.
-            out["next"] = "budget exhausted"
-            return out
-        if choice is None:
-            return out
-        out["next"] = self.launch(choice, attempt.origin, attempt.gap_id, cycle_id,
-                                  questions, chain + 1)
+        # The attempt has ended: quota in the next pick still reports it.
+        with keeps_partial(out):
+            try:
+                choice = self.choose_book.pick(self.librarian_factory(gs), budget, questions,
+                                               remaining)
+            except BudgetExhausted:
+                # The gap waits for the next cycle's budget.
+                out["next"] = "budget exhausted"
+                return out
+            if choice is None:
+                return out
+            out["next"] = self.launch(choice, attempt.origin, attempt.gap_id, cycle_id,
+                                      questions, chain + 1)
         if not self.jobs.list_jobs(1, state=JobState.QUEUED, kind=JobKind.GROWTH_MIND):
             out["mind_job_id"] = self.jobs.enqueue(JobKind.GROWTH_MIND, None,
                                                    {"cycle_id": cycle_id})

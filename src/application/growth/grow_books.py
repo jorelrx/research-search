@@ -40,7 +40,8 @@ diagnosis only read books whose ingestion completed.
    turn; the cycle goes on.
 
 Nothing is ingested here: `LaunchIngest` queues the ingest and its followup.
-`BudgetExhausted` ends the stage with what was done (`budget_exhausted`).
+`BudgetExhausted` ends the stage with what was done (`budget_exhausted`);
+`AnnotatorUnavailable` and `JobCancelled` rise with `partial` set to it.
 """
 from __future__ import annotations
 
@@ -54,6 +55,7 @@ from application.growth.check_gap import CheckGap
 from application.growth.choose_book import ChooseBook
 from application.growth.invent_questions import InventQuestions
 from application.growth.launch_ingest import LaunchIngest
+from application.growth.partial import keeps_partial
 from domain.annotation.anchor import concept_key
 from domain.growth.books import (DEFERRED_OUT, FOLLOWUP_LOST, Attempt, cited_authors,
                                  deferred_out)
@@ -117,24 +119,26 @@ class GrowBooks:
                      # In the acervo, so never chosen again, but outside the
                      # measurement and the diagnosis until their ingest completes.
                      "incomplete_books": self.books.incomplete_books()}
-        try:
-            self._sweep(out)
-            deferred = self._recheck(judge, budget, out)
-            slots = max(0, gs.daily_limit - self.books.counted_on(self.today())
-                        - self.books.pending_counted())
-            slots, counted = self._demand(gs, librarian, budget, slots, deferred, out)
-            citation_ran = slots > 0 and not counted
-            if citation_ran:
-                out["citation"] = self._citation(librarian, budget, out)
-            citation_gave_nothing = citation_ran and out["citation"]["book_id"] is None
-            if gs.invent_count > 0 and (
-                    citation_gave_nothing
-                    or cycle_number - self.ledger.last_invented() >= gs.invent_every):
-                self.progress.detail("inventing questions")
-                out["invented"] = self._invent(inventor, judge, budget, gs)
-                self.ledger.set_last_invented(cycle_number)
-        except BudgetExhausted:
-            out["budget_exhausted"] = True
+        # Quota or a cancellation carries what was done (the gaps closed).
+        with keeps_partial(out):
+            try:
+                self._sweep(out)
+                deferred = self._recheck(judge, budget, out)
+                slots = max(0, gs.daily_limit - self.books.counted_on(self.today())
+                            - self.books.pending_counted())
+                slots, counted = self._demand(gs, librarian, budget, slots, deferred, out)
+                citation_ran = slots > 0 and not counted
+                if citation_ran:
+                    out["citation"] = self._citation(librarian, budget, out)
+                citation_gave_nothing = citation_ran and out["citation"]["book_id"] is None
+                if gs.invent_count > 0 and (
+                        citation_gave_nothing
+                        or cycle_number - self.ledger.last_invented() >= gs.invent_every):
+                    self.progress.detail("inventing questions")
+                    out["invented"] = self._invent(inventor, judge, budget, gs)
+                    self.ledger.set_last_invented(cycle_number)
+            except BudgetExhausted:
+                out["budget_exhausted"] = True
         return out
 
     def _invent(self, inventor: QuestionInventor, judge: RelevanceJudge, budget: LlmBudget,

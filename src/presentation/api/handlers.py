@@ -254,10 +254,19 @@ def build_handlers(container) -> dict:
 
     def growth_followup(job: Job, progress: JobProgress) -> dict:
         """How a growth ingest ended, and what follows from it; the diary of
-        a finished one goes under the cycle that queued it."""
-        result = _with_progress(container.growth_followup, progress)(job.params)
-        container.growth_diary.write(job.params.get("cycle_id", ""), followup_events, result)
-        return result
+        a finished one goes under the cycle that queued it, also when quota
+        or a cancellation stops it after the attempt ended (its `partial`)."""
+        result: dict | None = None
+        try:
+            result = _with_progress(container.growth_followup, progress)(job.params)
+            return result
+        except (AnnotatorUnavailable, JobCancelled) as exc:
+            result = exc.partial
+            raise
+        finally:
+            if result is not None:
+                container.growth_diary.write(job.params.get("cycle_id", ""),
+                                             followup_events, result)
 
     def growth_mind(job: Job, progress: JobProgress) -> dict:
         """`GrowMind` owns the job's four stages. The use cases inside report

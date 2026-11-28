@@ -11,6 +11,7 @@ from application.growth.diagnose_gaps import (GROW_RESERVE, MAX_JUDGED_PASSAGES,
                                               DiagnoseGaps)
 from domain.growth.budget import BudgetExhausted
 from domain.chunking.fragment import Fragment
+from domain.growth.diary import GrowthEvent, stage_events
 from domain.growth.gaps import GapQuestion, GapSummary
 from domain.growth.records import Hit, SearchRecord
 from domain.retrieval.passage import Passage
@@ -305,6 +306,41 @@ def test_quota_and_cancellation_propagate(exc) -> None:
     with pytest.raises(type(exc)):
         diagnose(gaps, search, FakeJudge([exc]))
     assert gaps.diagnoses == []
+
+
+def test_quota_after_one_diagnosis_carries_it_as_the_partial() -> None:
+    """The first gap's diagnosis is written; quota on the second rises with
+    the stage's result so far, so the cycle writes its `gap_diagnosed`."""
+    gaps = FakeGaps({7: [question(101, "q")], 8: [question(102, "r")]})
+    search = FakeSearch({("q", (), 50): [passage(1, "a")], ("r", (), 50): [passage(1, "b")]})
+    with pytest.raises(AnnotatorUnavailable) as raised:
+        diagnose(gaps, search, FakeJudge([{}, AnnotatorUnavailable("quota")]))
+    assert [g for g, _, _ in gaps.diagnoses] == [7]
+    assert raised.value.partial["diagnoses"] == [[7, "missing"]]
+    assert stage_events("diagnose", raised.value.partial) == [
+        GrowthEvent("gap_diagnosed", gap_id=7, data={"diagnosis": "missing"})]
+
+
+def test_three_failures_in_a_row_carry_the_partial_too() -> None:
+    gaps = FakeGaps({g: [question(g, f"q{g}")] for g in (1, 2, 3, 4)})
+    search = FakeSearch({(f"q{g}", (), 50): [passage(1, f"p{g}")] for g in (1, 2, 3, 4)})
+    judge = FakeJudge([{}] + [RuntimeError("x")] * 3)
+    with pytest.raises(AnnotatorUnavailable, match="3 gaps in a row") as raised:
+        diagnose(gaps, search, judge)
+    assert raised.value.partial["diagnoses"] == [[1, "missing"]]
+    assert raised.value.partial["failed"] == 3
+
+
+def test_a_cancellation_after_a_diagnosis_carries_it_as_the_partial() -> None:
+    class CancelOnAdvance(NullProgress):
+        def advance(self, amount=1):
+            raise JobCancelled("stop")
+
+    gaps = FakeGaps({7: [question(101, "q")], 8: [question(102, "r")]})
+    search = FakeSearch({("q", (), 50): [passage(1, "a")]})
+    with pytest.raises(JobCancelled) as raised:
+        diagnose(gaps, search, FakeJudge(), progress=CancelOnAdvance())
+    assert raised.value.partial["diagnoses"] == [[7, "missing"]]
 
 
 def test_progress_counts_gaps_and_names_each() -> None:

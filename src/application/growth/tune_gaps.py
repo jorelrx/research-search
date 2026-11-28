@@ -26,7 +26,8 @@ A tune that failed in any other way than quota or cancellation (a failed
 capture returns `measured: False`; an unexpected error is caught here) never
 fails the stage and changes no gap. A recheck that fails the same way is
 counted in `failed` and the next gap is settled. `AnnotatorUnavailable` and
-`JobCancelled` rise. Running out of budget, before the stage, in the tune or
+`JobCancelled` rise, with `partial` set to the stage's result so far (the
+tune, and the gaps already closed or made stuck), for the cycle's diary. Running out of budget, before the stage, in the tune or
 in a recheck, ends the stage with `budget_exhausted`.
 """
 from __future__ import annotations
@@ -37,6 +38,7 @@ from dataclasses import dataclass, field, replace
 from application.growth.budget import LlmBudget
 from application.growth.check_gap import CheckGap
 from application.growth.concept_route import ConceptRoute
+from application.growth.partial import keeps_partial
 from application.growth.tune_search import TuneSearch
 from application.retrieval.active_config import ActiveSearchConfig
 from domain.growth.budget import BudgetExhausted
@@ -66,16 +68,18 @@ class TuneGaps:
         if not targets:
             return {"ran": False, "reason": "no gap to tune"}
         out: dict = {"ran": True, "closed": [], "stuck": [], "failed": 0}
-        out["tune"] = self._tune(gs, judge, budget, run_id)
-        out["concepts"] = replace(self.concept_route, progress=self.progress)(
-            targets, gs.diagnose_questions)
-        # A budget already spent (the cycle runs this stage with judging off
-        # after an earlier stage exhausted it) starts no recheck either.
-        exhausted = bool(out["tune"].get("budget_exhausted")) or budget.remaining() == 0
-        if out["tune"].get("measured"):
-            exhausted = self._settle(gs, judge, budget, exhausted, out) or exhausted
-        if exhausted:
-            out["budget_exhausted"] = True
+        # Quota or a cancellation carries what was settled so far.
+        with keeps_partial(out):
+            out["tune"] = self._tune(gs, judge, budget, run_id)
+            out["concepts"] = replace(self.concept_route, progress=self.progress)(
+                targets, gs.diagnose_questions)
+            # A budget already spent (the cycle runs this stage with judging
+            # off after an earlier stage exhausted it) starts no recheck either.
+            exhausted = bool(out["tune"].get("budget_exhausted")) or budget.remaining() == 0
+            if out["tune"].get("measured"):
+                exhausted = self._settle(gs, judge, budget, exhausted, out) or exhausted
+            if exhausted:
+                out["budget_exhausted"] = True
         return out
 
     def _tune(self, gs: GrowthSettings, judge: RelevanceJudge, budget: LlmBudget,
