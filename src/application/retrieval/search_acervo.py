@@ -6,14 +6,15 @@ them fail.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import threading
 import time
 
 from domain.retrieval.filters import Filters
 from domain.retrieval.passage import Passage
-from domain.retrieval.ports import PassageHydrator, Reranker
+from domain.retrieval.ports import PassageHydrator, Reranker, SearchConfigSource
 from domain.retrieval.query import Query
 from domain.retrieval.result import Result
 from domain.retrieval.rrf import fuse
@@ -56,13 +57,43 @@ class SearchAcervo:
     # that order is noise. Below this top score its ranking is not trusted —
     # the same guard the sparse strategy applies to its own.
     rerank_min_top_score: float = 0.05
+    # The active search configuration (`search_config`). With one, every call
+    # first resolves it into a plain search; `resolve()` is how a caller that
+    # needs the strategies that ran (the 503 rule) or the version gets them.
+    config: SearchConfigSource | None = None
+    # Builds the adapters a configuration names; without one the strategies stay.
+    strategy_factory: Callable[[tuple[str, ...]], list[RetrievalStrategy]] | None = None
+    # A `sparse` ranking whose best score falls below this is dropped whole:
+    # RRF reads positions, so a near-zero ranking would vote at full weight.
+    # None leaves the list alone (the floor may still live in the adapter).
+    sparse_floor: float | None = None
+    # The `search_config` version this search runs under; None when unversioned.
+    config_version: int | None = None
+
+    def resolve(self) -> "SearchAcervo":
+        """This search under the active configuration, with no config left to read."""
+        if self.config is None:
+            return self
+        params, version = self.config.current()
+        strategies = (self.strategy_factory(params.strategies)
+                      if self.strategy_factory is not None else self.strategies)
+        return replace(self, config=None, strategies=strategies,
+                       weights=params.weight_map(), rrf_k=params.rrf_k,
+                       sparse_floor=params.sparse_min_top_score,
+                       rerank_candidates=params.rerank_candidates,
+                       config_version=version)
 
     def __call__(self, question: str, filters: Filters, top: int | None = None
                   ) -> tuple[list[Passage], int, list[str]]:
         """Returns (passages, number of candidates considered, warnings)."""
+        if self.config is not None:
+            return self.resolve()(question, filters, top)
         top = top or self.default_top
         query = self.prepare_query(question)
         lists, warnings = self._run_strategies(query, filters)
+        sparse = lists.get("sparse")
+        if self.sparse_floor is not None and sparse and sparse[0].score < self.sparse_floor:
+            lists["sparse"] = []
 
         fused = fuse(lists, self.weights, self.rrf_k, cutoff=max(top * 4, 40))
         candidates = len({r.key for results in lists.values() for r in results})

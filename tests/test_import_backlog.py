@@ -91,3 +91,33 @@ def test_a_cancelled_job_still_stops_the_import() -> None:
 def test_the_import_is_done_once_any_backlog_search_exists(backlog) -> None:
     log = FakeLog(backlog=backlog)
     assert ImportBacklog(FakeSearch(), RecordSearch(log), log).already_imported() is backlog
+
+
+class Resolvable:
+    """A configured search: `resolve()` hands out the search that answers."""
+
+    strategies = ["dense", "lexical"]
+
+    def __init__(self, resolved):
+        self.resolved = resolved
+        self.resolves = 0
+
+    def resolve(self):
+        self.resolves += 1
+        return self.resolved
+
+    def __call__(self, question, filters, top=None):
+        raise AssertionError("the base search is never called directly")
+
+
+def test_the_import_resolves_the_search_once_per_question() -> None:
+    log = FakeLog()
+    # The active configuration has one strategy and it warned: the 503 rule
+    # counts the resolved strategies, not the base's two.
+    resolved = FakeSearch(warnings=["dense: down"], strategies=("dense",))
+    resolved.config_version = 6
+    base = Resolvable(resolved)
+    _import(base, log, ["a", "b"], [])
+
+    assert base.resolves == 2 and resolved.calls == ["a", "b"]
+    assert [(r.status, r.config_version) for r in log.records] == [(503, 6), (503, 6)]

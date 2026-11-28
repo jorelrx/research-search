@@ -31,17 +31,20 @@ router = APIRouter(tags=["search"])
 
 
 def _search_for(request: Request, names: list[str] | None) -> SearchAcervo:
-    """The wired SearchAcervo, with the requested strategies swapped in.
+    """The wired SearchAcervo under the active search configuration, with the
+    requested strategies swapped in.
 
-    Everything expensive is shared: the embedding model, the hydrator and the
-    neighbourhood come from the container built once at startup. Only the
-    strategy list is per-request, and building it is cheap — the adapters hold
+    Resolved first, so the strategies the 503 rule counts are the ones that
+    run, and `?strategy=` replaces only the list: the active weights, k and
+    sparse floor still hold. Everything expensive is shared: the embedding
+    model, the hydrator and the neighbourhood come from the container built
+    once at startup. Building the strategy list is cheap — the adapters hold
     no state beyond a collection name.
     """
-    base = get_container(request).search_acervo
+    resolved = get_container(request).search_acervo.resolve()
     if not names:
-        return base
-    return replace_strategies(base, build_strategies(names))
+        return resolved
+    return replace_strategies(resolved, build_strategies(names, sparse_floor=0.0))
 
 
 def replace_strategies(search: SearchAcervo, strategies) -> SearchAcervo:

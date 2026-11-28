@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from application.growth.record_search import RecordSearch
-from application.growth.search_and_judge import search_is_broken
+from application.growth.search_and_judge import resolved_search, search_is_broken
 from domain.growth.ports import GapStore, QuestionEncoder
 from domain.retrieval.filters import Filters
 
@@ -28,12 +28,14 @@ class RequestBook:
     encoder: QuestionEncoder
 
     def __call__(self, description: str) -> int:
+        search = resolved_search(self.search)
         started = time.perf_counter()
-        passages, _candidates, warnings = self.search(description, Filters(), top=None)
+        passages, _candidates, warnings = search(description, Filters(), top=None)
         took_ms = int((time.perf_counter() - started) * 1000)
-        status = 503 if search_is_broken(passages, warnings, self.search.strategies) else 200
+        status = 503 if search_is_broken(passages, warnings, search.strategies) else 200
         search_id = self.record(description, {"top": None}, passages, took_ms, status,
-                                origin=ORIGIN)
+                                origin=ORIGIN,
+                                config_version=getattr(search, "config_version", None))
         if search_id is None:
             raise RuntimeError("request not recorded")
         return self.gaps.create(search_id, description, self.encoder.dense(description),

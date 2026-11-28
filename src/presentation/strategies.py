@@ -24,13 +24,18 @@ KNOWN = KNOWN_STRATEGIES
 __all__ = ["DEFAULT", "KNOWN", "build_strategies", "parse_strategy_names"]
 
 
-def build_strategies(names: list[str]) -> list[RetrievalStrategy]:
+def build_strategies(names: list[str], sparse_floor: float | None = None
+                     ) -> list[RetrievalStrategy]:
+    """`sparse_floor` is handed to `SparseStrategy` as its own floor; None keeps
+    the configured one. Production passes 0.0: the floor of the active search
+    configuration is applied by `SearchAcervo`, the same cut the replay makes."""
     from infrastructure.persistence.postgres.repositories.lexical_strategy import (
         LexicalStrategy,
     )
     from infrastructure.persistence.qdrant.repositories.dense_strategy import DenseStrategy
     from infrastructure.persistence.qdrant.repositories.sparse_strategy import SparseStrategy
 
-    adapters = {"dense": DenseStrategy, "sparse": SparseStrategy,
+    adapters = {"dense": DenseStrategy,
+                "sparse": lambda: SparseStrategy(min_top_score=sparse_floor),
                 "lexical": LexicalStrategy}
     return [adapters[name]() for name in names]

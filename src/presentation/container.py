@@ -50,8 +50,13 @@ from infrastructure.persistence.postgres.repositories.growth_settings_repository
 from infrastructure.persistence.postgres.repositories.search_log_repository import (
     SearchLogRepository,
 )
+from infrastructure.persistence.postgres.repositories.search_config_repository import (
+    SearchConfigRepository,
+)
+from infrastructure.config.search_params import env_search_params
 from application.thoughts.link_echoes import LinkEchoes
 from application.thoughts.project_mind import ProjectMind
+from application.retrieval.active_config import ActiveSearchConfig
 from application.retrieval.neighborhood import Neighborhood
 from application.retrieval.prepare_query import PrepareQuery
 from application.retrieval.search_acervo import SearchAcervo
@@ -214,6 +219,10 @@ class Container:
     growth_followup: GrowthFollowup
     request_book: RequestBook
     choose_book: ChooseBook
+    # Fase 3: the versioned search configurations and the cached reader the
+    # search resolves; `invalidate()` it after activating a version.
+    search_configs: SearchConfigRepository
+    active_search_config: ActiveSearchConfig
 
 
 def build(progress: ProgressReporter | None = None,
@@ -348,8 +357,17 @@ def build(progress: ProgressReporter | None = None,
         progress=progress,
     )
 
+    # The search reads the active `search_config` (cached, 30 s TTL; falls
+    # back to the settings when the table is missing). The adapters are built
+    # without their own sparse floor: the active config's is applied by
+    # `SearchAcervo`. One factory for every site that builds them.
+    def strategy_factory(names) -> list:
+        return build_strategies(list(names), sparse_floor=0.0)
+
+    search_configs = SearchConfigRepository()
+    active_search_config = ActiveSearchConfig(search_configs, env_search_params(s))
     search_acervo = SearchAcervo(
-        strategies=build_strategies(parse_strategy_names(s.strategies)),
+        strategies=strategy_factory(parse_strategy_names(s.strategies)),
         prepare_query=PrepareQuery(embedding_model),
         hydrator=PassageHydrationRepository(),
         neighborhood=Neighborhood(fragments, notes),
@@ -358,6 +376,7 @@ def build(progress: ProgressReporter | None = None,
         reranker=BgeReranker(progress=progress) if rerank else None,
         rerank_candidates=s.rerank_candidates,
         rerank_min_top_score=s.rerank_min_top_score,
+        config=active_search_config, strategy_factory=strategy_factory,
     )
 
     search_log = SearchLogRepository()
@@ -492,4 +511,6 @@ def build(progress: ProgressReporter | None = None,
         growth_followup=growth_followup,
         request_book=request_book,
         choose_book=choose_book,
+        search_configs=search_configs,
+        active_search_config=active_search_config,
     )

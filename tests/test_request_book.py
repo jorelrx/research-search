@@ -78,3 +78,26 @@ def test_a_request_that_could_not_be_recorded_fails() -> None:
     with pytest.raises(RuntimeError, match="request not recorded"):
         request("livros sobre marés")
     assert gaps.created == []
+
+
+def test_a_request_resolves_the_search_once_and_records_its_config_version() -> None:
+    class OneStrategy(FakeSearch):
+        strategies = ["dense"]
+        config_version = 3
+
+    class Resolvable:
+        strategies = ["dense", "lexical"]
+
+        def __init__(self, resolved):
+            self.resolved, self.resolves = resolved, 0
+
+        def resolve(self):
+            self.resolves += 1
+            return self.resolved
+
+    log = FakeLog()
+    resolved = OneStrategy(broken=True)
+    base = Resolvable(resolved)
+    RequestBook(base, RecordSearch(log), FakeGaps(), FakeEncoder())("livros sobre marés")
+    assert base.resolves == 1 and resolved.calls == [("livros sobre marés", None)]
+    assert [(r.status, r.config_version) for r in log.records] == [(503, 3)]

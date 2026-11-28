@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from application.growth.record_search import RecordSearch
-from application.growth.search_and_judge import search_is_broken
+from application.growth.search_and_judge import resolved_search, search_is_broken
 from domain.growth.backlog import bad_answer_queries, dedupe, unanswered_questions
 from domain.growth.gaps import normalise_question
 from domain.growth.ports import SearchLog
@@ -59,9 +59,11 @@ class ImportBacklog:
         return {"imported": imported, "skipped": skipped, "failed": failed}
 
     def _import_one(self, question: str) -> None:
+        search = resolved_search(self.search)
         started = time.perf_counter()
-        passages, _candidates, warnings = self.search(question, Filters(), top=None)
+        passages, _candidates, warnings = search(question, Filters(), top=None)
         took_ms = int((time.perf_counter() - started) * 1000)
-        broken = search_is_broken(passages, warnings, self.search.strategies)
+        broken = search_is_broken(passages, warnings, search.strategies)
         self.record(question, {"top": None}, passages, took_ms,
-                    503 if broken else 200, origin=ORIGIN)
+                    503 if broken else 200, origin=ORIGIN,
+                    config_version=getattr(search, "config_version", None))

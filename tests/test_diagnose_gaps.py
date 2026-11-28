@@ -323,3 +323,30 @@ def test_progress_counts_gaps_and_names_each() -> None:
     diagnose(gaps, FakeSearch(), FakeJudge(), progress=progress)
     assert progress.events == [("total", 2), ("detail", "gap 7"), ("advance",),
                                ("detail", "gap 8"), ("advance",)]
+
+
+def test_the_diagnosis_resolves_the_search_once_per_question() -> None:
+    """The fused pool and every per-book pool of one question run under one
+    configuration: the base is resolved once, and the resolved search answers."""
+
+    class Resolvable:
+        strategies = ["dense", "lexical"]
+
+        def __init__(self, resolved):
+            self.resolved = resolved
+            self.resolves = 0
+
+        def resolve(self):
+            self.resolves += 1
+            return self.resolved
+
+        def __call__(self, question, filters, top=None):
+            raise AssertionError("the base search is never called directly")
+
+    qs = [question(100 + i, f"q{i}") for i in range(2)]
+    resolved = FakeSearch({(f"q{i}", (), 50): [passage(1, f"p{i}")] for i in range(2)})
+    base = Resolvable(resolved)
+    diagnose(FakeGaps({7: qs}), base, FakeJudge(), book_ids=[11, 12])
+
+    assert base.resolves == 2                           # two questions, six searches
+    assert len(resolved.calls) == 6

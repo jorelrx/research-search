@@ -24,6 +24,17 @@ from domain.retrieval.filters import Filters
 from domain.retrieval.passage import Passage
 
 
+def resolved_search(search: Callable) -> Callable:
+    """The search under the active configuration: `search.resolve()` when it
+    has one (a `SearchAcervo`), else the object itself (the tests' fakes).
+
+    Resolve once per question and use the result for everything about it, so
+    the search, the 503 rule (its `strategies`) and the recorded
+    `config_version` all speak of the same configuration."""
+    resolve = getattr(search, "resolve", None)
+    return resolve() if resolve is not None else search
+
+
 def search_is_broken(passages: list, warnings: list[str], strategies: Sized) -> bool:
     """Every configured strategy warned and nothing came back (the 503 rule)."""
     return bool(not passages and warnings and len(warnings) >= len(strategies))
@@ -57,12 +68,14 @@ class SearchAndJudge:
         Judge failures propagate, `BudgetExhausted` included, after the search
         was recorded: the caller decides what an unjudged question means.
         """
+        search = resolved_search(self.search)
         started = time.perf_counter()
-        passages, _candidates, warnings = self.search(question, Filters(), top=None)
+        passages, _candidates, warnings = search(question, Filters(), top=None)
         took_ms = int((time.perf_counter() - started) * 1000)
-        broken = search_is_broken(passages, warnings, self.search.strategies)
+        broken = search_is_broken(passages, warnings, search.strategies)
         search_id = self.record(question, params, passages, took_ms,
-                                503 if broken else 200, origin=origin)
+                                503 if broken else 200, origin=origin,
+                                config_version=getattr(search, "config_version", None))
         if broken or search_id is None:
             return JudgedSearch(passages, broken, search_id, None, None)
         recorded = self.log.get(search_id)

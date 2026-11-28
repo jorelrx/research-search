@@ -24,7 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from application.growth.budget import LlmBudget
-from application.growth.search_and_judge import search_is_broken
+from application.growth.search_and_judge import resolved_search, search_is_broken
 from domain.growth.budget import BudgetExhausted
 from domain.growth.gaps import GapSummary, wide_pool
 from domain.growth.ports import GapStore, RelevanceJudge
@@ -109,8 +109,11 @@ class DiagnoseGaps:
             hits = sorted(record.hits, key=lambda h: h.rank)[:ORIGINAL_TOP]
             original = [(h.book_id, h.path) for h in hits]
             found: dict[tuple[int, str], Passage] = {}
-            fused = self._keys(record.question, Filters(), WIDE_FUSED_TOP, found)
-            per_book = [self._keys(record.question, Filters(books=[b]), WIDE_PER_BOOK_TOP, found)
+            # One configuration for the fused pool and every per-book pool.
+            search = resolved_search(self.search)
+            fused = _keys(search, record.question, Filters(), WIDE_FUSED_TOP, found)
+            per_book = [_keys(search, record.question, Filters(books=[b]), WIDE_PER_BOOK_TOP,
+                              found)
                         for b in books]
             pool = wide_pool(original, fused, per_book, MAX_JUDGED_PASSAGES)
             if not pool:
@@ -127,17 +130,19 @@ class DiagnoseGaps:
                 return "misranked", {"relevant": relevant, "questions": judged}
         return "missing", {"relevant": [], "questions": judged}
 
-    def _keys(self, question: str, filters: Filters, top: int,
-              found: dict[tuple[int, str], Passage]) -> list[tuple[int, str]]:
-        passages, _candidates, warnings = self.search(question, filters, top=top)
-        if search_is_broken(passages, warnings, self.search.strategies):
-            raise _BrokenSearch(f"every strategy warned: {'; '.join(warnings)}")
-        keys = []
-        for p in passages:
-            key = (p.fragment.book_id, p.fragment.path)
-            found.setdefault(key, p)
-            keys.append(key)
-        return keys
+
+def _keys(search: Callable, question: str, filters: Filters, top: int,
+          found: dict[tuple[int, str], Passage]) -> list[tuple[int, str]]:
+    """`search` is already resolved: its `strategies` are the ones that ran."""
+    passages, _candidates, warnings = search(question, filters, top=top)
+    if search_is_broken(passages, warnings, search.strategies):
+        raise _BrokenSearch(f"every strategy warned: {'; '.join(warnings)}")
+    keys = []
+    for p in passages:
+        key = (p.fragment.book_id, p.fragment.path)
+        found.setdefault(key, p)
+        keys.append(key)
+    return keys
 
 
 def _check_reserve(budget: LlmBudget) -> None:
