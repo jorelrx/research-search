@@ -234,7 +234,9 @@ Remove-Item Env:ACERVO_VERSION
 ```
 
 `tools/test_instance.py` recusa (saída 2, sem abrir conexão) toda versão que
-não comece por `0.0.`. A fixture `isolated_instance` (`tests/conftest.py`)
+não comece por `0.0.`; o `down` apaga também `dados/gold/<versão>` e
+`dados/melhorias/<versão>` (o espelho de propostas de um ensaio), nunca
+`docs/melhorias`. A fixture `isolated_instance` (`tests/conftest.py`)
 pula o teste quando `ACERVO_VERSION` não é `0.0.98`: os testes de
 `tests/test_concepts_isolated_live.py` (conceitos sintéticos, `label_pt_key`,
 `claims_for`, unificação de nomes) nunca gravam num acervo real. Os testes
@@ -431,11 +433,12 @@ propriedade de etapa.
 
 `ingest`, `reindex`, `backfill`, `link`, `graph_rebuild`, `annotate`,
 `annotate_backfill`, `resolve_concepts`, `relate`, `relate_backfill`,
-`project_mind` e os quatro do crescimento — `growth_cycle` (o ciclo diário),
+`project_mind`, os quatro do crescimento — `growth_cycle` (o ciclo diário),
 `growth_followup` (o que vem depois de um ingest de crescimento),
 `growth_mind` (a mente dos livros que o crescimento trouxe) e `tune_search`
 (o ajuste da busca sob demanda, `POST /search/config/tune`), ver "O
-crescimento" — rodam num único `JobWorker`, uma thread, um job
+crescimento" — e `inherit_books` (um `ingest` por livro de outra versão,
+`POST /admin/inherit`, ver "A herança" em "O crescimento") rodam num único `JobWorker`, uma thread, um job
 por vez — ele compartilha o mesmo BGE-M3 com os handlers de busca, e o
 FlagEmbedding não se declara thread-safe. A serialização mora dentro da
 própria `BgeM3` (`infrastructure/embeddings/bge_m3.py`), um `threading.RLock`
@@ -921,13 +924,17 @@ para o forge.
   termo — "intuição" em Kant e em Steiner lida como a mesma pergunta. Ver
   `docs/medicoes/2026-11-25-relacoes.txt`.
 
-## O crescimento (Fases 1 a 3)
+## O crescimento (Fases 1 a 4)
 
 Spec: `docs/superpowers/specs/2026-11-28-crescimento-autonomo-design.md`;
 planos `docs/superpowers/plans/2026-11-28-crescimento-fase-1-medida.md`,
 `docs/superpowers/plans/2026-11-28-crescimento-fase-2-livro.md` (as decisões
-R1–R11 e D-a…D-j) e `docs/superpowers/plans/2026-11-28-crescimento-fase-3-ajuste.md`
-(T1–T8 e E-a…E-p). A Fase 3 **ajusta a busca** para as lacunas que livro
+R1–R11 e D-a…D-j), `docs/superpowers/plans/2026-11-28-crescimento-fase-3-ajuste.md`
+(T1–T8 e E-a…E-p) e `docs/superpowers/plans/2026-11-28-crescimento-fase-4-propostas.md`
+(U1–U7 e P-a…P-p). A Fase 4 **fecha o que o ajuste consertou, propõe o que
+nada consertou, guarda um diário de cada ciclo e herda livros de outra
+versão** (ver "Fase 4: propostas, diário e herança" abaixo). A Fase 3
+**ajusta a busca** para as lacunas que livro
 nenhum fechou (ver "Fase 3: o ajuste da busca" abaixo). A Fase 1 **mede**: registra cada busca,
 junta o aviso de quem buscou e o veredito de um juiz LLM, e agrupa as buscas
 ruins em lacunas (`gap`). A Fase 2 **age sobre as lacunas**: diagnostica cada
@@ -936,7 +943,7 @@ uma (`missing` × `misranked`), acha e enfileira o ingest de um livro para as
 inventada), confere depois do ingest se a lacuna fechou e completa a mente dos
 livros novos num job à parte — dentro de um limite diário de livros e de um
 orçamento de LLM único por ciclo. D1 continua valendo: `GET /search` nunca
-chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
+chama modelo; juiz, bibliotecário, inventor e redator só rodam dentro de jobs.
 
 ### Fase 1: a medida
 
@@ -1025,29 +1032,38 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
 ### Fase 2: o livro
 
 - **O `growth_cycle`** (`RunGrowthCycle`, `application/growth/run_cycle.py`, um
-  job no mesmo worker, **seis etapas** numa constante só, `run_cycle.STAGES`:
-  `1/6 import backlog`, `2/6 judge sample`, `3/6 group gaps`, `4/6 diagnose`,
-  `5/6 grow`, `6/6 tune` — a etapa 6 é da Fase 3; a Fase 4 acrescenta `close
-  and propose` e renumera). Os ajustes são lidos uma vez no começo; uma mudança durante o
+  job no mesmo worker, **sete etapas** numa constante só, `run_cycle.STAGES`:
+  `1/7 import backlog`, `2/7 judge sample`, `3/7 group gaps`, `4/7 diagnose`,
+  `5/7 grow`, `6/7 tune`, `7/7 close and propose` — a etapa 6 é da Fase 3, a 7
+  da Fase 4). Os ajustes são lidos uma vez no começo; uma mudança durante o
   ciclo vale para o próximo. O resultado:
   `{"cycle": n, "backlog": {imported, skipped, failed}, "judge": {judged,
-  failed, served, partial, unserved}, "gaps": {assigned, created},
-  "diagnose": {diagnosed, missing, misranked, failed, reserved?}, "grow":
-  {swept, rechecked, deferred_out, launched, no_candidate, failed, citation,
-  invented, awaiting_tune, incomplete_books}, "tune": {...} (ver Fase 3), "budget":
-  {limit, used}, "mind_job_id"}` (com a fila já importada, `backlog` é
-  `{imported: 0, skipped: 0, already_imported: true}`). **Uma etapa que não
-  rodou não tem chave**: quando uma etapa devolve `budget_exhausted: true`, o
+  failed, served, partial, unserved}, "gaps": {assigned, created, opened,
+  reopened}, "diagnose": {diagnosed, missing, misranked, failed, diagnoses,
+  reserved?}, "grow": {swept, rechecked, closed, deferred_out, launched,
+  no_candidate, failed, citation, invented, awaiting_tune, incomplete_books},
+  "tune": {...} (ver Fase 3), "close": {...} (ver Fase 4), "budget": {limit,
+  used}, "mind_job_id"}` (com a fila já importada, `backlog` é
+  `{imported: 0, skipped: 0, already_imported: true}`; `opened`/`reopened`,
+  `diagnoses` (`[[gap_id, diagnosis], …]`) e `closed` são os ids que o diário
+  lê, P-k). **Uma etapa que não
+  rodou não tem chave**: quando uma das cinco primeiras devolve `budget_exhausted: true`, o
   ciclo grava `"note": "budget exhausted"` e não roda as seguintes — **salvo a
-  `6/6 tune`, que roda sempre**, com o juízo desligado (`tune_judge_calls = 0`
+  `6/7 tune` e a `7/7 close and propose`, que rodam sempre** (P-b). A 6 roda
+  com o juízo desligado (`tune_judge_calls = 0`
   só naquela execução): mede, aceita ou rejeita com o que já está julgado e
-  não começa reconferência (`budget.remaining() == 0`). O último
+  não começa reconferência (`budget.remaining() == 0`); a 7 grava as linhas de
+  proposta (sem LLM) e o diário, e os reruns e o redator acham o orçamento
+  vazio e não rodam (linhas `drafted=false`). O último
   ato, com orçamento ou sem, é enfileirar um `growth_mind` — **`mind_job_id`
   falta quando já havia um `growth_mind` na fila** (não se enfileira outro).
-  Uma exceção (cota, cancelamento) falha o job antes disso. A amostra do juiz
+  Uma exceção (cota, cancelamento) falha o job antes disso — salvo a cota
+  durante a redação das propostas: a etapa 7 termina com `unavailable`, o
+  ciclo grava o diário dela e enfileira o `growth_mind`, e **depois** falha o
+  job com `AnnotatorUnavailable`, com tudo o que foi feito gravado. A amostra do juiz
   é `min(judge_sample, max_llm_calls)`, das buscas `api`/`backlog` das
   últimas 24 h.
-- **Diagnóstico (`4/6 diagnose`, `DiagnoseGaps`).** Cada lacuna `open`: até
+- **Diagnóstico (`4/7 diagnose`, `DiagnoseGaps`).** Cada lacuna `open`: até
   `diagnose_questions` (3) perguntas. Para cada uma, um **pool largo** de
   passagens que a busca original não mostrou (o top-8 dela,
   `ORIGINAL_TOP`): a busca fundida cortada em 50 (`WIDE_FUSED_TOP`) e depois a
@@ -1065,7 +1081,7 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   `application/growth/diagnose_gaps.py`): antes de cada juízo, se o orçamento
   do ciclo tem `GROW_RESERVE` chamadas ou menos sobrando, o diagnóstico para,
   deixa a lacuna da vez `open` e devolve `"reserved": true` — **não**
-  `budget_exhausted`, então o ciclo segue para `5/6 grow`, que pode gastar a
+  `budget_exhausted`, então o ciclo segue para `5/7 grow`, que pode gastar a
   reserva (pedido do usuário, conferência adiada, bibliotecário). Com o
   orçamento já na reserva ao começar, não diagnostica nada. Sem isso, uma fila
   de lacunas abertas consumia o orçamento inteiro e a etapa 5 nunca rodava.
@@ -1116,7 +1132,7 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   `failed_books` e nenhum candidato é queimado durante a queda — salvo um
   ingest que falha assim em 3 dias distintos (acima): uma fonte que nunca
   responde por aquele livro, não uma queda.
-- **`5/6 grow`** (`GrowBooks`), cada passo lendo o que o anterior deixou:
+- **`5/7 grow`** (`GrowBooks`), cada passo lendo o que o anterior deixou:
   0. **followups perdidos, depois conferências adiadas** (D-h). Tentativa
      `pending` com ingest e followup já terminados (o followup cancelado à
      mão ou falhado, `GrowthBooks.orphans`) ganha um `growth_followup` novo
@@ -1140,7 +1156,7 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   2. **demanda**: cada lacuna da fila (`GapStore.queue`: `diagnosed` +
      `missing`, na ordem de prioridade) recebe termos, lista e escolha; lacuna
      com tentativa pendente é pulada, e **lacuna com `book_attempts >=
-     max_book_attempts` nunca recebe livro** (espera a etapa `6/6 tune`; a
+     max_book_attempts` nunca recebe livro** (espera a etapa `6/7 tune`; a
      `missing` nesse limite sem ajuste depois da última tentativa de livro,
      `tuned_after_book` falso, vai para `awaiting_tune` no resultado, E-j);
      **lacuna do usuário não ocupa vaga**. Sem candidato a tentativa é gasta
@@ -1219,7 +1235,7 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   decidir — deixa a tentativa `checked = false` para o passo 0 do próximo
   ciclo. **Uma conferência nunca faz `stuck`** (não há mais
   `CheckGap.settle`): lacuna ainda aberta com `book_attempts >=
-  max_book_attempts` fica `open`, e só a etapa `6/6 tune` a assenta, depois de
+  max_book_attempts` fica `open`, e só a etapa `6/7 tune` a assenta, depois de
   um ajuste que rodou **depois da última tentativa de livro** — o ajuste no
   acervo que esse livro deixou (T5, ver Fase 3). `POST /growth/gaps/{id}/reopen` reabre uma `stuck` ou `closed`
   (409 em outro estado); uma pergunta ruim nova que o agrupamento junta a uma
@@ -1263,16 +1279,18 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   `annotated` (a etapa 7 do ingest dele rodou).
 - **Orçamento por ciclo, persistido** (R7, D-a, D-b). Um contador só,
   `max_llm_calls`, chaveado pelo id do job do ciclo em `growth_llm_call(cycle_id,
-  role, calls)`, `role ∈ judge|librarian|inventor` — o ciclo e os followups
+  role, calls)`, `role ∈ judge|librarian|inventor|writer` (vocabulário
+  `llm_role`; `writer` é o redator de propostas da Fase 4) — o ciclo e os followups
   que ele enfileirou (que chamam juiz e bibliotecário depois do ciclo
   terminar) gastam do mesmo, e um restart não o zera. Ordem de consumo: o juiz
   da amostra primeiro, depois diagnóstico (até a reserva `GROW_RESERVE`),
-  bibliotecário, inventor.
+  bibliotecário, inventor, o juízo do ajuste e, por último, na etapa 7, os
+  reruns (juiz) e o redator.
   `LlmBudget.spend` recusa antes de gravar; esgotar não é exceção para o job:
   cada caso de uso captura `BudgetExhausted`, para o laço e devolve
   `"budget_exhausted": true`. Juízo por regra (busca sem passagem) e escolha
   de candidato único não gastam. Provider/model por papel: `judge_*`,
-  `librarian_*`, `inventor_*`, vazio herda.
+  `librarian_*`, `inventor_*`, `writer_*`, vazio herda.
 - **`daily_limit` e o que conta** (R3). O limite conta as linhas de
   `growth_book(book_id, origin, gap_id, attempt_id, completed_day,
   mind_phase)` com `origin <> 'user'` e `completed_day` = hoje (data local),
@@ -1350,7 +1368,7 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   `tests/gold/`. Idempotente (segunda passada não acrescenta nem escreve);
   livro com arquivo à mão é pulado; falha vira log, nunca falha o followup. O
   resultado do followup ganha `gold: {book_id, added, path}`.
-- **Quem dispara o ajuste.** A etapa `6/6 tune` (`TuneGaps`,
+- **Quem dispara o ajuste.** A etapa `6/7 tune` (`TuneGaps`,
   `application/growth/tune_gaps.py`) só roda com um **alvo**
   (`GapStore.tune_targets()`: lacuna `open`/`diagnosed` `misranked`, ou
   `missing` com `book_attempts >= 1`); sem alvo, `{"ran": false, "reason": "no
@@ -1498,6 +1516,143 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   gravada; E-n gabarito em duas pastas; E-o limites da rota por conceito; E-p
   o conjunto de medida.
 
+### Fase 4: propostas, diário e herança
+
+- **A etapa `7/7 close and propose`** (`CloseAndPropose`,
+  `application/growth/close_and_propose.py`) **roda sempre** (P-b), mesmo
+  depois de um `budget_exhausted`. Três passos:
+  1. **Os reruns** (P-c), só quando a etapa 6 **mediu e aceitou** neste ciclo:
+     as lacunas `open`/`diagnosed` relidas agora que estão nas `covered_gaps`
+     do ajuste aceito são reconferidas (`CheckGap` sem tentativa, origem
+     `rerun`) sob a nova ativa; a já reconferida sob a versão ativa (o
+     assentamento da etapa 6 fez isso) é pulada; a que decide (`closed`/`open`)
+     grava a versão (`set_rechecked`); `closed` fecha, `deferred` (rerun
+     quebrado, vereditos de menos) não toca a lacuna, e um rerun `open` não a
+     prende (o `stuck` é só da etapa 6). Um `tune_search` manual aceito ou um
+     `activate` não disparam rerun. Orçamento esgotado para os reruns; um
+     orçamento já vazio no começo não roda nenhum (nem redação).
+  2. **As linhas** (`ProposeImprovements.collect`, `application/growth/propose.py`),
+     sempre: não custam LLM.
+  3. **As redações** (`ProposeImprovements.draft`), só com orçamento sobrando
+     depois dos reruns (o juiz gasta antes do redator).
+  Resultado: `{"rechecked", "closed": [ids], "deferred": [ids], "failed",
+  "improvements": {"written": [...], "drafted": [...], "failed"},
+  "budget_exhausted"?, "unavailable"?}`. Rerun com `AnnotatorUnavailable` ou
+  `JobCancelled` sobe; outra falha conta em `failed` e o próximo segue.
+  `AnnotatorUnavailable` na redação termina a etapa com o que foi redigido e
+  `unavailable` (o ciclo grava o diário e o `growth_mind`, depois falha o job).
+- **As propostas** (`improvement`, spec 6.9; `domain/growth/improvements.py`).
+  Duas fontes, escritas por código, sem LLM: **toda lacuna `stuck`** sem
+  proposta ainda (`from_stuck_gap`: evidência = a lacuna, até
+  `MAX_EVIDENCE_QUESTIONS = 20` perguntas com aviso e veredito, a evidência do
+  diagnóstico e as tentativas) e **toda tentativa de crescimento recusada pela
+  cobertura** (`from_coverage_refusal`, lida de `growth_attempt` com `error`
+  `coverage N% below M%`: livro, cobertura, mínimo, a lacuna e a tentativa).
+  **Uma por lacuna e uma por `(livro, kind)`** (P-d, dois índices únicos
+  parciais e `ON CONFLICT DO NOTHING`): a recusa guarda a lacuna só na
+  evidência (`gap_id` NULL), então a mesma lacuna, presa depois, ainda ganha a
+  sua; uma lacuna reaberta que volta a `stuck` não ganha segunda proposta.
+  **`kind`** (P-e, vocabulário `improvement_kind`): `misranked` ⇒ `retrieval`;
+  `missing` com alguma tentativa `completed` (o livro entrou e a busca não o
+  achou) ⇒ `retrieval`; `missing` sem nenhuma ⇒ `other`; a recusa ⇒ `parsing`.
+  **Título por código** (P-f), estável (o nome do arquivo espelho também):
+  `Lacuna <id> sem saída: <rótulo>` ou `Livro <id> recusado: cobertura N%
+  abaixo de M%`. `status` (vocabulário `improvement_status`): `open` →
+  `accepted`/`dismissed`/`done`, só por `PATCH`; `note` até 2000 caracteres.
+- **O redator `p1`** (`infrastructure/growth/llm_improvement_writer.py`,
+  `PROMPT_VERSION = "p1"`, exemplo inventado, nunca do acervo nem do gabarito;
+  papel `writer`, `writer_provider`/`writer_model` em `growth_settings`, vazio
+  herda). Recebe o `kind`, o título, a lista de arquivos daquele kind
+  (`KIND_FILES`, caminhos conferidos por teste) e a evidência gravada, e
+  redige em português `diagnosis` e `suggestion` (até `MAX_DRAFT_CHARS = 3000`
+  cada). **Só é aceito citando um arquivo da lista** (P-g, `cites_a_file`
+  sobre `ALL_FILES`): resposta sem arquivo é malformada e conta como falha. A
+  linha grava `prompt_version`, `provider`, `model` e `drafted = true`. **No
+  máximo `MAX_DRAFTS_PER_CYCLE = 10` redações por ciclo** (P-h), as linhas
+  mais antigas primeiro. Falha (resposta malformada, orçamento) deixa a linha
+  `drafted = false`, e **ela é redigida num ciclo seguinte**; mesma disciplina
+  de cota do resto (`AnnotatorUnavailable`, nenhum retry, 3 falhas seguidas
+  param). Nada do que o redator escreve é conhecimento do acervo: é texto
+  para uma pessoa ler.
+- **O espelho em Markdown** (`ImprovementFiles`,
+  `infrastructure/growth/improvement_files.py`). Um arquivo por proposta em
+  `GROWTH_IMPROVEMENTS_DIR` (padrão `docs/melhorias` na raiz do projeto,
+  `settings().growth_improvements_dir`), nome
+  `<AAAA-MM-DD>-v<versão>-<id>-<slug>.md` — **a versão no nome** (desvio do
+  spec, que não a tinha) para que a 1.1.0 e a 1.2.0, cujos ids recomeçam por
+  database, nunca escrevam uma por cima da outra. Reescrito (`.tmp` +
+  `os.replace`) sempre que a linha muda (escrita, redação, `PATCH`), nunca
+  apagado. **A tabela é o registro; o arquivo é cópia de leitura:** falha de
+  escrita vira log e nunca falha o job nem o `PATCH` (P-i). **Sem commit**: o
+  usuário vê os arquivos novos no `git status`. **O ensaio nunca escreve em
+  `docs/melhorias`** (P-j): `tools/growth_rehearsal.py` põe
+  `GROWTH_IMPROVEMENTS_DIR = dados/melhorias/<versão>` quando ela não está
+  definida, recusa (saída 2) uma pasta dentro de `docs/melhorias`, e
+  `tools/test_instance.py down` apaga `dados/melhorias/<versão>`.
+- **O diário** (`growth_event(id, cycle_job_id, ts, kind, gap_id, book_id,
+  data)`, kinds no vocabulário `growth_event_kind`, sem FK para lacuna nem
+  livro: o diário sobrevive a eles). Kinds (`domain.growth.diary.EVENT_KINDS`):
+  `gap_opened`, `gap_reopened`, `gap_diagnosed`, `book_chosen` (com o motivo
+  do bibliotecário e o título), `ingest_launched`, `ingest_finished`,
+  `gap_closed` (`data.by` = `grow`, `book`, `tune` ou `rerun`), `gap_stuck`,
+  `tune_accepted`/`tune_rejected` (com `version`, `net_wins`, `judged`,
+  `candidates`, `covered_gaps`, `tuned_gaps`), `concept_route`,
+  `improvement_written`, `improvement_drafted`, `budget_exhausted` (com a
+  etapa) e `mind_phase` (só quando a fase de um livro **mudou** naquele run).
+  **Gravado ao fim de cada etapa** (P-a), não só na sétima — a cota que para o
+  job na etapa 4 não apaga o diário das três primeiras —, pelo `LaunchIngest`
+  (`book_chosen` + `ingest_launched`), pelo `growth_followup`
+  (`ingest_finished`, `gap_closed`/`gap_stuck` por livro) e pelo `growth_mind`
+  (que grava as fases que moveu mesmo quando para por cota), todos sob o id
+  do job do ciclo (`params.cycle_id`). Os tradutores
+  (`stage_events`/`followup_events`/`mind_events`) leem os ids que os
+  resultados passaram a carregar (P-k) e são tolerantes: chave que falta não
+  é evento. **Gravar nunca falha quem chamou** (`GrowthDiary.write` recebe o
+  tradutor e o resultado e loga qualquer erro, da tradução inclusive).
+  Limitações: as lacunas que o inventor abre não ganham `gap_opened` (o diário
+  as vê só nas contagens do `grow`); a lacuna de um `POST /growth/requests`
+  também não (nasce fora do ciclo, já diagnosticada, e por isso nem
+  `gap_diagnosed`); uma tentativa `no_candidate` não tem evento próprio (só a
+  contagem do `grow`); e `gap_reopened` por `POST
+  /growth/gaps/{id}/reopen` é gravado com `cycle_job_id = ''` e `data.by =
+  "api"` (P-l; por pergunta nova, no ciclo, `"question"`) — por isso o detalhe
+  da lacuna traz os eventos dela, de qualquer ciclo.
+- **`GET /growth/runs` e `GET /growth/runs/{job_id}`** (`GrowthRuns`,
+  `application/growth/runs.py`). **Desvio do spec:** a fonte é a tabela `job`,
+  não `growth_run` — esta só reserva o dia do relógio, e um `POST /growth/run`
+  manual não tem linha nela. A lista são os jobs `growth_cycle`, os mais novos
+  primeiro, com `cycle`, `note`, `budget`, `event_count`, `error`; job sem
+  resultado ainda (na fila, rodando, quebrado) vem com esses campos nulos, nunca
+  500. O detalhe responde também um job `inherit_books` e traz `result`,
+  `events`, `llm_calls` por papel (`growth_llm_call`) e `books` — os livros
+  lançados por aquele ciclo (de `growth_attempt.cycle_id`) com o estado da
+  tentativa e a fase da mente, ou, para a herança, os livros com
+  `growth_book.inherited_from` = a versão de origem (duas heranças da mesma
+  versão mostram os mesmos livros). Outro kind ou id inexistente: 404.
+- **A herança** (`POST /admin/inherit {"from": "<versão>"}`, job
+  `inherit_books`, `InheritBooks`, `application/growth/inherit_books.py`;
+  fonte `PostgresInheritSource`). Lê o database de outra versão por uma
+  **conexão própria, somente leitura** (nunca escreve nele) e recusa antes de
+  enfileirar: a versão que o processo serve ou uma versão malformada é 422,
+  versão sem database 404, servidor ilegível 503. O job lê os livros
+  `completed` da fonte com a origem de `growth_book` (P-n) e separa
+  (`domain.growth.inheritance.plan_inheritance`): **pula** o que a versão atual
+  já tem `completed` ou tem num `ingest` `queued`/`running` (relançar não
+  duplica nada); **livro de crescimento** (`demand`/`citation`/`invented`)
+  mantém a origem — a linha `growth_book` é gravada **antes** do enqueue, com
+  `completed_day` NULL (P-o: nunca conta no `daily_limit` de hoje),
+  `mind_phase` `pending` e `inherited_from = <versão>`, e o `ingest` vai com
+  `annotate=false`; **os outros** (à mão, do usuário) são ingeridos
+  normalmente, com a etapa 7. Etapa única `1/1 inherit books`. Resultado:
+  `{"from", "books", "growth", "plain", "skipped", "enqueued",
+  "mind_job_id"?}`. Havendo livro de crescimento, **enfileira sempre um
+  `growth_mind` novo depois dos ingests** (P-m, `{"cycle_id": <id do job>,
+  "inherited_from": v}`; um já na fila é mais velho que eles e rodaria antes):
+  sem isso, numa versão de desenvolvimento com o relógio desligado, os livros
+  herdados ficariam `pending` para sempre. **O estado do crescimento** (lacunas,
+  buscas, configurações da busca, propostas) **nunca é herdado**: a versão
+  nova mede o seu. A CLI `acervo infra start --inherit` **não existe** (U5).
+
 ### Rotas e ajustes
 
 - **Rotas:** `GET`/`PATCH /growth/settings` (PATCH mescla com a linha atual e
@@ -1508,7 +1663,16 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   `book_attempts`); `GET /growth/gaps/{id}` (com as perguntas — `origin`,
   aviso, veredito —, a `evidence` do diagnóstico e as tentativas de livro);
   `POST /growth/gaps/{id}/reopen` (200 com o detalhe; 404; 409 fora de
-  `stuck`/`closed`). Cada lacuna traz também `tune_attempts`.
+  `stuck`/`closed`). Cada lacuna traz também `tune_attempts`, e o detalhe os
+  `events` do diário dela (até 200, de qualquer ciclo).
+- **Rotas da Fase 4:** `GET /growth/runs?limit=` (1–200, padrão 20) e `GET
+  /growth/runs/{job_id}` (404 fora de `growth_cycle`/`inherit_books`);
+  `GET /improvements?status=&limit=` (status fora do vocabulário é 422;
+  `limit` 1–500, padrão 50; as mais novas primeiro), `GET /improvements/{id}`
+  e `PATCH /improvements/{id}` `{"status"?, "note"?}` (ao menos um dos dois;
+  422 com os erros; 404; reescreve o espelho), em
+  `presentation/api/routers/improvements.py`; `POST /admin/inherit` (202,
+  job `inherit_books`; ver "A herança").
 - **Rotas da configuração da busca** (`presentation/api/routers/search_config.py`):
   `GET /search/config?limit=50` (`{active, configs}`, as mais novas primeiro,
   cada uma com `version`, `origin`, `active`, `created_at`, `activated_at`,
@@ -1524,7 +1688,8 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   `invent_every` (3, 1–365), `invent_count` (5, 0–20: 0 desliga o inventor),
   `diagnose_questions` (3, 1–10), `tune_min_net_wins` (3, 1–100),
   `tune_judge_calls` (15, 0–100), e os pares `judge_provider`/`judge_model`,
-  `librarian_provider`/`librarian_model`, `inventor_provider`/`inventor_model`
+  `librarian_provider`/`librarian_model`, `inventor_provider`/`inventor_model`,
+  `writer_provider`/`writer_model` (o redator de propostas, Fase 4)
   (vazio herda `RESEARCH_LLM_PROVIDER`/`RESEARCH_LLM_MODEL`; provider fora de
   `PROVIDERS` é 422).
 - **Atualizar uma versão que já roda.** A API nunca aplica o schema: uma versão
@@ -1544,18 +1709,26 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   `tools/growth_rehearsal.py`; e `docs/medicoes/2026-11-28-crescimento-fase-3.txt`
   — as seis etapas, o gabarito do livro de crescimento, a captura e a grade
   reais (28 candidatas), a linha nova em `search_config`, `tune_attempts` e o
-  `tune_search` manual, e `tools/evaluate.py --config active`. **Os prompts
-  `l1`, `q1` e `j1` não foram exercitados** (papéis roteirizados, nenhuma cota
-  gasta).
-- **Ensaio:** `tools/growth_rehearsal.py [--request "..."] [--daily-limit N]
-  [--judge-sample N] [--seed ID] [--tune]` recusa (saída 2, sem abrir conexão) versão
+  `tune_search` manual, e `tools/evaluate.py --config active`; e
+  `docs/medicoes/2026-11-28-crescimento-fase-4.txt` — as sete etapas na
+  0.0.97, a herança 0.0.97 → 0.0.98 (`growth: 1, plain: 1, skipped: 0`, e
+  `enqueued: 0` ao relançar), uma lacuna sem candidato presa pela etapa 6 e a
+  proposta `other` redigida e espelhada em `dados/melhorias/0.0.98`, o diário
+  e os runs. **Os prompts `l1`, `q1`, `j1` e `p1` não foram exercitados**
+  (papéis roteirizados, nenhuma cota gasta); o rerun depois de um ajuste
+  aceito não ocorreu no ensaio (coberto pelos testes).
+- **Ensaio:** `tools/growth_rehearsal.py [--request "..."] [--unanswerable
+  "..."] [--daily-limit N] [--judge-sample N] [--max-book-attempts N] [--seed
+  ID] [--tune] [--inherit VERSÃO]` recusa (saída 2, sem abrir conexão) versão
   que não comece por `0.0.`, e recusa (saída 2) se outro processo segura o
   worker lock da versão. Monta o container real e troca, nos objetos já
   montados, todo papel LLM — do ciclo, do `growth_followup` e do
   `tune_search` — por um roteirizado (o juiz diz `relevant` só para
   passagem de livro de `growth_book`; o bibliotecário dá como termo o título
   em cache com mais palavras em comum e escolhe o primeiro candidato; o
-  inventor devolve uma pergunta fixa), o buscador por `CachedFinder` (só as
+  inventor devolve uma pergunta fixa; o redator, `ScriptedWriter`, uma
+  redação fixa que cita `src/application/retrieval/search_acervo.py`), o
+  buscador por `CachedFinder` (só as
   linhas de `.cache_gutendex/<id>.json` com `<id>-h.html` ao lado), e a
   anotação, resolução, relação e projeção por gravadores. Bloqueia os hosts
   do Gutendex, do Gutenberg e dos providers LLM no processo todo, **nas
@@ -1565,9 +1738,22 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   buscas tenham passagem a julgar. Esvazia a fila com o `JobWorker` real (com
   `--tune`, enfileira depois do ciclo um `tune_search` manual e esvazia de
   novo) e imprime cada job, as tabelas do crescimento (lacunas com
-  `tune_attempts` e `rechecked_config`), as linhas de `search_config` (versão,
-  origem, ativa, `net_wins`, `accepted`, `reasons`) e os arquivos do
-  gabarito de crescimento com o número de perguntas.
+  `tune_attempts` e `rechecked_config`; `growth_book` com `completed_day` e
+  `inherited_from`), as linhas de `search_config` (versão,
+  origem, ativa, `net_wins`, `accepted`, `reasons`), os arquivos do
+  gabarito de crescimento com o número de perguntas, as propostas (id, kind,
+  status, `drafted`, arquivo) e os arquivos do espelho, e os runs como `GET
+  /growth/runs` e `GET /growth/runs/{job_id}` os veem (eventos por kind,
+  `llm_calls`, livros). O espelho vai para `dados/melhorias/<versão>` (P-j).
+  `--unanswerable "<pergunta>"` é um pedido do usuário que livro nenhum
+  responde: para ela o bibliotecário dá a própria pergunta como termo, o
+  `CachedFinder` devolve `[]` (em vez de cair em todas as linhas) e o juiz
+  não acha passagem relevante, então a lacuna gasta as tentativas sem
+  candidato e espera a etapa 6 prendê-la. `--max-book-attempts` grava o
+  ajuste antes do ciclo, como `--daily-limit`. `--inherit <versão>` (só outra
+  `0.0.*`, saída 2 para qualquer outra) enfileira `inherit_books` em vez do
+  ciclo, sem semente (`--seed` passa a 0: a semente já ingerida faria o livro
+  da fonte sair `skipped`), e esvazia os ingests e o `growth_mind` dela.
 
 ## A coleção `books`
 
@@ -1862,8 +2048,8 @@ acervo.
 
 Postgres schema and column names are **English**, and so are the enumerated data
 values. `schema_version` is now `'5.0'` and
-`infrastructure/persistence/postgres/schema.sql` declares **77 tables**: 49 of
-data and 28 of vocabulary (a Fase 3 da mente e as Fases 1 a 3 do crescimento
+`infrastructure/persistence/postgres/schema.sql` declares **82 tables**: 51 of
+data and 31 of vocabulary (a Fase 3 da mente e as Fases 1 a 4 do crescimento
 acrescentaram as que a lista abaixo ainda não nomeia: `concept_merge`,
 `concept_link`, `concept_judgement`, `relation_run`, `relation_pair`,
 `claim_relation`, `relation_kind`; as 15 da Fase 1 de "O crescimento":
@@ -1873,8 +2059,10 @@ acrescentaram as que a lista abaixo ainda não nomeia: `concept_merge`,
 `gap`, `gap_question`, `growth_settings`, `growth_run`; e as 11 da Fase 2:
 `gap_origin`, `gap_diagnosis`, `book_origin`, `attempt_state`, `mind_phase`,
 `llm_role` — vocabulário — `growth_attempt`, `growth_book`,
-`growth_author_skip`, `growth_state`, `growth_llm_call`; e as 2 da Fase 3 do
-crescimento: `search_config_origin` — vocabulário — e `search_config`). A
+`growth_author_skip`, `growth_state`, `growth_llm_call`; as 2 da Fase 3 do
+crescimento: `search_config_origin` — vocabulário — e `search_config`; e as
+5 da Fase 4: `growth_event_kind`, `improvement_kind`, `improvement_status` —
+vocabulário — `growth_event` e `improvement`). A
 Fase 2 também
 acrescenta colunas, por `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`: em `gap`
 (`origin`, `diagnosis`, `evidence`, `book_attempts`, `diagnosed_at`,
@@ -1884,7 +2072,12 @@ acrescenta colunas, por `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`: em `gap`
 `search_log.config_version`, `gap.tune_attempts`, `gap.rechecked_config` (as
 duas versões sem FK: o histórico não depende da tabela de configurações) e
 `growth_settings.tune_min_net_wins`/`tune_judge_calls`, e semeia `tune` em
-`search_origin` e `tune_search` em `job_kind`.
+`search_origin` e `tune_search` em `job_kind`. A Fase 4 acrescenta
+`growth_settings.writer_provider`/`writer_model` e
+`growth_book.inherited_from` (`''` para livro não herdado), solta o `NOT
+NULL` de `growth_book.completed_day` (`ALTER COLUMN ... DROP NOT NULL`,
+idempotente: o livro herdado não tem dia), e semeia `writer` em `llm_role` e
+`inherit_books` em `job_kind`.
 
 **As de dado:** `book`, `author`, `book_author`, `book_language`, `book_shelf`,
 `book_subject`, `book_format`, `book_summary`, `book_toc_entry`, `shelf`,

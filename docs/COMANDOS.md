@@ -84,7 +84,7 @@ Exemplo de saída — `acervo infra status` com os containers derrubados:
   2 service(s) down. run:  acervo infra start
 ```
 
-## Os 45 endpoints, gerados a partir de `app.routes`
+## Os 51 endpoints, gerados a partir de `app.routes`
 
 Tabela gerada rodando o próprio processo, não escrita à mão. Nesta versão do
 FastAPI (0.141) `app.routes` guarda cada `include_router` como um
@@ -119,6 +119,7 @@ POST     /admin/annotations/backfill
 POST     /admin/book-vectors/backfill
 POST     /admin/concepts/resolve
 POST     /admin/graph/rebuild
+POST     /admin/inherit
 POST     /admin/mind/project
 POST     /admin/relations/backfill
 GET      /books
@@ -147,9 +148,14 @@ GET      /growth/gaps/{gap_id}
 POST     /growth/gaps/{gap_id}/reopen
 POST     /growth/requests
 POST     /growth/run
+GET      /growth/runs
+GET      /growth/runs/{job_id}
 GET      /growth/settings
 PATCH    /growth/settings
 GET      /health
+GET      /improvements
+GET      /improvements/{improvement_id}
+PATCH    /improvements/{improvement_id}
 GET      /jobs
 GET      /jobs/{job_id}
 DELETE   /jobs/{job_id}
@@ -832,7 +838,7 @@ inteiros, e grava a planilha com `"human": null`. Uma pessoa preenche `agree` ou
 `disagree` em cada item; o segundo dá a concordância geral e por relação, e
 sai com código 1 enquanto faltar julgamento. Corte da Fase 3: ≥ 80%.
 
-## O crescimento (Fases 1 a 3)
+## O crescimento (Fases 1 a 4)
 
 Cada busca é registrada; um juiz LLM (só dentro do job) e o aviso de quem
 buscou dizem se ela serviu; as ruins viram lacunas. O ciclo diário diagnostica
@@ -840,7 +846,9 @@ cada lacuna e, para as que o acervo não cobre, enfileira o ingest de um livro
 escolhido no Gutendex por um bibliotecário LLM — no máximo `daily_limit` por
 dia, com um orçamento de `max_llm_calls` por ciclo. Para as que livro nenhum
 fechou (ou que o acervo cobre mas a busca enterra), a etapa 6 ajusta a
-configuração da busca. Ver `CLAUDE.md`, "O crescimento".
+configuração da busca. A etapa 7 fecha o que um ajuste aceito consertou e
+escreve uma proposta de melhoria (redigida por um redator LLM) para o que
+nada consertou; cada ciclo deixa um diário. Ver `CLAUDE.md`, "O crescimento".
 
 ### `GET /search` — agora devolve `search_id`
 
@@ -978,16 +986,36 @@ curl -s -X PATCH localhost:8001/growth/settings \
 | `tune_min_net_wins` | 3 | 1–100 | ganho líquido (perguntas que só a candidata acerta menos as que só a ativa acerta) para aceitar um ajuste |
 | `tune_judge_calls` | 15 | 0–100 | chamadas do juiz que o ajuste pode gastar julgando a melhor candidata |
 
+Os campos da Fase 4:
+
+```bash
+curl -s -X PATCH localhost:8001/growth/settings \
+  -H "content-type: application/json" \
+  -d '{"writer_provider": "", "writer_model": ""}'
+```
+
+| campo | padrão | faixa | o que controla |
+|---|---|---|---|
+| `writer_provider`/`writer_model` | `""` | provider de `PROVIDERS` ou vazio | o redator das propostas de melhoria (`p1`, papel `writer`; vazio herda `RESEARCH_LLM_PROVIDER`/`RESEARCH_LLM_MODEL`) |
+
+O redator gasta do mesmo `max_llm_calls` do ciclo, por último (depois dos
+reruns da etapa 7), no máximo 10 redações por ciclo.
+
 ### `POST /growth/run` — um ciclo agora
 
 ```bash
 curl -s -X POST localhost:8001/growth/run
 ```
 
-202 com `job_id`; acompanhe em `GET /jobs/{id}`. Etapas: `1/6 import backlog`,
-`2/6 judge sample`, `3/6 group gaps`, `4/6 diagnose`, `5/6 grow`, `6/6 tune`
+202 com `job_id`; acompanhe em `GET /jobs/{id}` ou, terminado, em `GET
+/growth/runs/{job_id}`. Etapas: `1/7 import backlog`,
+`2/7 judge sample`, `3/7 group gaps`, `4/7 diagnose`, `5/7 grow`, `6/7 tune`
 (o ajuste da busca, só quando há lacuna `misranked` ou `missing` com livro
-já tentado; reconfere e assenta as que esperavam por ele). Não reserva
+já tentado; reconfere e assenta as que esperavam por ele) e `7/7 close and
+propose` (reconfere, sob a nova ativa, as lacunas que um ajuste **aceito
+neste ciclo** cobriu e fecha as que passam; escreve uma proposta para cada
+lacuna `stuck` e cada livro recusado pela cobertura, e redige as ainda não
+redigidas). Não reserva
 o dia do relógio. A fila herdada (`dados/unanswered_questions.txt`,
 `dados/respostas_ruins.jsonl`) é importada uma vez só por versão; depois a
 etapa 1 devolve `"already_imported": true`.
@@ -1006,24 +1034,36 @@ novos). O resultado do ciclo:
 {"cycle": 3,
  "backlog": {"imported": 0, "skipped": 0, "already_imported": true},
  "judge": {"judged": 20, "failed": 0, "served": 0, "partial": 0, "unserved": 20},
- "gaps": {"assigned": 4, "created": 16},
- "diagnose": {"diagnosed": 16, "missing": 16, "misranked": 0, "failed": 0},
- "grow": {"swept": 0, "rechecked": 0, "deferred_out": [], "launched": [11, 1658],
-          "no_candidate": [], "failed": 0, "citation": null, "invented": null,
-          "awaiting_tune": [], "incomplete_books": []},
+ "gaps": {"assigned": 4, "created": 2, "opened": [21, 22], "reopened": []},
+ "diagnose": {"diagnosed": 2, "missing": 2, "misranked": 0, "failed": 0,
+              "diagnoses": [[21, "missing"], [22, "missing"]]},
+ "grow": {"swept": 0, "rechecked": 0, "closed": [], "deferred_out": [],
+          "launched": [11, 1658], "no_candidate": [], "failed": 0,
+          "citation": null, "invented": null, "awaiting_tune": [],
+          "incomplete_books": []},
  "tune": {"ran": false, "reason": "no gap to tune"},
+ "close": {"rechecked": 0, "closed": [], "deferred": [], "failed": 0,
+           "improvements": {"written": [], "drafted": [], "failed": 0}},
  "budget": {"limit": 80, "used": 38},
  "mind_job_id": "6f1c0e2a9b11"}
 ```
 
-(exemplo ilustrativo). Uma etapa que não rodou não tem chave: com o orçamento
+(exemplo ilustrativo). `opened`/`reopened`, `diagnoses` e `grow.closed` (as
+lacunas que a reconferência do passo 0 fechou) são os ids que o diário lê.
+Uma etapa que não rodou não tem chave: com o orçamento
 esgotado numa etapa, o ciclo grava `"note": "budget exhausted"` e pula as
-seguintes, menos a `6/6 tune`, que roda com o juízo desligado. O
+seguintes, menos a `6/7 tune`, que roda com o juízo desligado, e a `7/7 close
+and propose`, que roda sempre (escreve as propostas, sem LLM, e deixa a
+redação para um ciclo seguinte). O
 diagnóstico deixa as últimas 15 chamadas do orçamento para a etapa 5: parando
-ali, devolve `"reserved": true` e o ciclo segue para `5/6 grow`. Quando a
+ali, devolve `"reserved": true` e o ciclo segue para `5/7 grow`. Quando a
 etapa 6 roda, `tune` traz `{"ran": true, "tune": {…o resultado de `POST
 /search/config/tune`…}, "concepts": {checked, reached, failed,
-resolve_job_id}, "closed": [...], "stuck": [...], "failed": 0}`.
+resolve_job_id}, "closed": [...], "stuck": [...], "failed": 0}`. `close`
+lista em `improvements.written` as propostas escritas agora e em `drafted`
+as redigidas agora, cada uma `{id, gap_id, book_id, kind, drafted}`; com
+cota esgotada durante a redação traz `"unavailable": "<mensagem>"` e o job
+termina `failed` depois de gravar o diário e enfileirar o `growth_mind`.
 `mind_job_id` falta quando já havia um `growth_mind` na fila.
 
 ### `POST /growth/requests` — pedir um livro
@@ -1054,7 +1094,8 @@ que mediram a cobriram como alvo; com os livros esgotados, a lacuna só vira
 `stuck` depois de um). O detalhe traz as perguntas (com a
 `origin` da busca, o aviso e o veredito do juiz), a `evidence` do diagnóstico
 e as tentativas de livro (`book_id`, `state`, `reason`, `outcome`,
-`served`/`total`); id inexistente é 404.
+`served`/`total`) e os `events` do diário daquela lacuna, de qualquer ciclo
+(inclusive a reabertura pela rota, que não tem ciclo); id inexistente é 404.
 
 ### `POST /growth/gaps/{id}/reopen` — reabrir uma lacuna
 
@@ -1065,7 +1106,91 @@ curl -s -X POST localhost:8001/growth/gaps/7/reopen
 Só uma lacuna `stuck` ou `closed` reabre (outro estado é 409; id inexistente,
 404). Volta a `open` (a do usuário, a `diagnosed`/`missing`) com
 `book_attempts` e `tune_attempts` zerados; os livros já tentados continuam fora. Devolve o
-detalhe da lacuna.
+detalhe da lacuna. Grava no diário um `gap_reopened` com `data.by = "api"`.
+
+### `GET /growth/runs` — os ciclos, com o diário de cada um
+
+```bash
+curl -s "localhost:8001/growth/runs?limit=20"
+```
+
+`{"runs": [...]}`: os jobs `growth_cycle`, os mais novos primeiro (`limit`
+1–200, padrão 20; lidos da tabela `job`, então um `POST /growth/run` manual
+aparece). Cada um: `job_id`, `state`, `created_at`, `started_at`,
+`finished_at`, `cycle`, `note`, `budget` (`{limit, used}`), `event_count`
+(eventos do diário gravados sob aquele job) e `error`. Um job ainda sem
+resultado (na fila, rodando, quebrado) vem com `cycle`/`note`/`budget` nulos.
+
+### `GET /growth/runs/{job_id}` — um ciclo por dentro
+
+```bash
+curl -s localhost:8001/growth/runs/6f1c0e2a9b11
+```
+
+O resumo acima mais `result` (o resultado do job), `events` (cada um `{id,
+ts, kind, gap_id, book_id, data}`, na ordem em que foram gravados — pelas
+sete etapas, pelos `growth_followup` e pelo `growth_mind` que o ciclo
+enfileirou), `llm_calls` (chamadas por papel: `{"judge": 41, "librarian": 2,
+"writer": 1}`) e `books` (os livros que o ciclo lançou: `book_id`, `origin`,
+`gap_id`, `attempt_id`, `attempt_state`, `mind_phase`). Responde também um
+job `inherit_books` (então `books` são os livros herdados daquela versão).
+Outro id é 404. Kinds de evento: `gap_opened`, `gap_reopened`,
+`gap_diagnosed`, `book_chosen`, `ingest_launched`, `ingest_finished`,
+`gap_closed`, `gap_stuck`, `tune_accepted`, `tune_rejected`,
+`concept_route`, `improvement_written`, `improvement_drafted`,
+`budget_exhausted`, `mind_phase`.
+
+### `GET /improvements` e `GET /improvements/{id}` — as propostas de melhoria
+
+```bash
+curl -s "localhost:8001/improvements?status=open&limit=50"
+curl -s localhost:8001/improvements/3
+```
+
+`{"improvements": [...]}`, as mais novas primeiro (`status`: `open`,
+`accepted`, `dismissed` ou `done`, outro valor é 422; `limit` 1–500, padrão
+50). Cada proposta: `id`, `gap_id` (a lacuna `stuck`, ou `null` para um livro
+recusado), `book_id`, `kind` (`parsing`, `chunking`, `retrieval`,
+`annotation`, `other`), `title`, `evidence` (montada por código: a lacuna, as
+perguntas, as tentativas; ou o livro e a cobertura), `diagnosis` e
+`suggestion` (a redação do `p1`, em português, vazias enquanto `drafted` é
+falso), `status`, `note`, `drafted`, `prompt_version`, `provider`, `model`,
+`created_at`, `updated_at`. Id inexistente é 404. Cada proposta tem uma cópia
+em Markdown em `GROWTH_IMPROVEMENTS_DIR` (padrão `docs/melhorias`),
+`<data>-v<versão>-<id>-<slug>.md`, sem commit.
+
+### `PATCH /improvements/{id}` — decidir uma proposta
+
+```bash
+curl -s -X PATCH localhost:8001/improvements/3 \
+  -H "content-type: application/json" \
+  -d '{"status": "accepted", "note": "vale tentar no parser"}'
+```
+
+`status` e/ou `note` (ao menos um; `note` até 2000 caracteres). 200 com a
+proposta e o arquivo espelho reescrito (uma falha ao escrever o arquivo vira
+log, nunca erro); 422 com todos os erros; 404 para id inexistente. A
+proposta nunca é apagada.
+
+### `POST /admin/inherit` — herdar os livros de outra versão
+
+```bash
+curl -s -X POST localhost:8001/admin/inherit \
+  -H "content-type: application/json" -d '{"from": "1.1.0"}'
+```
+
+202 com `job_id` (job `inherit_books`, etapa `1/1 inherit books`). Lê o
+database da versão `from` por uma conexão só-leitura e enfileira um `ingest`
+por livro `completed` dela que esta versão não tem nem tem na fila. Livro que
+o crescimento trouxe lá mantém a origem (`growth_book` com `completed_day`
+nulo — não conta no `daily_limit` —, `inherited_from` = a versão, ingest sem
+a etapa 7, e um `growth_mind` no fim completa a mente); os outros são
+ingeridos normalmente. Nada do estado do crescimento (lacunas, buscas,
+configurações, propostas) vem junto. Antes de enfileirar: `from` igual à
+versão deste processo ou malformado é 422, versão sem database 404, servidor
+ilegível 503. O resultado: `{"from", "books", "growth", "plain", "skipped",
+"enqueued", "mind_job_id"?}`; relançar enfileira só o que falta (`enqueued:
+0` quando nada falta).
 
 ## Jobs (`GET`/`DELETE /jobs...`)
 
@@ -1241,9 +1366,11 @@ python tools/test_instance.py down    # DROP DATABASE ... WITH (FORCE), coleçõ
 Remove-Item Env:ACERVO_VERSION
 ```
 
-Só aceita versões `0.0.*` (saída 2 sem abrir conexão para 1.0, 1.0.1, 1.1.0).
-A fixture `isolated_instance` pula os testes que escrevem quando
-`ACERVO_VERSION` não é `0.0.98`.
+Só aceita versões `0.0.*` (saída 2 sem abrir conexão para 1.0, 1.0.1, 1.1.0,
+1.2.0). A fixture `isolated_instance` pula os testes que escrevem quando
+`ACERVO_VERSION` não é `0.0.98`. O `down` apaga também o gabarito de
+crescimento da versão (`dados/gold/<versão>`) e o espelho de propostas que um
+ensaio escreveu para ela (`dados/melhorias/<versão>`); `docs/melhorias` nunca.
 
 ### Variáveis novas (Fase 4a)
 
