@@ -66,15 +66,13 @@ def family(p: SearchParams) -> list[SearchParams]:
 
 
 def distance(a: SearchParams, b: SearchParams) -> int:
-    """How many knobs differ: strategies in one but not the other, weights
-    that differ, and each of the three numbers."""
+    """How far two configurations are: strategies swapped in or out, weights
+    changed among the strategies both use, and a changed `rrf_k`."""
     wa, wb = a.weight_map(), b.weight_map()
     moved = set(a.strategies) ^ set(b.strategies)
     moved |= {n for n in set(a.strategies) & set(b.strategies)
               if wa.get(n, 1.0) != wb.get(n, 1.0)}
-    return (len(moved) + (a.rrf_k != b.rrf_k)
-            + (a.sparse_min_top_score != b.sparse_min_top_score)
-            + (a.rerank_candidates != b.rerank_candidates))
+    return len(moved) + (a.rrf_k != b.rrf_k)
 
 
 def is_hit(q: MeasureQuestion, rank: int | None, top_keys: list[tuple[int, str]],
@@ -101,13 +99,14 @@ def acceptance(net: int, min_net_wins: int, degradation_active: int | None,
                degradation_candidate: int | None,
                closed_lost: list[str]) -> tuple[bool, list[str]]:
     """Accepted when the net wins reach the minimum, the candidate degrades no
-    more than the active (an empty gold set gives None: not worse) and no
-    question of a closed gap is lost."""
+    more than the active (an empty gold set gives None on both sides: not
+    worse) and no question of a closed gap is lost."""
+    if (degradation_active is None) != (degradation_candidate is None):
+        raise ValueError("degradation must be None on both sides or on neither")
     reasons: list[str] = []
     if net < min_net_wins:
         reasons.append(f"net wins {net} < {min_net_wins}")
-    if (degradation_active is not None and degradation_candidate is not None
-            and degradation_candidate > degradation_active):
+    if degradation_active is not None and degradation_candidate > degradation_active:
         reasons.append(f"degradation {degradation_candidate} > {degradation_active}")
     if closed_lost:
         reasons.append(f"closed gap questions lost: {', '.join(closed_lost)}")
@@ -115,6 +114,7 @@ def acceptance(net: int, min_net_wins: int, degradation_active: int | None,
 
 
 def rank_scored(scored: list[Scored], active: SearchParams) -> list[Scored]:
-    """Best first: net wins, then gold MRR, then the nearest to the active."""
-    return sorted(scored, key=lambda s: (-s.net, -s.gold_mrr, distance(active, s.params),
-                                         repr(s.params.key())))
+    """Best first: net wins, then gold MRR, then the nearest to the active.
+    The sort is stable, so callers pass candidates in `grid()` order and the
+    earlier grid entry wins a full tie."""
+    return sorted(scored, key=lambda s: (-s.net, -s.gold_mrr, distance(active, s.params)))

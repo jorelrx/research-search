@@ -115,6 +115,17 @@ def test_patch_merges_with_the_current_settings(client):
     assert settings.updates == [{"judge_sample": 40}]
 
 
+def test_patch_persists_the_tune_settings_and_rejects_out_of_range(client):
+    http, settings, *_ = client
+    ok = http.patch("/growth/settings", json={"tune_min_net_wins": 5, "tune_judge_calls": 0})
+    assert ok.status_code == 200
+    assert (ok.json()["tune_min_net_wins"], ok.json()["tune_judge_calls"]) == (5, 0)
+    assert settings.updates == [{"tune_min_net_wins": 5, "tune_judge_calls": 0}]
+    bad = http.patch("/growth/settings", json={"tune_min_net_wins": 0, "tune_judge_calls": 101})
+    assert bad.status_code == 422 and len(bad.json()["detail"]) == 2
+    assert len(settings.updates) == 1
+
+
 def test_run_enqueues_a_manual_cycle(client):
     http, _s, _g, jobs = client
     response = http.post("/growth/run")

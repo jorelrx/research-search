@@ -7,8 +7,8 @@ from datetime import datetime
 import pytest
 
 from domain.evaluation.tuning import (MeasureQuestion, Scored, acceptance, compare, family, grid,
-                                      is_hit, rank_scored)
-from domain.growth.gaps import GapSummary, stuck_after_tune
+                                      is_hit, rank_scored, distance)
+from domain.growth.gaps import GapSummary, stuck_after_tune, waiting_for_tune
 from domain.growth.records import SEARCH_ORIGINS, TRAFFIC_ORIGINS
 from domain.growth.settings import GrowthSettings
 from domain.jobs.job import JobKind
@@ -31,7 +31,9 @@ def test_weights_never_go_below_zero():
 
 
 def test_the_family_is_every_subset_with_the_same_weights():
-    assert [p.strategies for p in family(ACTIVE)] == [("dense",), ("lexical",), ("dense", "lexical")]
+    fam = family(ACTIVE)
+    assert [p.strategies for p in fam] == [("dense",), ("lexical",), ("dense", "lexical")]
+    assert all(p.weight_map() == ACTIVE.weight_map() and p.rrf_k == ACTIVE.rrf_k for p in fam)
 
 
 def test_a_gold_hit_is_its_rank_and_any_other_hit_is_a_relevant_passage():
@@ -87,3 +89,35 @@ def test_stuck_after_tune_needs_a_tune_and_the_book_limit():
     assert not stuck_after_tune(g(tune_attempts=0), 3) and stuck_after_tune(g(tune_attempts=1), 3)
     assert not stuck_after_tune(g(books=2, tune_attempts=1), 3)
     assert stuck_after_tune(g(diagnosis="misranked", books=0, tune_attempts=3), 3)
+
+
+def test_acceptance_with_one_sided_none_is_a_caller_bug():
+    with pytest.raises(ValueError):
+        acceptance(5, 3, None, 1, [])
+    with pytest.raises(ValueError):
+        acceptance(5, 3, 1, None, [])
+
+
+def test_a_full_tie_goes_to_the_earlier_grid_entry():
+    a = SearchParams.of(("dense", "lexical"), {"dense": 1.2, "lexical": 1.2}, 60, 0.05, 12)
+    b = SearchParams.of(("dense", "lexical"), {"dense": 1.0, "lexical": 1.4}, 60, 0.05, 12)
+    assert distance(ACTIVE, a) == distance(ACTIVE, b) == 1
+    assert [s.params for s in rank_scored([Scored(b, 2, 0.5), Scored(a, 2, 0.5)], ACTIVE)] == [b, a]
+    assert [s.params for s in rank_scored([Scored(a, 2, 0.5), Scored(b, 2, 0.5)], ACTIVE)] == [a, b]
+
+
+def test_distance_counts_swapped_strategies_changed_weights_and_k():
+    assert distance(ACTIVE, ACTIVE) == 0
+    assert distance(ACTIVE, replace(ACTIVE, rrf_k=30)) == 1
+    assert distance(ACTIVE, SearchParams.of(("dense", "lexical"), {"dense": 1.2, "lexical": 1.2}, 60, 0.05, 12)) == 1
+    assert distance(ACTIVE, replace(ACTIVE, strategies=("dense",))) == 1
+    assert distance(ACTIVE, replace(ACTIVE, strategies=("dense", "sparse"))) == 2
+    assert distance(ACTIVE, replace(ACTIVE, rerank_candidates=40)) == 0
+
+
+def test_waiting_for_tune_is_a_missing_gap_at_the_book_limit():
+    g = lambda **kw: GapSummary(4, "demand", "diagnosed", kw.pop("diagnosis", "missing"), "", 1, False,
+                                datetime(2026, 11, 1), kw.pop("books", 3))
+    assert waiting_for_tune(g(), 3) and waiting_for_tune(g(books=5), 3)
+    assert not waiting_for_tune(g(books=2), 3)
+    assert not waiting_for_tune(g(diagnosis="misranked"), 3)
