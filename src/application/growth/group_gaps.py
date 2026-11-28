@@ -19,9 +19,15 @@ class GroupGaps:
     progress: ProgressReporter = field(default_factory=NullProgress)
 
     def place(self, record: SearchRecord, min_score: float, origin: str = "demand") -> str:
-        """Put one search in the nearest gap or open one; reads the centroids now."""
+        """Put one search in the nearest gap or open one; reads the centroids now.
+
+        Only traffic reopens a `stuck` gap (spec 6.4): an invented question
+        never lands on one, so the inventor's guesses cannot reset its book
+        attempts."""
         vector = self.encoder.dense(record.question)
         centroids = self.gaps.open_centroids()
+        if origin == "invented":
+            centroids = [g for g in centroids if g.state != "stuck"]
         gap_id = nearest_gap(vector, centroids, min_score)
         if gap_id is None:
             self.gaps.create(record.id, record.question, vector, origin=origin)

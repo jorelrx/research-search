@@ -77,6 +77,32 @@ def test_place_attaches_to_an_existing_gap_read_now():
     assert gaps.attached == [(7, 1, [1.0, 0.0], 2)]
 
 
+def test_an_invented_question_never_lands_on_a_stuck_gap():
+    """A stuck gap reopens only for traffic (spec 6.4): the inventor's own
+    guesses must not reset its book attempts."""
+    gaps = FakeGaps([GapCentroid(7, [1.0, 0.0], 3, state="stuck")])
+    enc = FakeEncoder({"a": [1.0, 0.0]})
+    out = GroupGaps(FakeLog([]), gaps, enc).place(_rec(1, "a"), 0.8, origin="invented")
+    assert out == "created"
+    assert gaps.attached == []
+    assert gaps.created[0][4] == "invented"
+
+
+def test_an_invented_question_still_joins_an_open_gap():
+    gaps = FakeGaps([GapCentroid(7, [1.0, 0.0], 3, state="stuck"),
+                     GapCentroid(8, [1.0, 0.1], 1, state="diagnosed")])
+    enc = FakeEncoder({"a": [1.0, 0.0]})
+    out = GroupGaps(FakeLog([]), gaps, enc).place(_rec(1, "a"), 0.8, origin="invented")
+    assert out == "assigned" and [a[0] for a in gaps.attached] == [8]
+
+
+def test_demand_still_lands_on_a_stuck_gap():
+    gaps = FakeGaps([GapCentroid(7, [1.0, 0.0], 3, state="stuck")])
+    enc = FakeEncoder({"a": [1.0, 0.0]})
+    out = GroupGaps(FakeLog([]), gaps, enc).place(_rec(1, "a"), 0.8)
+    assert out == "assigned" and gaps.attached == [(7, 1, [1.0, 0.0], 4)]
+
+
 def test_a_batch_run_creates_demand_gaps():
     gaps = FakeGaps()
     enc = FakeEncoder({"a": [1.0, 0.0]})

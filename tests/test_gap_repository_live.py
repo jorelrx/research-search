@@ -142,6 +142,7 @@ def test_open_centroids_offers_a_stuck_gap(repos):
     gap_id = gaps.create(_search(log, "stk"), P + "stk", [1.0, 0.0])
     gaps.set_state(gap_id, "stuck")
     assert gap_id in [g.id for g in gaps.open_centroids()]
+    assert {g.id: g.state for g in gaps.open_centroids()}[gap_id] == "stuck"
 
 
 def test_a_gap_with_feedback_outranks_an_equally_wide_one_without(repos):

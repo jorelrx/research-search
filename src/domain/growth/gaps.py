@@ -31,6 +31,7 @@ class GapCentroid:
     id: int
     centroid: list[float]
     size: int
+    state: str = "open"
 
 
 def nearest_gap(vector: list[float], gaps: list[GapCentroid], min_score: float) -> int | None:
