@@ -43,6 +43,9 @@ class GroupGaps:
         centroids = {g.id: g for g in self.gaps.open_centroids()}
         self.progress.set_total(len(records))
         assigned = created = 0
+        # The ids the diary reads: gaps this run opened, and stuck gaps it reopened.
+        opened: list[int] = []
+        reopened: list[int] = []
         for record in records:
             self.progress.detail(record.question[:60])
             vector = self.encoder.dense(record.question)
@@ -51,11 +54,15 @@ class GroupGaps:
                 new_id = self.gaps.create(record.id, record.question, vector, origin="demand")
                 centroids[new_id] = GapCentroid(new_id, list(vector), 1)
                 created += 1
+                opened.append(new_id)
             else:
                 gap = centroids[gap_id]
                 moved = merged_centroid(gap.centroid, gap.size, vector)
-                self.gaps.attach(gap_id, record.id, moved, gap.size + 1)
+                if self.gaps.attach(gap_id, record.id, moved, gap.size + 1) \
+                        and gap_id not in reopened:
+                    reopened.append(gap_id)
                 centroids[gap_id] = GapCentroid(gap_id, moved, gap.size + 1)
                 assigned += 1
             self.progress.advance()
-        return {"assigned": assigned, "created": created}
+        return {"assigned": assigned, "created": created, "opened": opened,
+                "reopened": reopened}

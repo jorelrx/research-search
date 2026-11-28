@@ -126,7 +126,8 @@ def test_a_relevant_passage_outside_the_original_top_is_misranked() -> None:
 
     assert gaps.diagnoses == [(7, "misranked", {"relevant": ["2:x"], "questions": [101]})]
     assert judge.seen == [("q1", ["2:x"])]          # stopped asking after the first hit
-    assert result == {"diagnosed": 1, "missing": 0, "misranked": 1, "failed": 0}
+    assert result == {"diagnosed": 1, "missing": 0, "misranked": 1, "failed": 0,
+                      "diagnoses": [[7, "misranked"]]}
 
 
 def test_no_relevant_passage_is_missing_after_every_question() -> None:
@@ -139,7 +140,8 @@ def test_no_relevant_passage_is_missing_after_every_question() -> None:
     assert [q for q, _ in judge.seen] == ["q0", "q1"]
     assert ledger.n == 2
     assert gaps.diagnoses == [(7, "missing", {"relevant": [], "questions": [100, 101]})]
-    assert result == {"diagnosed": 1, "missing": 1, "misranked": 0, "failed": 0}
+    assert result == {"diagnosed": 1, "missing": 1, "misranked": 0, "failed": 0,
+                      "diagnoses": [[7, "missing"]]}
 
 
 def test_the_judge_never_sees_the_original_top_and_at_most_24() -> None:
@@ -273,7 +275,8 @@ def test_a_broken_search_leaves_the_gap_open_and_costs_no_call() -> None:
 
     assert [g for g, _, _ in gaps.diagnoses] == [8]   # 7 stays open for the next cycle
     assert [q for q, _ in judge.seen] == ["r"] and ledger.n == 1
-    assert result == {"diagnosed": 1, "missing": 1, "misranked": 0, "failed": 1}
+    assert result == {"diagnosed": 1, "missing": 1, "misranked": 0, "failed": 1,
+                      "diagnoses": [[8, "missing"]]}
 
 
 def test_a_judge_failure_leaves_the_gap_open_and_counts_failed() -> None:
@@ -350,3 +353,24 @@ def test_the_diagnosis_resolves_the_search_once_per_question() -> None:
 
     assert base.resolves == 2                           # two questions, six searches
     assert len(resolved.calls) == 6
+
+
+def test_the_diagnoses_are_listed_by_gap() -> None:
+    gaps = FakeGaps({4: [question(101, "q")]})
+    search = FakeSearch({("q", (), 50): [passage(2, "x")]})
+    result, _ = diagnose(gaps, search, FakeJudge([{"2:x": "relevant"}]))
+    assert result["diagnoses"] == [[4, "misranked"]]
+
+
+def test_only_the_diagnoses_written_are_listed() -> None:
+    """A gap left open (the reserve reached on its second question) is not listed."""
+    gaps = FakeGaps({4: [question(101, "q")], 5: [question(102, "r1"), question(103, "r2")]})
+    search = FakeSearch({("q", (), 50): [passage(1, "a")], ("r1", (), 50): [passage(1, "b")],
+                         ("r2", (), 50): [passage(1, "c")]})
+    result, _ = diagnose(gaps, search, FakeJudge(), limit=GROW_RESERVE + 2)
+    assert result["diagnoses"] == [[4, "missing"]] and result["reserved"] is True
+
+
+def test_no_gap_lists_no_diagnosis() -> None:
+    result, _ = diagnose(FakeGaps({}), FakeSearch(), FakeJudge())
+    assert result["diagnoses"] == []

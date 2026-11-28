@@ -7,7 +7,8 @@ In order, each step reading the state the previous one left:
    holds no slot and would stay pending for ever: its followup is queued
    again (`swept`), at most `MAX_SWEEPS` times, then the attempt ends
    `error`. Then every completed attempt whose gap check was deferred is
-   checked again before any book is chosen; a gap still open after it
+   checked again before any book is chosen (a gap it closes is listed in
+   `closed`, which the diary reads); a gap still open after it
    stays open (at `max_book_attempts` only the tune stage makes it stuck,
    after a tune that ran after its last book attempt). A gap whose
    check is deferred again gets no new book this cycle (the book already in
@@ -109,7 +110,8 @@ class GrowBooks:
 
     def __call__(self, gs: GrowthSettings, librarian: Librarian, inventor: QuestionInventor,
                  judge: RelevanceJudge, budget: LlmBudget, cycle_number: int) -> dict:
-        out: dict = {"swept": 0, "rechecked": 0, "deferred_out": [], "launched": [],
+        out: dict = {"swept": 0, "rechecked": 0, "closed": [], "deferred_out": [],
+                     "launched": [],
                      "no_candidate": [], "failed": 0, "citation": None,
                      "invented": None, "awaiting_tune": [],
                      # In the acervo, so never chosen again, but outside the
@@ -172,7 +174,10 @@ class GrowBooks:
             if check.get("budget_exhausted"):
                 # CheckGap deferred the attempt; the stage ends here (D-b).
                 raise BudgetExhausted("budget exhausted while checking gaps again")
-            if check["outcome"] == "deferred":
+            if check["outcome"] == "closed":
+                # The diary's `gap_closed` (by `grow`) reads these.
+                out["closed"].append(attempt.gap_id)
+            elif check["outcome"] == "deferred":
                 # CheckGap has just counted this deferral on the attempt: a
                 # budget deferral raised above, and quota raises out of it.
                 if deferred_out(attempt.deferrals + 1):

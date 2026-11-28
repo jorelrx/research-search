@@ -13,6 +13,7 @@ from application.growth.choose_book import ChooseBook
 from application.growth.grow_books import MAX_AUTHORS_PER_CYCLE, MAX_SWEEPS, GrowBooks
 from domain.growth.books import Attempt
 from domain.growth.budget import BudgetExhausted
+from domain.growth.diary import GrowthEvent, stage_events
 from domain.growth.gaps import GapQuestion, GapSummary
 from domain.growth.records import SearchRecord
 from domain.growth.settings import GrowthSettings
@@ -557,7 +558,8 @@ def test_growth_books_whose_ingestion_is_not_completed_are_listed() -> None:
 def test_without_budget_exhaustion_there_is_no_flag() -> None:
     out = World(last_invented=10).grow(cycle_number=10)
     assert "budget_exhausted" not in out
-    assert set(out) == {"swept", "rechecked", "deferred_out", "launched", "no_candidate",
+    assert set(out) == {"swept", "rechecked", "closed", "deferred_out", "launched",
+                        "no_candidate",
                         "failed", "citation", "invented", "awaiting_tune",
                         "incomplete_books"}
 
@@ -716,3 +718,18 @@ def test_deferred_out_does_not_release_a_gap_at_its_book_limit() -> None:
     assert w.books.checked == [(9, "deferred_out", 0, 1)]
     assert out["deferred_out"] == [4]
     assert w.launch.calls == []
+
+
+def test_the_recheck_reports_the_gaps_it_closed() -> None:
+    w = World(unchecked=[Attempt(4, 11, "demand", "completed", id=9)], check_outcome="closed")
+    out = w.grow()
+    assert out["closed"] == [4] and out["rechecked"] == 1
+    # The diary reads them off the stage result.
+    assert stage_events("grow", out) == [GrowthEvent("gap_closed", gap_id=4,
+                                                     data={"by": "grow"})]
+
+
+@pytest.mark.parametrize("outcome", ["open", "deferred"])
+def test_a_recheck_that_does_not_close_reports_no_closed_gap(outcome) -> None:
+    w = World(unchecked=[Attempt(4, 11, "demand", "completed", id=9)], check_outcome=outcome)
+    assert w.grow()["closed"] == []

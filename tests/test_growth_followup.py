@@ -515,3 +515,29 @@ def test_a_restart_before_the_attempt_finishes_counts_the_book_once():
 
     assert gaps.calls == [(4, 1), (4, 1)] and gaps.added == [4]
     assert books.finished == [(1, "completed", "")]
+
+
+def test_a_completed_followup_names_its_book_and_gap():
+    use_case, _ = followup(ingest("completed", {}), FakeBooks(attempt()))
+    out = use_case(params())
+    assert out["book_id"] == 11 and out["gap_id"] == 4
+
+
+def test_a_completed_followup_without_a_gap_names_its_book():
+    use_case, _ = followup(ingest("completed", {}), FakeBooks(attempt(origin="citation",
+                                                                      gap_id=None)))
+    out = use_case(params())
+    assert out["book_id"] == 11 and out["gap_id"] is None and "check" not in out
+
+
+@pytest.mark.parametrize("job, waits", [
+    (ingest("failed", error=COVERAGE), 0),      # the book's own failure
+    (ingest("failed", error="connection refused"), 0),
+    (ingest("cancelled"), 0),
+    (None, MAX_FOLLOWUP_WAITS),                 # never finished
+])
+def test_every_ended_followup_names_its_book_and_gap(job, waits):
+    use_case, _ = followup(job, FakeBooks(attempt()))
+    out = use_case(params(waits=waits))
+    assert "ingest" in out
+    assert out["book_id"] == 11 and out["gap_id"] == 4

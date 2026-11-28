@@ -25,6 +25,8 @@ class FakeEncoder:
 class FakeGaps:
     def __init__(self, existing=()):
         self.existing = list(existing)
+        # Gaps whose attach reopens them (a stuck gap that traffic lands on).
+        self.stuck = {g.id for g in self.existing if g.state == "stuck"}
         self.created = []
         self.attached = []
         self._next = 100
@@ -39,6 +41,7 @@ class FakeGaps:
 
     def attach(self, gap_id, search_id, centroid, size):
         self.attached.append((gap_id, search_id, centroid, size))
+        return gap_id in self.stuck
 
 
 def _rec(i, q):
@@ -49,7 +52,7 @@ def test_similar_bad_searches_share_a_gap():
     gaps = FakeGaps()
     enc = FakeEncoder({"a": [1.0, 0.0], "b": [1.0, 0.0]})
     out = GroupGaps(FakeLog([_rec(1, "a"), _rec(2, "b")]), gaps, enc)(0.8)
-    assert out == {"assigned": 1, "created": 1}
+    assert out == {"assigned": 1, "created": 1, "opened": [101], "reopened": []}
     assert gaps.created[0][2] == "a"
     assert gaps.attached == [(gaps.created[0][0], 2, [1.0, 0.0], 2)]
 
@@ -58,7 +61,7 @@ def test_a_distant_search_opens_its_own_gap():
     gaps = FakeGaps()
     enc = FakeEncoder({"a": [1.0, 0.0], "b": [0.0, 1.0]})
     out = GroupGaps(FakeLog([_rec(1, "a"), _rec(2, "b")]), gaps, enc)(0.8)
-    assert out == {"assigned": 0, "created": 2}
+    assert out == {"assigned": 0, "created": 2, "opened": [101, 102], "reopened": []}
 
 
 def test_place_opens_a_gap_with_its_origin():
@@ -114,5 +117,22 @@ def test_an_existing_gap_absorbs_and_moves_its_centroid():
     gaps = FakeGaps([GapCentroid(7, [1.0, 0.0], 3)])
     enc = FakeEncoder({"a": [0.0, 1.0]})
     out = GroupGaps(FakeLog([_rec(1, "a")]), gaps, enc)(0.0)
-    assert out == {"assigned": 1, "created": 0}
+    assert out == {"assigned": 1, "created": 0, "opened": [], "reopened": []}
     assert gaps.attached == [(7, 1, [0.75, 0.25], 4)]
+
+
+def test_grouping_reports_the_gaps_it_opened_and_reopened():
+    """One record opens a gap, one lands on stuck gap 9, whose attach reopens it."""
+    gaps = FakeGaps([GapCentroid(9, [0.0, 1.0], 3, state="stuck")])
+    gaps._next = 0
+    enc = FakeEncoder({"a": [1.0, 0.0], "b": [0.0, 1.0]})
+    out = GroupGaps(FakeLog([_rec(1, "a"), _rec(2, "b")]), gaps, enc)(0.8)
+    assert out["opened"] == [1] and out["reopened"] == [9]
+    assert (out["assigned"], out["created"]) == (1, 1)
+
+
+def test_an_attach_to_an_open_gap_reopens_nothing():
+    gaps = FakeGaps([GapCentroid(7, [1.0, 0.0], 1)])
+    enc = FakeEncoder({"a": [1.0, 0.0]})
+    out = GroupGaps(FakeLog([_rec(1, "a")]), gaps, enc)(0.8)
+    assert out["reopened"] == [] and out["opened"] == []

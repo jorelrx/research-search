@@ -6,7 +6,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from application.growth.choose_book import Choice
+from application.growth.diary import GrowthDiary
 from domain.growth.books import Attempt
+from domain.growth.diary import launch_events
 from domain.growth.ports import GrowthBooks
 from domain.jobs.job import JobKind
 from domain.jobs.ports import JobStore
@@ -18,6 +20,8 @@ class LaunchIngest:
     books: GrowthBooks
     # Whether the book's ingestion is `completed` now (read at launch).
     ingested: Callable[[int], bool]
+    # `book_chosen` and `ingest_launched`, under the cycle; never fails a launch.
+    diary: GrowthDiary | None = None
 
     def __call__(self, choice: Choice, origin: str, gap_id: int | None,
                  cycle_id: str, questions: list[str], chain: int = 0) -> int:
@@ -32,6 +36,9 @@ class LaunchIngest:
             "ingest_job_id": ingest_id, "attempt_id": attempt_id,
             "cycle_id": cycle_id, "waits": 0, "chain": chain})
         self.books.attach_jobs(attempt_id, ingest_id, followup_id)
+        if self.diary is not None:
+            self.diary.write(cycle_id, launch_events, attempt_id, book_id, gap_id, origin,
+                             choice.reason, choice.candidate.title, ingest_id, followup_id)
         return attempt_id
 
     def follow_again(self, attempt: Attempt) -> str:

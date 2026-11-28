@@ -67,7 +67,9 @@ class DiagnoseGaps:
     def __call__(self, judge: RelevanceJudge, budget: LlmBudget, max_questions: int) -> dict:
         gaps = self.gaps.to_diagnose()
         self.progress.set_total(len(gaps))
-        counts: dict = {"diagnosed": 0, "missing": 0, "misranked": 0, "failed": 0}
+        # `diagnoses`: `[gap_id, diagnosis]` of each diagnosis written, for the diary.
+        counts: dict = {"diagnosed": 0, "missing": 0, "misranked": 0, "failed": 0,
+                        "diagnoses": []}
         streak = 0
         books = self.book_ids()
         for gap in gaps:
@@ -98,6 +100,7 @@ class DiagnoseGaps:
                 self.gaps.set_diagnosis(gap.id, diagnosis, evidence)
                 counts["diagnosed"] += 1
                 counts[diagnosis] += 1
+                counts["diagnoses"].append([gap.id, diagnosis])
             self.progress.advance()
         return counts
 

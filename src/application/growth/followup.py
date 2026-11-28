@@ -55,6 +55,11 @@ MAX_FOLLOWUP_WAITS = 3
 MAX_CHAIN = 3
 
 
+def _named(attempt: Attempt) -> dict:
+    """The book and gap of a followup that acted, for the diary (`followup_events`)."""
+    return {"book_id": attempt.book_id, "gap_id": attempt.gap_id}
+
+
 @dataclass
 class GrowthFollowup:
     jobs: JobStore
@@ -97,7 +102,7 @@ class GrowthFollowup:
             return self._failed(attempt, job, params)
         self.books.finish_attempt(attempt.id, failed_attempt_state(job.state, ""),
                                   INGEST_CANCELLED)
-        return {"attempt": attempt.id, "ingest": job.state}
+        return {"attempt": attempt.id, **_named(attempt), "ingest": job.state}
 
     def _wait(self, attempt: Attempt, params: dict) -> dict:
         waits = params.get("waits", 0)
@@ -108,12 +113,13 @@ class GrowthFollowup:
             return {"waiting": True, "followup_job_id": followup_id}
         self.books.finish_attempt(attempt.id, failed_attempt_state(None, ""),
                                   INGEST_UNFINISHED)
-        return {"attempt": attempt.id, "ingest": "unfinished"}
+        return {"attempt": attempt.id, **_named(attempt), "ingest": "unfinished"}
 
     def _completed(self, attempt: Attempt, job: Job, params: dict) -> dict:
         result = job.result or {}
         skipped = bool(result.get("skipped"))
-        out: dict = {"attempt": attempt.id, "ingest": job.state, "skipped": skipped}
+        out: dict = {"attempt": attempt.id, **_named(attempt), "ingest": job.state,
+                     "skipped": skipped}
         came_another_way = skipped and attempt.preexisting
         if came_another_way:
             # The book came in another way (D-j): not growth, no attempt spent.
@@ -157,7 +163,8 @@ class GrowthFollowup:
     def _failed(self, attempt: Attempt, job: Job, params: dict) -> dict:
         state = failed_attempt_state(job.state, job.error)
         self.books.finish_attempt(attempt.id, state, job.error)
-        out: dict = {"attempt": attempt.id, "ingest": job.state, "next": None}
+        out: dict = {"attempt": attempt.id, **_named(attempt), "ingest": job.state,
+                     "next": None}
         chain = params.get("chain", 0)
         if state != "failed" or chain >= MAX_CHAIN:
             # Transient: the next candidate would fail the same way now.

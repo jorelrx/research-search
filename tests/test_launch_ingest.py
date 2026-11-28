@@ -1,4 +1,5 @@
 from application.growth.choose_book import Choice
+from application.growth.diary import GrowthDiary
 from application.growth.launch_ingest import LaunchIngest
 from domain.growth.books import Attempt, Candidate
 from domain.jobs.job import Job
@@ -29,13 +30,53 @@ class FakeBooks:
         self.attached.append((attempt_id, ingest_job_id, followup_job_id))
 
 
-def choice():
+class FakeEvents:
+    def __init__(self, error=None):
+        self.error = error
+        self.added = []
+
+    def add(self, cycle_job_id, events):
+        if self.error is not None:
+            raise self.error
+        self.added.append((cycle_job_id, list(events)))
+        return len(events)
+
+
+def choice(reason="why"):
     c = Candidate(11, "t", (), (), (), "", 0)
-    return Choice(c, "why", (c,))
+    return Choice(c, reason, (c,))
 
 
-def launch(jobs, books, ingested=()):
-    return LaunchIngest(jobs, books, ingested=lambda book_id: book_id in ingested)
+def launch(jobs, books, ingested=(), diary=None):
+    return LaunchIngest(jobs, books, ingested=lambda book_id: book_id in ingested, diary=diary)
+
+
+def test_a_launch_writes_the_choice_and_the_ingest_to_the_diary():
+    events = FakeEvents()
+    launch(FakeJobs(), FakeBooks(), diary=GrowthDiary(events))(
+        choice("fits"), "demand", 4, "j7", ["q"])
+
+    [(cycle_id, written)] = events.added
+    assert cycle_id == "j7"
+    assert [e.kind for e in written] == ["book_chosen", "ingest_launched"]
+    chosen, launched = written
+    assert (chosen.gap_id, chosen.book_id) == (4, 11)
+    assert chosen.data == {"attempt_id": 1, "origin": "demand", "reason": "fits", "title": "t"}
+    assert launched.data == {"attempt_id": 1, "ingest_job_id": "j1", "followup_job_id": "j2"}
+
+
+def test_a_launch_without_a_diary_still_launches():
+    jobs, books = FakeJobs(), FakeBooks()
+    assert launch(jobs, books)(choice(), "demand", 4, "j7", ["q"]) == 1
+    assert [k for k, _b, _p in jobs.enqueued] == ["ingest", "growth_followup"]
+    assert books.attached == [(1, "j1", "j2")]
+
+
+def test_a_diary_that_fails_never_fails_the_launch():
+    jobs, books = FakeJobs(), FakeBooks()
+    diary = GrowthDiary(FakeEvents(error=RuntimeError("down")))
+    assert launch(jobs, books, diary=diary)(choice(), "demand", 4, "j7", ["q"]) == 1
+    assert books.attached == [(1, "j1", "j2")]
 
 
 def test_launch_enqueues_the_ingest_before_its_followup():
