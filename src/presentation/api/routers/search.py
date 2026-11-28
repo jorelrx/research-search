@@ -22,7 +22,8 @@ from application.retrieval.search_acervo import SearchAcervo
 from domain.retrieval.filters import Filters
 from presentation.api.deps import get_container, get_reranker
 from presentation.api.schemas.concepts import ClaimOut
-from presentation.api.schemas.search import PassageOut, SearchOut
+from domain.growth.records import Feedback
+from presentation.api.schemas.search import FeedbackIn, FeedbackOut, PassageOut, SearchOut
 from presentation.strategies import KNOWN, build_strategies, parse_strategy_names
 from shared.utils.text import truncate_words
 
@@ -90,24 +91,49 @@ def search(
 
     # Every strategy warned and nothing came back: this is a broken acervo, not
     # an unanswered question, so it must not be logged as one either.
+    # `getattr` rather than `get_container` directly: a test that fakes
+    # `_search_for` and never runs the lifespan has no container to log to,
+    # and the search must still answer without one.
+    container = getattr(request.app.state, "container", None)
+    params = {"strategy": names, "book": list(book), "author": list(author),
+              "language": language, "role": role, "voice": voice,
+              "top": top, "rerank": rerank}
+
     if not passages and len(warnings) >= len(search_acervo.strategies) and warnings:
         response.status_code = 503
+        search_id = _record(container, q, params, passages, took_ms, 503)
         return SearchOut(question=q, took_ms=took_ms, candidates=candidates,
-                         warnings=warnings, passages=[])
+                         warnings=warnings, passages=[], search_id=search_id)
 
-    if not passages:
-        # `getattr` rather than `get_container` directly: a test that fakes
-        # `_search_for` and never runs the lifespan has no container to log
-        # to, and "nothing matched" must still answer 200 without one.
-        container = getattr(request.app.state, "container", None)
-        if container is not None:
-            container.log_unanswered(q)
+    if not passages and container is not None:
+        container.log_unanswered(q)
+    search_id = _record(container, q, params, passages, took_ms, 200)
 
     out = [_to_out(passage, excerpt, explain, neighbours, notes) for passage in passages]
     if claims and out:
         warnings = list(warnings) + _attach_claims(request, out)
     return SearchOut(question=q, took_ms=took_ms, candidates=candidates,
-                     warnings=warnings, passages=out)
+                     warnings=warnings, passages=out, search_id=search_id)
+
+
+def _record(container, q, params, passages, took_ms, status) -> int | None:
+    """Log the search; never raises, so a broken log cannot break `/search`."""
+    if container is None:
+        return None
+    try:
+        return container.record_search(q, params, passages, took_ms, status)
+    except Exception:                                             # noqa: BLE001
+        return None
+
+
+@router.post("/search/{search_id}/feedback", response_model=FeedbackOut)
+def search_feedback(search_id: int, body: FeedbackIn, request: Request) -> FeedbackOut:
+    """Tell the acervo whether a logged search served its question."""
+    log = get_container(request).search_log
+    if log.get(search_id) is None:
+        raise HTTPException(status_code=404, detail="search not found")
+    log.add_feedback(Feedback(search_id, body.verdict, body.reason, tuple(body.paths)))
+    return FeedbackOut(search_id=search_id, verdict=body.verdict)
 
 
 def _attach_claims(request: Request, passages: list[PassageOut]) -> list[str]:

@@ -15,7 +15,11 @@ from application.documents.fetch_book import FetchBook
 from application.ingestion.ingest_book import IngestBook
 from application.ingestion.remove_book import RemoveBook
 from application.parsing.parse_document import ParseDocument
+from application.growth.record_search import RecordSearch
 from application.retrieval.log_unanswered import LogUnanswered
+from infrastructure.persistence.postgres.repositories.search_log_repository import (
+    SearchLogRepository,
+)
 from application.thoughts.link_echoes import LinkEchoes
 from application.thoughts.project_mind import ProjectMind
 from application.retrieval.neighborhood import Neighborhood
@@ -119,6 +123,9 @@ class Container:
     # `/concepts/search`: label, alias and label vectors. Encodes the query
     # with the embedding model; never Neo4j, never a generative model.
     search_concepts: SearchConcepts
+    # Growth loop: every search is logged; clients attach feedback to it.
+    search_log: SearchLogRepository
+    record_search: RecordSearch
 
 
 def build(progress: ProgressReporter | None = None,
@@ -265,6 +272,8 @@ def build(progress: ProgressReporter | None = None,
         rerank_min_top_score=s.rerank_min_top_score,
     )
 
+    search_log = SearchLogRepository()
+
     return Container(
         ingest_book=ingest_book,
         remove_book=remove_book,
@@ -296,4 +305,6 @@ def build(progress: ProgressReporter | None = None,
             lexicon=concept_reader, vectors=ConceptVectorRepository(embedding_model),
             embedder=embedding_model, min_score=s.concept_search_min_score,
             vector_limit=s.concept_search_vector_limit),
+        search_log=search_log,
+        record_search=RecordSearch(search_log),
     )

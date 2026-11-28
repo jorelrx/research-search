@@ -6,6 +6,8 @@ only wants the quotation pays for neither.
 """
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from presentation.api.schemas.concepts import ClaimOut
@@ -51,3 +53,18 @@ class SearchOut(BaseModel):
     candidates: int
     warnings: list[str] = []
     passages: list[PassageOut] = []
+    search_id: int | None = Field(
+        default=None, description="Id of the logged search, for "
+                                  "`POST /search/{search_id}/feedback`. Null when "
+                                  "the search could not be logged.")
+
+
+class FeedbackIn(BaseModel):
+    verdict: Literal["useless", "partial", "useful"]
+    reason: str = ""
+    paths: list[str] = []
+
+
+class FeedbackOut(BaseModel):
+    search_id: int
+    verdict: str

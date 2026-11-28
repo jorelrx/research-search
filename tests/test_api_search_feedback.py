@@ -1,0 +1,80 @@
+"""`search_id` on /search and `POST /search/{id}/feedback`, over a fake container."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from domain.growth.records import Feedback, SearchRecord
+from presentation.api.main import app
+from test_api_search import FakeSearch, _install, _passage
+
+
+class FakeLog:
+    def __init__(self, known=()):
+        self.known = set(known)
+        self.feedback = []
+
+    def get(self, search_id):
+        return (SearchRecord("q", {}, [], 1, 200, id=search_id)
+                if search_id in self.known else None)
+
+    def add_feedback(self, f):
+        self.feedback.append(f)
+
+
+@pytest.fixture
+def client(monkeypatch):
+    app.state.reranker = None
+    yield TestClient(app)
+    if hasattr(app.state, "container"):
+        del app.state.container
+
+
+def _container(record=lambda *a, **k: None, log=None):
+    app.state.container = SimpleNamespace(
+        record_search=record, search_log=log or FakeLog(), log_unanswered=lambda q: None)
+
+
+def test_search_returns_its_search_id(client, monkeypatch) -> None:
+    _install(monkeypatch, FakeSearch(passages=[_passage()]))
+    _container(lambda *a, **k: 41)
+    assert client.get("/search", params={"q": "x"}).json()["search_id"] == 41
+
+
+def test_search_still_answers_when_the_log_fails(client, monkeypatch) -> None:
+    _install(monkeypatch, FakeSearch(passages=[_passage()]))
+    _container(lambda *a, **k: None)
+    response = client.get("/search", params={"q": "x"})
+    assert response.status_code == 200 and response.json()["search_id"] is None
+
+
+def test_a_failed_search_is_recorded_with_503(client, monkeypatch) -> None:
+    _install(monkeypatch, FakeSearch(warnings=["a", "b"]))
+    seen = []
+    _container(lambda *a, **k: seen.append(a) or 5)
+    response = client.get("/search", params={"q": "x"})
+    assert response.status_code == 503
+    assert seen[0][4] == 503 and response.json()["search_id"] == 5
+
+
+def test_feedback_on_an_unknown_search_is_404(client) -> None:
+    _container(log=FakeLog())
+    response = client.post("/search/9/feedback", json={"verdict": "useful"})
+    assert response.status_code == 404
+
+
+def test_feedback_rejects_an_unknown_verdict(client) -> None:
+    _container(log=FakeLog({9}))
+    assert client.post("/search/9/feedback", json={"verdict": "meh"}).status_code == 422
+
+
+def test_feedback_is_stored_with_its_paths(client) -> None:
+    log = FakeLog({41})
+    _container(log=log)
+    response = client.post("/search/41/feedback", json={
+        "verdict": "partial", "reason": "x", "paths": ["2.1.p3"]})
+    assert response.status_code == 200
+    assert response.json() == {"search_id": 41, "verdict": "partial"}
+    assert log.feedback == [Feedback(41, "partial", "x", ("2.1.p3",))]

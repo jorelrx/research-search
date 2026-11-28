@@ -247,6 +247,59 @@
         }
       }
     },
+    "/search/{search_id}/feedback": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Search Feedback",
+        "description": "Tell the acervo whether a logged search served its question.",
+        "operationId": "search_feedback_search__search_id__feedback_post",
+        "parameters": [
+          {
+            "name": "search_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Search Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/books/search": {
       "get": {
         "tags": [
@@ -2892,6 +2945,55 @@
         ],
         "title": "EchoesOut"
       },
+      "FeedbackIn": {
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "useless",
+              "partial",
+              "useful"
+            ],
+            "title": "Verdict"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Paths",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "verdict"
+        ],
+        "title": "FeedbackIn"
+      },
+      "FeedbackOut": {
+        "properties": {
+          "search_id": {
+            "type": "integer",
+            "title": "Search Id"
+          },
+          "verdict": {
+            "type": "string",
+            "title": "Verdict"
+          }
+        },
+        "type": "object",
+        "required": [
+          "search_id",
+          "verdict"
+        ],
+        "title": "FeedbackOut"
+      },
       "FragmentCountsOut": {
         "properties": {
           "ok": {
@@ -3912,6 +4014,18 @@
             "type": "array",
             "title": "Passages",
             "default": []
+          },
+          "search_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Id",
+            "description": "Id of the logged search, for `POST /search/{search_id}/feedback`. Null when the search could not be logged."
           }
         },
         "type": "object",
