@@ -60,3 +60,10 @@ def test_repository_record_asks_for_a_bounded_connection(monkeypatch) -> None:
     monkeypatch.setattr(repo, "connect", fake_connect)
     assert RecordSearch(repo.SearchLogRepository())("q", {}, [], 1, 200) is None
     assert seen["timeout"] == repo.RECORD_TIMEOUT <= 1.0
+
+
+def test_the_config_version_reaches_the_record() -> None:
+    log = FakeLog()
+    RecordSearch(log)("q", {}, [], 3, 200, config_version=7)
+    RecordSearch(log)("q", {}, [], 3, 200)
+    assert [r.config_version for r in log.records] == [7, None]

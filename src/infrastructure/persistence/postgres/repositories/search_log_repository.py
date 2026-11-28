@@ -20,7 +20,8 @@ RECORD_TIMEOUT = 1.0
 # `SET LOCAL`: it lasts only for the record's own transaction.
 RECORD_STATEMENT_TIMEOUT = "SET LOCAL statement_timeout = '1s'"
 
-_COLUMNS = "l.id, l.ts, l.question, l.question_norm, l.params, l.took_ms, l.status, l.origin"
+_COLUMNS = ("l.id, l.ts, l.question, l.question_norm, l.params, l.took_ms, l.status, "
+            "l.origin, l.config_version")
 
 # Searches nobody has answered yet for this prompt version: HTTP 200, no client
 # feedback, no judgement in the version, and the question never judged in it
@@ -32,6 +33,8 @@ _JUDGEABLE = """
                     JOIN search_log o ON o.id = j.search_id
                     WHERE j.prompt_version = %(pv)s AND o.question_norm = l.question_norm)
 """
+
+_PASSAGE_RANK = {"irrelevant": 0, "partial": 1, "relevant": 2}
 
 
 def _hits_by_search(connection, ids: list[int]) -> dict[int, list[Hit]]:
@@ -50,7 +53,8 @@ def _records(connection, rows) -> list[SearchRecord]:
     hits = _hits_by_search(connection, [r[0] for r in rows])
     return [
         SearchRecord(question=r[2], params=r[4] or {}, hits=hits[r[0]], took_ms=r[5],
-                     status=r[6], origin=r[7], id=r[0], question_norm=r[3], ts=r[1])
+                     status=r[6], origin=r[7], id=r[0], question_norm=r[3], ts=r[1],
+                     config_version=r[8])
         for r in rows
     ]
 
@@ -64,9 +68,10 @@ class SearchLogRepository:
             # The acquire is bounded above; this bounds a statement that hangs.
             connection.execute(RECORD_STATEMENT_TIMEOUT)
             search_id = connection.execute(
-                "INSERT INTO search_log (question, question_norm, params, took_ms, status, origin) "
-                "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
-                (r.question, norm, Jsonb(r.params), r.took_ms, r.status, r.origin),
+                "INSERT INTO search_log (question, question_norm, params, took_ms, status, origin, "
+                "config_version) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                (r.question, norm, Jsonb(r.params), r.took_ms, r.status, r.origin,
+                 r.config_version),
             ).fetchone()[0]
             if r.hits:
                 with connection.cursor() as cursor:
@@ -150,8 +155,8 @@ class SearchLogRepository:
             ORDER BY l.ts ASC, l.id ASC"""
         with connect() as connection:
             rows = [r for r in connection.execute(sql, (list(TRAFFIC_ORIGINS),)).fetchall()
-                    if search_is_bad(r[8], r[9])]
-            return _records(connection, [r[:8] for r in rows])
+                    if search_is_bad(r[9], r[10])]
+            return _records(connection, [r[:9] for r in rows])
 
     def has_question(self, question_norm: str, origin: str) -> bool:
         """Answered (HTTP 200) searches only: a question searched during an
@@ -167,3 +172,57 @@ class SearchLogRepository:
         with connect() as connection:
             return connection.execute(
                 "SELECT 1 FROM search_log WHERE origin = 'backlog' LIMIT 1").fetchone() is not None
+
+    def passage_verdicts(self, norms: list[str]) -> dict[str, dict[tuple[int, str], str]]:
+        """Per normalised question, a verdict per (book_id, path), over every
+        search of the question and every prompt version: the judge's passage
+        verdicts, plus `client` for passages named in `useful`/`partial`
+        feedback. Precedence client > relevant > partial > irrelevant."""
+        if not norms:
+            return {}
+        with connect() as connection:
+            judged = connection.execute(
+                "SELECT l.question_norm, p.book_id, p.path, p.verdict "
+                "FROM search_judgement_passage p "
+                "JOIN search_judgement j ON j.id = p.judgement_id "
+                "JOIN search_log l ON l.id = j.search_id "
+                "WHERE l.question_norm = ANY(%s)", (norms,)).fetchall()
+            marked = connection.execute(
+                "SELECT l.question_norm, p.book_id, p.path "
+                "FROM search_feedback_passage p "
+                "JOIN search_feedback f ON f.id = p.feedback_id "
+                "JOIN search_log l ON l.id = f.search_id "
+                "WHERE l.question_norm = ANY(%s) AND f.verdict IN ('useful', 'partial')",
+                (norms,)).fetchall()
+        out: dict[str, dict[tuple[int, str], str]] = {}
+        for norm, book_id, path, verdict in judged:
+            seen = out.setdefault(norm, {})
+            key = (book_id, path)
+            if _PASSAGE_RANK[verdict] > _PASSAGE_RANK.get(seen.get(key), -1):
+                seen[key] = verdict
+        for norm, book_id, path in marked:
+            out.setdefault(norm, {})[(book_id, path)] = "client"
+        return out
+
+    def served_questions(self, limit: int) -> list[tuple[str, str]]:
+        """`(question, norm)` of the newest search of each question that traffic
+        served: the latest feedback is `useful`, or there is none and the latest
+        judgement is `served`. Newest first."""
+        sql = """
+            SELECT question, question_norm FROM (
+              SELECT DISTINCT ON (l.question_norm) l.question, l.question_norm, l.id
+              FROM search_log l
+              WHERE l.status = 200 AND l.origin = ANY(%s)
+                AND CASE
+                  WHEN EXISTS (SELECT 1 FROM search_feedback f WHERE f.search_id = l.id)
+                    THEN (SELECT f.verdict FROM search_feedback f WHERE f.search_id = l.id
+                          ORDER BY f.id DESC LIMIT 1) = 'useful'
+                  ELSE COALESCE((SELECT j.verdict FROM search_judgement j
+                                 WHERE j.search_id = l.id ORDER BY j.id DESC LIMIT 1),
+                                '') = 'served'
+                END
+              ORDER BY l.question_norm, l.id DESC
+            ) newest ORDER BY id DESC LIMIT %s"""
+        with connect() as connection:
+            rows = connection.execute(sql, (list(TRAFFIC_ORIGINS), limit)).fetchall()
+        return [(r[0], r[1]) for r in rows]

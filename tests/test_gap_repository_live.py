@@ -179,3 +179,61 @@ def test_a_gap_with_feedback_outranks_an_equally_wide_one_without(repos):
     queue = [g for g in gaps.queue() if g.id in (plain, with_fb)]
     assert [g.id for g in queue] == [with_fb, plain]
     assert queue[0].has_feedback is True and queue[1].has_feedback is False
+
+
+def _gap(log, gaps, name, diagnosis=None):
+    sid = log.record(SearchRecord(P + name, {}, [], 1, 200))
+    gap_id = gaps.create(sid, P + name, [1.0, 0.0])
+    if diagnosis:
+        gaps.set_diagnosis(gap_id, diagnosis, {})
+    return gap_id
+
+
+def test_tune_targets_are_misranked_or_missing_after_a_book(repos):
+    log, gaps = repos
+    open_ = _gap(log, gaps, "open")
+    zero = _gap(log, gaps, "zero", "missing")
+    one = _gap(log, gaps, "one", "missing")
+    gaps.add_book_attempt(one)
+    mis = _gap(log, gaps, "mis", "misranked")
+    closed = _gap(log, gaps, "closed", "misranked")
+    gaps.set_state(closed, "closed")
+    mine = {open_, zero, one, mis, closed}
+    got = [g.id for g in gaps.tune_targets() if g.id in mine]
+    assert set(got) == {one, mis}
+
+
+def test_tune_attempts_count_and_reopen_resets_them(repos):
+    log, gaps = repos
+    g = _gap(log, gaps, "ta", "misranked")
+    assert gaps.tune_attempts(g) == 0 and gaps.tune_attempts(-1) == 0
+    gaps.add_tune_attempt([g])
+    gaps.add_tune_attempt([g])
+    gaps.add_tune_attempt([])
+    assert gaps.tune_attempts(g) == 2
+    assert gaps.get(g)["tune_attempts"] == 2
+    assert next(s for s in gaps.measured(("diagnosed",)) if s.id == g).tune_attempts == 2
+    gaps.set_state(g, "stuck")
+    assert gaps.reopen(g)
+    assert gaps.tune_attempts(g) == 0
+
+
+def test_a_gap_outside_the_targets_keeps_zero_tune_attempts(repos):
+    log, gaps = repos
+    zero = _gap(log, gaps, "zero", "missing")
+    one = _gap(log, gaps, "one", "missing")
+    gaps.add_book_attempt(one)
+    measured = {s.id for s in gaps.measured(("diagnosed",))}
+    assert {zero, one} <= measured                    # both are covered by the measurement
+    # a tune run bumps only the targets, never the measured set
+    gaps.add_tune_attempt([t.id for t in gaps.tune_targets() if t.id in (zero, one)])
+    assert gaps.tune_attempts(zero) == 0 and gaps.tune_attempts(one) == 1
+
+
+def test_evidence_is_merged_not_replaced(repos):
+    log, gaps = repos
+    g = _gap(log, gaps, "ev")
+    assert gaps.evidence(-1) == {}
+    gaps.set_diagnosis(g, "misranked", {"relevant": ["1:a"]})
+    gaps.add_evidence(g, {"concept_route": True})
+    assert gaps.evidence(g) == {"relevant": ["1:a"], "concept_route": True}

@@ -44,6 +44,7 @@ class SearchRecord:
     id: int | None = None
     question_norm: str = ""
     ts: datetime | None = None
+    config_version: int | None = None
 
 
 def passage_key(book_id: int, path: str) -> str:

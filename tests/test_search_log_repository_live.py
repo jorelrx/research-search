@@ -154,3 +154,49 @@ def test_bad_unassigned_ignores_rerun_request_and_invented_searches(repo):
         _judge(repo, repo.record(_rec("origin " + origin, origin=origin)), "unserved")
     questions = [r.question for r in repo.bad_unassigned() if r.question.startswith(P + "origin ")]
     assert questions == [P + "origin api"]
+
+
+def test_a_search_keeps_its_config_version(repo):
+    sid = repo.record(SearchRecord(P + "cv", {}, [], 1, 200, config_version=7))
+    assert repo.get(sid).config_version == 7
+    assert repo.get(repo.record(SearchRecord(P + "cv0", {}, [], 1, 200))).config_version is None
+
+
+def test_passage_verdicts_join_every_search_of_the_question(repo):
+    s1 = repo.record(_rec("v"))
+    s2 = repo.record(_rec("v?"))
+    other = repo.record(_rec("w"))
+    repo.add_judgement(Judgement(s1, "served", {"1:a": "relevant", "1:b": "irrelevant"},
+                                 "j1", "p", "m"))
+    repo.add_judgement(Judgement(s2, "partial", {"1:b": "partial"}, "j1", "p", "m"))
+    repo.add_feedback(Feedback(s2, "useful", passages=((2, "c"),)))
+    repo.add_feedback(Feedback(s2, "useless", passages=((9, "z"),)))
+    repo.add_judgement(Judgement(other, "served", {"1:a": "relevant"}, "j1", "p", "m"))
+    norm = repo.get(s1).question_norm
+    got = repo.passage_verdicts([norm, "test-growth nothing"])
+    assert got == {norm: {(1, "a"): "relevant", (1, "b"): "partial", (2, "c"): "client"}}
+
+
+def test_a_client_mark_beats_a_judge_verdict(repo):
+    sid = repo.record(_rec("cm"))
+    repo.add_judgement(Judgement(sid, "unserved", {"1:a": "irrelevant"}, "j1", "p", "m"))
+    repo.add_feedback(Feedback(sid, "partial", passages=((1, "a"),)))
+    norm = repo.get(sid).question_norm
+    assert repo.passage_verdicts([norm])[norm] == {(1, "a"): "client"}
+
+
+def test_served_questions_are_traffic_only_and_the_client_wins(repo):
+    ids = {}
+    for name, origin in (("judged", "api"), ("complained", "api"), ("rerun", "rerun"),
+                         ("praised", "api"), ("bad", "api")):
+        ids[name] = repo.record(_rec(name, origin))
+    for name in ("judged", "complained", "rerun"):
+        repo.add_judgement(Judgement(ids[name], "served", {}, "j1", "p", "m"))
+    repo.add_judgement(Judgement(ids["bad"], "unserved", {}, "j1", "p", "m"))
+    repo.add_feedback(Feedback(ids["complained"], "useless"))
+    repo.add_feedback(Feedback(ids["praised"], "useful"))
+    _age(ids["judged"], 2)
+    _age(ids["praised"], 1)
+    got = [q for q, _ in repo.served_questions(500) if q.startswith(P)]
+    assert got == [P + "praised", P + "judged"]
+    assert len(repo.served_questions(1)) == 1

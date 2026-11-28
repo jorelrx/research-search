@@ -8,9 +8,9 @@ from domain.growth.records import Hit, SearchRecord
 from infrastructure.persistence.postgres.connection import connect
 
 _COLUMNS = ("id, state, label, size, created_at, updated_at, origin, diagnosis, "
-            "book_attempts, evidence")
+            "book_attempts, evidence, tune_attempts")
 _KEYS = ("id", "state", "label", "size", "created_at", "updated_at", "origin", "diagnosis",
-         "book_attempts", "evidence")
+         "book_attempts", "evidence", "tune_attempts")
 
 # A reopened gap starts over: a user's gap goes straight back to the book
 # queue (diagnosed `missing` now, as at its creation), any other is diagnosed
@@ -19,10 +19,11 @@ _REOPEN_SET = """
     state = CASE origin WHEN 'user' THEN 'diagnosed' ELSE 'open' END,
     diagnosis = CASE origin WHEN 'user' THEN 'missing' END,
     diagnosed_at = CASE origin WHEN 'user' THEN now() END,
-    evidence = '{}', book_attempts = 0, closed_at = NULL, updated_at = now()"""
+    evidence = '{}', book_attempts = 0, tune_attempts = 0, closed_at = NULL, updated_at = now()"""
 
 _SUMMARY = """
     SELECT g.id, g.origin, g.state, g.diagnosis, g.label, g.created_at, g.book_attempts,
+      g.tune_attempts,
       (SELECT count(DISTINCT l.question_norm) FROM gap_question q
          JOIN search_log l ON l.id = q.search_id WHERE q.gap_id = g.id),
       EXISTS (SELECT 1 FROM gap_question q JOIN search_feedback f ON f.search_id = q.search_id
@@ -30,10 +31,11 @@ _SUMMARY = """
     FROM gap g WHERE {where}"""
 
 
-def _summaries(where: str) -> list[GapSummary]:
+def _summaries(where: str, params: tuple = ()) -> list[GapSummary]:
     with connect() as connection:
-        rows = connection.execute(_SUMMARY.format(where=where)).fetchall()
-    summaries = [GapSummary(r[0], r[1], r[2], r[3], r[4], r[7], r[8], r[5], r[6]) for r in rows]
+        rows = connection.execute(_SUMMARY.format(where=where), params).fetchall()
+    summaries = [GapSummary(r[0], r[1], r[2], r[3], r[4], r[8], r[9], r[5], r[6], r[7])
+                 for r in rows]
     return sorted(summaries, key=gap_priority)
 
 
@@ -185,3 +187,39 @@ class GapRepository:
                 "error", "created_at")
         out["attempts"] = [dict(zip(keys, a)) for a in attempts]
         return out
+
+    def tune_targets(self) -> list[GapSummary]:
+        return _summaries(
+            "g.state IN ('open', 'diagnosed') AND (g.diagnosis = 'misranked' "
+            "OR (g.diagnosis = 'missing' AND g.book_attempts >= 1))")
+
+    def measured(self, states: tuple[str, ...]) -> list[GapSummary]:
+        return _summaries("g.state = ANY(%s)", (list(states),))
+
+    def tune_attempts(self, gap_id: int) -> int:
+        with connect() as connection:
+            row = connection.execute(
+                "SELECT tune_attempts FROM gap WHERE id = %s", (gap_id,)).fetchone()
+        return row[0] if row else 0
+
+    def add_tune_attempt(self, gap_ids: list[int]) -> None:
+        """Counts one tune run for each given gap. The caller passes the run's
+        targets only, never the whole measured set."""
+        if not gap_ids:
+            return
+        with connect() as connection:
+            connection.execute(
+                "UPDATE gap SET tune_attempts = tune_attempts + 1, updated_at = now() "
+                "WHERE id = ANY(%s)", (list(gap_ids),))
+
+    def evidence(self, gap_id: int) -> dict:
+        with connect() as connection:
+            row = connection.execute(
+                "SELECT evidence FROM gap WHERE id = %s", (gap_id,)).fetchone()
+        return row[0] if row else {}
+
+    def add_evidence(self, gap_id: int, patch: dict) -> None:
+        with connect() as connection:
+            connection.execute(
+                "UPDATE gap SET evidence = evidence || %s, updated_at = now() WHERE id = %s",
+                (Jsonb(patch), gap_id))
