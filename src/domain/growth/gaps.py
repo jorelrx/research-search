@@ -4,6 +4,9 @@ from __future__ import annotations
 import math
 import unicodedata
 from dataclasses import dataclass
+from datetime import datetime
+
+from domain.growth.records import SearchRecord
 
 
 # Trailing sentence punctuation does not make another question: "O que é a
@@ -50,3 +53,62 @@ def search_is_bad(feedback: str | None, judgement: str | None) -> bool:
     if feedback is not None:
         return feedback in ("useless", "partial")
     return judgement in ("unserved", "partial")
+
+
+@dataclass(frozen=True)
+class GapSummary:
+    id: int
+    origin: str
+    state: str
+    diagnosis: str | None
+    label: str
+    distinct_questions: int
+    has_feedback: bool
+    created_at: datetime
+    book_attempts: int
+
+
+@dataclass(frozen=True)
+class GapQuestion:
+    """The newest search of one normalised question of a gap, with the newest
+    feedback verdict among that question's searches."""
+
+    record: SearchRecord
+    feedback: str | None
+
+
+def gap_priority(g: GapSummary) -> tuple:
+    """Sort key: the user's gaps first, then the widest, then those a client
+    complained about, then the oldest."""
+    return (g.origin != "user", -g.distinct_questions, not g.has_feedback, g.created_at, g.id)
+
+
+def closure_outcome(served: int, unserved: int, total: int) -> str | None:
+    """`closed` on a majority served, `open` when a majority can no longer be
+    reached, `None` while undecided."""
+    if served * 2 > total:
+        return "closed"
+    if (total - unserved) * 2 <= total:
+        return "open"
+    return None
+
+
+def wide_pool(original, fused, per_book, cap=24):
+    """Passages outside the original top, fused rank first, then per-book rank
+    (rank 1 of every book in book order, then rank 2, ...), no repeats."""
+    seen = set(original)
+    out = []
+
+    def take(key):
+        if key not in seen and len(out) < cap:
+            seen.add(key)
+            out.append(key)
+
+    for key in fused:
+        take(key)
+    depth = max((len(ranking) for ranking in per_book), default=0)
+    for rank in range(depth):
+        for ranking in per_book:
+            if rank < len(ranking):
+                take(ranking[rank])
+    return out

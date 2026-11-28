@@ -14,6 +14,15 @@ class GrowthSettingsOut(BaseModel):
     max_llm_calls: int
     judge_provider: str = Field(description="Empty inherits RESEARCH_LLM_PROVIDER.")
     judge_model: str = Field(description="Empty inherits the provider's model.")
+    daily_limit: int = Field(description="Books the cycle may bring in per day.")
+    max_book_attempts: int
+    invent_every: int = Field(description="Run the question inventor every N cycles.")
+    invent_count: int
+    diagnose_questions: int
+    librarian_provider: str = Field(description="Empty inherits RESEARCH_LLM_PROVIDER.")
+    librarian_model: str
+    inventor_provider: str = Field(description="Empty inherits RESEARCH_LLM_PROVIDER.")
+    inventor_model: str
 
 
 class GrowthSettingsIn(BaseModel):
@@ -26,6 +35,15 @@ class GrowthSettingsIn(BaseModel):
     max_llm_calls: int | None = None
     judge_provider: str | None = None
     judge_model: str | None = None
+    daily_limit: int | None = None
+    max_book_attempts: int | None = None
+    invent_every: int | None = None
+    invent_count: int | None = None
+    diagnose_questions: int | None = None
+    librarian_provider: str | None = None
+    librarian_model: str | None = None
+    inventor_provider: str | None = None
+    inventor_model: str | None = None
 
 
 class GapOut(BaseModel):

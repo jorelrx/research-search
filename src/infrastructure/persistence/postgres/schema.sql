@@ -568,7 +568,7 @@ INSERT INTO passage_verdict (verdict) VALUES ('relevant'), ('partial'), ('irrele
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS search_origin (origin TEXT PRIMARY KEY);
-INSERT INTO search_origin (origin) VALUES ('api'), ('backlog')
+INSERT INTO search_origin (origin) VALUES ('api'), ('backlog'), ('invented'), ('request'), ('rerun')
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS gap_state (state TEXT PRIMARY KEY);

@@ -19,6 +19,15 @@ class GrowthSettings:
     max_llm_calls: int = 80
     judge_provider: str = ""
     judge_model: str = ""
+    daily_limit: int = 1
+    max_book_attempts: int = 3
+    invent_every: int = 3
+    invent_count: int = 5
+    diagnose_questions: int = 3
+    librarian_provider: str = ""
+    librarian_model: str = ""
+    inventor_provider: str = ""
+    inventor_model: str = ""
 
     def validate(self, providers: tuple[str, ...]) -> list[str]:
         errors: list[str] = []
@@ -31,7 +40,20 @@ class GrowthSettings:
         if not 0 <= self.max_llm_calls <= MAX_LLM_CALLS:
             errors.append(f"max_llm_calls must be between 0 and {MAX_LLM_CALLS}, "
                           f"got {self.max_llm_calls}")
-        if self.judge_provider and self.judge_provider not in providers:
+        if not 0 <= self.daily_limit <= 20:
+            errors.append(f"daily_limit must be between 0 and 20, got {self.daily_limit}")
+        if not 1 <= self.max_book_attempts <= 20:
             errors.append(
-                f"judge_provider {self.judge_provider!r} is not one of {', '.join(providers)}")
+                f"max_book_attempts must be between 1 and 20, got {self.max_book_attempts}")
+        if not 1 <= self.invent_every <= 365:
+            errors.append(f"invent_every must be between 1 and 365, got {self.invent_every}")
+        if not 0 <= self.invent_count <= 20:
+            errors.append(f"invent_count must be between 0 and 20, got {self.invent_count}")
+        if not 1 <= self.diagnose_questions <= 10:
+            errors.append(
+                f"diagnose_questions must be between 1 and 10, got {self.diagnose_questions}")
+        for field in ("judge_provider", "librarian_provider", "inventor_provider"):
+            value = getattr(self, field)
+            if value and value not in providers:
+                errors.append(f"{field} {value!r} is not one of {', '.join(providers)}")
         return errors

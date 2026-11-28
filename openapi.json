@@ -3576,6 +3576,105 @@
               }
             ],
             "title": "Judge Model"
+          },
+          "daily_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Limit"
+          },
+          "max_book_attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Book Attempts"
+          },
+          "invent_every": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invent Every"
+          },
+          "invent_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invent Count"
+          },
+          "diagnose_questions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnose Questions"
+          },
+          "librarian_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Librarian Provider"
+          },
+          "librarian_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Librarian Model"
+          },
+          "inventor_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventor Provider"
+          },
+          "inventor_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventor Model"
           }
         },
         "type": "object",
@@ -3614,6 +3713,46 @@
             "type": "string",
             "title": "Judge Model",
             "description": "Empty inherits the provider's model."
+          },
+          "daily_limit": {
+            "type": "integer",
+            "title": "Daily Limit",
+            "description": "Books the cycle may bring in per day."
+          },
+          "max_book_attempts": {
+            "type": "integer",
+            "title": "Max Book Attempts"
+          },
+          "invent_every": {
+            "type": "integer",
+            "title": "Invent Every",
+            "description": "Run the question inventor every N cycles."
+          },
+          "invent_count": {
+            "type": "integer",
+            "title": "Invent Count"
+          },
+          "diagnose_questions": {
+            "type": "integer",
+            "title": "Diagnose Questions"
+          },
+          "librarian_provider": {
+            "type": "string",
+            "title": "Librarian Provider",
+            "description": "Empty inherits RESEARCH_LLM_PROVIDER."
+          },
+          "librarian_model": {
+            "type": "string",
+            "title": "Librarian Model"
+          },
+          "inventor_provider": {
+            "type": "string",
+            "title": "Inventor Provider",
+            "description": "Empty inherits RESEARCH_LLM_PROVIDER."
+          },
+          "inventor_model": {
+            "type": "string",
+            "title": "Inventor Model"
           }
         },
         "type": "object",
@@ -3624,7 +3763,16 @@
           "gap_merge_score",
           "max_llm_calls",
           "judge_provider",
-          "judge_model"
+          "judge_model",
+          "daily_limit",
+          "max_book_attempts",
+          "invent_every",
+          "invent_count",
+          "diagnose_questions",
+          "librarian_provider",
+          "librarian_model",
+          "inventor_provider",
+          "inventor_model"
         ],
         "title": "GrowthSettingsOut"
       },
@@ -3695,7 +3843,9 @@
           "relate",
           "relate_backfill",
           "project_mind",
-          "growth_cycle"
+          "growth_cycle",
+          "growth_followup",
+          "growth_mind"
         ],
         "title": "JobKind"
       },

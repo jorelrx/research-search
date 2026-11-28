@@ -7,9 +7,21 @@ from datetime import datetime
 FEEDBACK_VERDICTS = ("useless", "partial", "useful")
 SEARCH_VERDICTS = ("served", "partial", "unserved")
 PASSAGE_VERDICTS = ("relevant", "partial", "irrelevant")
-SEARCH_ORIGINS = ("api", "backlog")
+SEARCH_ORIGINS = ("api", "backlog", "invented", "request", "rerun")
+# The only origins that feed the judge's sample and the grouping: real questions.
+TRAFFIC_ORIGINS = ("api", "backlog")
 GAP_STATES = ("open", "diagnosed", "closed", "stuck")
-LLM_ROLES = ("judge",)
+LLM_ROLES = ("judge", "librarian", "inventor")
+GAP_ORIGINS = ("demand", "invented", "user")
+GAP_DIAGNOSES = ("missing", "misranked")
+BOOK_ORIGINS = ("demand", "citation", "invented", "user")
+ATTEMPT_STATES = ("pending", "completed", "failed", "no_candidate")
+MIND_PHASES = ("pending", "annotated", "related", "projected")
+
+
+def book_origin_of(gap_origin: str) -> str:
+    """The origin a book brought in to close a gap carries."""
+    return {"demand": "demand", "invented": "invented", "user": "user"}[gap_origin]
 
 
 @dataclass(frozen=True)
