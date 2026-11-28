@@ -39,7 +39,7 @@ class GapRepository:
     def open_centroids(self) -> list[GapCentroid]:
         with connect() as connection:
             rows = connection.execute(
-                "SELECT id, centroid, size FROM gap WHERE state IN ('open', 'diagnosed') "
+                "SELECT id, centroid, size FROM gap WHERE state IN ('open', 'diagnosed', 'stuck') "
                 "ORDER BY id").fetchall()
         return [GapCentroid(r[0], [float(x) for x in r[1]], r[2]) for r in rows]
 

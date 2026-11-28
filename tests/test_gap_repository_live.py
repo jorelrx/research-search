@@ -17,7 +17,8 @@ P = "test-growth "
 
 def _clean():
     with connect() as c:
-        ids = "(SELECT g.gap_id FROM gap_question g JOIN search_log l ON l.id = g.search_id "               "WHERE l.question LIKE 'test-growth %')"
+        ids = ("(SELECT g.gap_id FROM gap_question g JOIN search_log l ON l.id = g.search_id "
+               "WHERE l.question LIKE 'test-growth %')")
         c.execute(f"DELETE FROM growth_attempt WHERE gap_id IS NULL OR gap_id IN {ids}")
         c.execute(f"DELETE FROM gap WHERE id IN {ids}")
         c.execute("DELETE FROM search_log WHERE question LIKE 'test-growth %'")
@@ -134,3 +135,23 @@ def test_get_lists_the_attempts(repos):
         c.execute("INSERT INTO growth_attempt (gap_id, origin) VALUES (%s, 'demand')", (gap_id,))
     attempts = gaps.get(gap_id)["attempts"]
     assert attempts[0]["state"] == "pending" and attempts[0]["origin"] == "demand"
+
+
+def test_open_centroids_offers_a_stuck_gap(repos):
+    log, gaps = repos
+    gap_id = gaps.create(_search(log, "stk"), P + "stk", [1.0, 0.0])
+    gaps.set_state(gap_id, "stuck")
+    assert gap_id in [g.id for g in gaps.open_centroids()]
+
+
+def test_a_gap_with_feedback_outranks_an_equally_wide_one_without(repos):
+    log, gaps = repos
+    plain = gaps.create(_search(log, "pl"), P + "pl", [1.0, 0.0])
+    fb_search = _search(log, "fb")
+    log.add_feedback(Feedback(fb_search, "useless"))
+    with_fb = gaps.create(fb_search, P + "fb", [0.0, 1.0])
+    gaps.set_diagnosis(plain, "missing", {})
+    gaps.set_diagnosis(with_fb, "missing", {})
+    queue = [g for g in gaps.queue() if g.id in (plain, with_fb)]
+    assert [g.id for g in queue] == [with_fb, plain]
+    assert queue[0].has_feedback is True and queue[1].has_feedback is False
