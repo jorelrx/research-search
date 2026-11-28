@@ -552,7 +552,7 @@ CREATE INDEX IF NOT EXISTS claim_relation_b ON claim_relation (claim_b);
 -- daily sample; bad searches are grouped into gaps. The history must outlive
 -- the acervo's churn, so `search_hit` references neither `fragment` (a reingest
 -- deletes and reinserts them) nor `book` (a removal must not erase the log).
-INSERT INTO job_kind (kind) VALUES ('growth_cycle')
+INSERT INTO job_kind (kind) VALUES ('growth_cycle'), ('growth_followup'), ('growth_mind')
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS feedback_verdict (verdict TEXT PRIMARY KEY);
@@ -671,6 +671,106 @@ CREATE TABLE IF NOT EXISTS growth_run (
   day         DATE PRIMARY KEY,
   job_id      TEXT NOT NULL,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Growth loop (Fase 2: the book). Additive; schema_version stays '5.0'.
+-- A gap is diagnosed, a book is chosen and ingested, and the gap is rechecked.
+-- `growth_attempt` and `growth_book` reference neither `book` nor `job`: the
+-- history survives a manual book removal and the queue's cleanup.
+CREATE TABLE IF NOT EXISTS gap_origin (origin TEXT PRIMARY KEY);
+INSERT INTO gap_origin (origin) VALUES ('demand'), ('invented'), ('user')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS gap_diagnosis (diagnosis TEXT PRIMARY KEY);
+INSERT INTO gap_diagnosis (diagnosis) VALUES ('missing'), ('misranked')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS book_origin (origin TEXT PRIMARY KEY);
+INSERT INTO book_origin (origin) VALUES ('demand'), ('citation'), ('invented'), ('user')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS attempt_state (state TEXT PRIMARY KEY);
+INSERT INTO attempt_state (state) VALUES ('pending'), ('completed'), ('failed'), ('no_candidate')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS mind_phase (phase TEXT PRIMARY KEY);
+INSERT INTO mind_phase (phase) VALUES ('pending'), ('annotated'), ('related'), ('projected')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS llm_role (role TEXT PRIMARY KEY);
+INSERT INTO llm_role (role) VALUES ('judge'), ('librarian'), ('inventor')
+ON CONFLICT DO NOTHING;
+
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'demand' REFERENCES gap_origin(origin);
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS diagnosis TEXT REFERENCES gap_diagnosis(diagnosis);
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS evidence JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS book_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS diagnosed_at TIMESTAMPTZ;
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
+
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS daily_limit INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS max_book_attempts INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS invent_every INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS invent_count INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS diagnose_questions INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS librarian_provider TEXT NOT NULL DEFAULT '';
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS librarian_model TEXT NOT NULL DEFAULT '';
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS inventor_provider TEXT NOT NULL DEFAULT '';
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS inventor_model TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS growth_attempt (
+  id               BIGSERIAL PRIMARY KEY,
+  gap_id           BIGINT REFERENCES gap(id) ON DELETE SET NULL,
+  book_id          INTEGER,
+  origin           TEXT NOT NULL REFERENCES book_origin(origin),
+  state            TEXT NOT NULL DEFAULT 'pending' REFERENCES attempt_state(state),
+  reason           TEXT NOT NULL DEFAULT '',
+  shortlist        JSONB NOT NULL DEFAULT '[]',
+  questions        JSONB NOT NULL DEFAULT '[]',
+  cycle_id         TEXT NOT NULL DEFAULT '',
+  ingest_job_id    TEXT NOT NULL DEFAULT '',
+  followup_job_id  TEXT NOT NULL DEFAULT '',
+  checked          BOOLEAN NOT NULL DEFAULT false,
+  outcome          TEXT NOT NULL DEFAULT '',
+  served           INTEGER NOT NULL DEFAULT 0,
+  total            INTEGER NOT NULL DEFAULT 0,
+  error            TEXT NOT NULL DEFAULT '',
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at      TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS growth_attempt_gap ON growth_attempt (gap_id);
+CREATE INDEX IF NOT EXISTS growth_attempt_state ON growth_attempt (state);
+
+CREATE TABLE IF NOT EXISTS growth_book (
+  book_id        INTEGER PRIMARY KEY,
+  origin         TEXT NOT NULL REFERENCES book_origin(origin),
+  gap_id         BIGINT REFERENCES gap(id) ON DELETE SET NULL,
+  attempt_id     BIGINT REFERENCES growth_attempt(id) ON DELETE SET NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  completed_day  DATE NOT NULL,
+  mind_phase     TEXT NOT NULL DEFAULT 'pending' REFERENCES mind_phase(phase)
+);
+CREATE INDEX IF NOT EXISTS growth_book_completed_day ON growth_book (completed_day);
+
+CREATE TABLE IF NOT EXISTS growth_author_skip (
+  key         TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  reason      TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS growth_state (
+  id             INTEGER PRIMARY KEY CHECK (id = 1),
+  cycles         INTEGER NOT NULL DEFAULT 0,
+  last_invented  INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO growth_state (id) VALUES (1) ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS growth_llm_call (
+  cycle_id  TEXT NOT NULL,
+  role      TEXT NOT NULL REFERENCES llm_role(role),
+  calls     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (cycle_id, role)
 );
 
 CREATE TABLE IF NOT EXISTS schema_version (

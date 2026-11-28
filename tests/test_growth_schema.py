@@ -1,10 +1,13 @@
 """Offline checks on the growth tables in schema.sql."""
+import dataclasses
 import re
 from pathlib import Path
 
 from domain.growth.records import (
-    FEEDBACK_VERDICTS, GAP_STATES, PASSAGE_VERDICTS, SEARCH_ORIGINS, SEARCH_VERDICTS,
+    ATTEMPT_STATES, BOOK_ORIGINS, FEEDBACK_VERDICTS, GAP_DIAGNOSES, GAP_ORIGINS, GAP_STATES,
+    LLM_ROLES, MIND_PHASES, PASSAGE_VERDICTS, SEARCH_ORIGINS, SEARCH_VERDICTS,
 )
+from domain.growth.settings import GrowthSettings
 
 SCHEMA = Path(__file__).resolve().parents[1] / "src/infrastructure/persistence/postgres/schema.sql"
 
@@ -31,3 +34,20 @@ def test_a_passage_is_named_by_book_and_path_in_judgements_and_feedback():
     pointed = _table(sql, "search_feedback_passage")
     assert "book_id" in pointed and "PRIMARY KEY (feedback_id, book_id, path)" in pointed
     assert "search_feedback_path" not in sql
+
+
+def test_phase_two_vocabularies_are_seeded_with_the_domain_values():
+    sql = SCHEMA.read_text(encoding="utf-8")
+    for table, values in [("gap_origin", GAP_ORIGINS), ("gap_diagnosis", GAP_DIAGNOSES),
+                          ("book_origin", BOOK_ORIGINS), ("attempt_state", ATTEMPT_STATES),
+                          ("mind_phase", MIND_PHASES), ("llm_role", LLM_ROLES),
+                          ("search_origin", SEARCH_ORIGINS)]:
+        insert = re.search(rf"INSERT INTO {table} .*?;", sql, re.S).group(0)
+        assert all(f"'{v}'" in insert for v in values), table
+    assert "'growth_followup'" in sql and "'growth_mind'" in sql
+
+
+def test_every_growth_setting_has_a_column():
+    sql = SCHEMA.read_text(encoding="utf-8")
+    for f in dataclasses.fields(GrowthSettings):
+        assert re.search(rf"\b{f.name}\b\s+(TEXT|INTEGER|REAL|BOOLEAN)", sql), f.name

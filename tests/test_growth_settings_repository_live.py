@@ -52,3 +52,12 @@ def test_claim_day_is_true_once(repo):
     with connect() as c:
         assert c.execute("SELECT job_id FROM growth_run WHERE day = %s",
                          (DAY,)).fetchone()[0] == "job42"
+
+
+def test_phase_two_settings_round_trip(repo):
+    before = repo.get()
+    try:
+        assert repo.update(daily_limit=2, librarian_provider="lm-studio").daily_limit == 2
+        assert repo.get().librarian_provider == "lm-studio"
+    finally:
+        repo.update(daily_limit=before.daily_limit, librarian_provider=before.librarian_provider)
