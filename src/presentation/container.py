@@ -19,8 +19,10 @@ from application.ingestion.remove_book import RemoveBook
 from application.parsing.parse_document import ParseDocument
 from application.growth.check_gap import CheckGap
 from application.growth.choose_book import ChooseBook
+from application.growth.close_and_propose import CloseAndPropose
 from application.growth.concept_route import ConceptRoute
 from application.growth.diagnose_gaps import DiagnoseGaps
+from application.growth.diary import GrowthDiary
 from application.growth.followup import GrowthFollowup
 from application.growth.group_gaps import GroupGaps
 from application.growth.grow_books import GrowBooks
@@ -28,6 +30,7 @@ from application.growth.import_backlog import ImportBacklog
 from application.growth.invent_questions import InventQuestions
 from application.growth.judge_sample import JudgeSample
 from application.growth.launch_ingest import LaunchIngest
+from application.growth.propose import ProposeImprovements
 from application.growth.record_search import RecordSearch
 from application.growth.request_book import RequestBook
 from application.growth.run_cycle import RunGrowthCycle
@@ -36,12 +39,20 @@ from application.growth.tune_gaps import TuneGaps
 from application.growth.tune_measure import TuneMeasure
 from application.growth.tune_search import TuneSearch, TuneSearchJob
 from application.retrieval.log_unanswered import LogUnanswered
+from infrastructure.growth.improvement_files import ImprovementFiles
+from infrastructure.growth.llm_improvement_writer import LLMImprovementWriter
 from infrastructure.growth.llm_librarian import LLMLibrarian
 from infrastructure.growth.llm_question_inventor import LLMQuestionInventor
 from infrastructure.persistence.postgres.repositories.citation_repository import (
     CitationRepository,
 )
 from infrastructure.persistence.postgres.repositories.gap_repository import GapRepository
+from infrastructure.persistence.postgres.repositories.growth_event_repository import (
+    GrowthEventRepository,
+)
+from infrastructure.persistence.postgres.repositories.improvement_repository import (
+    ImprovementRepository,
+)
 from infrastructure.persistence.postgres.repositories.growth_book_repository import (
     GrowthBookRepository,
 )
@@ -231,6 +242,12 @@ class Container:
     # The manual `tune_search` job (`POST /search/config/tune`): the cycle's
     # tune with a budget of its own.
     tune_search_job: TuneSearchJob
+    # Fase 4: the diary every cycle stage, followup, launch and mind run
+    # writes; the improvement proposals stage 7 writes and drafts, and the
+    # use case that writes them (and stores a person's verdict).
+    growth_diary: GrowthDiary
+    improvements: ImprovementRepository
+    propose_improvements: ProposeImprovements
 
 
 def build(progress: ProgressReporter | None = None,
@@ -414,6 +431,12 @@ def build(progress: ProgressReporter | None = None,
             factory=role_chat(gs.inventor_provider, gs.inventor_model),
             provider=gs.inventor_provider or s.llm_provider, model=gs.inventor_model)
 
+    def writer_factory(gs: GrowthSettings) -> LLMImprovementWriter:
+        """Stage 7's writer (prompt p1), built per cycle like the judge."""
+        return LLMImprovementWriter(
+            factory=role_chat(gs.writer_provider, gs.writer_model),
+            provider=gs.writer_provider or s.llm_provider, model=gs.writer_model)
+
     def catalogue() -> list[str]:
         """One line per book, what the inventor reads to guess what is missing."""
         return [f"{m.title} — {'; '.join(m.authors)} — {'; '.join(m.subjects[:5])}"
@@ -435,7 +458,10 @@ def build(progress: ProgressReporter | None = None,
         current = state.state_of(book_id)
         return current is not None and current.stage == COMPLETED and current.status == OK
 
-    launch = LaunchIngest(jobs=jobs, books=growth_books, ingested=already_ingested)
+    # The diary never fails its caller: a store outage is a warning in the log.
+    growth_diary = GrowthDiary(GrowthEventRepository())
+    launch = LaunchIngest(jobs=jobs, books=growth_books, ingested=already_ingested,
+                          diary=growth_diary)
     # The rerun of a gap's questions is recorded (`origin = rerun`) by
     # `record_search`; `search_acervo` itself never writes.
     check_gap = CheckGap(gaps=gaps, books=growth_books, search=search_acervo,
@@ -461,6 +487,12 @@ def build(progress: ProgressReporter | None = None,
     # like `growth_mind` (Q13).
     concept_route = ConceptRoute(find_concepts=search_concepts,
                                  positions=concept_reader.positions, gaps=gaps, jobs=jobs)
+    # Stage 7: the rows are the record; the markdown mirror (one file per
+    # row, the acervo version in its name) is a reading copy.
+    improvements = ImprovementRepository()
+    propose_improvements = ProposeImprovements(
+        gaps, growth_books, improvements,
+        ImprovementFiles(s.growth_improvements_dir, s.acervo_version))
 
     run_growth_cycle = RunGrowthCycle(
         import_backlog=ImportBacklog(search=search_acervo, record=record_search,
@@ -486,6 +518,9 @@ def build(progress: ProgressReporter | None = None,
         inventor_factory=inventor_factory, jobs=jobs,
         tune_gaps=TuneGaps(gaps=gaps, tune=tune_search, concept_route=concept_route,
                            check_gap=check_gap, active=active_search_config),
+        close_and_propose=CloseAndPropose(gaps, check_gap, propose_improvements,
+                                          active_search_config),
+        writer_factory=writer_factory, diary=growth_diary,
         progress=progress)
 
     generate_growth_gold = GenerateGrowthGold(
@@ -543,4 +578,7 @@ def build(progress: ProgressReporter | None = None,
         search_configs=search_configs,
         active_search_config=active_search_config,
         tune_search_job=TuneSearchJob(tune_search, growth_settings, ledger, judge_factory),
+        growth_diary=growth_diary,
+        improvements=improvements,
+        propose_improvements=propose_improvements,
     )

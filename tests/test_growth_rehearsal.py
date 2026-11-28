@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from pathlib import Path
 
 import pytest
 
@@ -161,3 +162,39 @@ def test_script_swaps_every_judge_including_the_manual_tune(tmp_path) -> None:
     for owner in (container.run_growth_cycle, container.growth_followup,
                   container.tune_search_job):
         assert isinstance(owner.judge_factory(None), rehearsal.ScriptedJudge)
+    # Stage 7's writer too: a draft never reaches a model.
+    assert isinstance(container.run_growth_cycle.writer_factory(None),
+                      rehearsal.ScriptedWriter)
+
+
+def test_the_writer_drafts_without_a_model() -> None:
+    calls: Counter = Counter()
+    writer = rehearsal.ScriptedWriter(calls)
+    diagnosis, suggestion = writer.draft("retrieval", "a title", {"gap_id": 4},
+                                         ("src/a.py",))
+    assert diagnosis and suggestion
+    assert (writer.prompt_version, writer.provider) == (rehearsal.SCRIPTED, rehearsal.SCRIPTED)
+    assert calls["writer"] == 1
+
+
+def test_the_proposals_go_to_a_scratch_directory_by_default() -> None:
+    import tempfile
+
+    environ: dict[str, str] = {}
+    directory = rehearsal.scratch_improvements_dir(environ, "0.0.98")
+    assert environ == {"GROWTH_IMPROVEMENTS_DIR": str(directory)}
+    assert directory.is_relative_to(Path(tempfile.gettempdir()))
+    assert not directory.is_relative_to(rehearsal.ROOT)
+    assert "0.0.98" in str(directory)            # one per throwaway version
+
+
+def test_an_explicit_proposals_directory_is_kept(tmp_path) -> None:
+    environ = {"GROWTH_IMPROVEMENTS_DIR": str(tmp_path)}
+    assert rehearsal.scratch_improvements_dir(environ, "0.0.98") == tmp_path
+    assert environ == {"GROWTH_IMPROVEMENTS_DIR": str(tmp_path)}
+
+
+def test_the_repository_proposals_directory_is_refused() -> None:
+    environ = {"GROWTH_IMPROVEMENTS_DIR": str(rehearsal.ROOT / "docs" / "melhorias")}
+    with pytest.raises(ValueError, match="docs"):
+        rehearsal.scratch_improvements_dir(environ, "0.0.98")

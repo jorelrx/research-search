@@ -83,7 +83,7 @@ def followup_events(result: dict) -> list[GrowthEvent]:
 
 def mind_events(result: dict) -> list[GrowthEvent]:
     """One event per book and phase the run moved: the lists name the books
-    whose phase changed in that run, nothing else."""
+    whose phase changed in that run, nothing else (`GrowMind`'s `moved`)."""
     return [GrowthEvent("mind_phase", book_id=book, data={"phase": phase})
             for phase in _MIND_PHASES for book in result.get(phase) or []]
 

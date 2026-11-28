@@ -1,4 +1,5 @@
-"""`RunGrowthCycle`: six stages in order, one LLM budget per cycle, the mind last."""
+"""`RunGrowthCycle`: seven stages in order, one LLM budget per cycle, every stage's
+diary under the cycle id, close and propose always, the mind last."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -6,7 +7,9 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from application.growth.diary import GrowthDiary
 from application.growth.run_cycle import STAGES, RunGrowthCycle
+from domain.growth.diary import GrowthEvent
 from domain.growth.settings import GrowthSettings
 from domain.jobs.job import JobKind, JobState
 from shared.contracts.progress import NullProgress
@@ -69,10 +72,11 @@ class FakeJudgeSample:
 class FakeGroup:
     calls: list = field(default_factory=list)
     progress: object = None
+    out: dict | None = None
 
     def __call__(self, min_score):
         self.calls.append((min_score, self.progress))
-        return {"assigned": 0, "created": 1}
+        return dict(self.out or {"assigned": 0, "created": 1})
 
 
 @dataclass
@@ -81,10 +85,11 @@ class FakeDiagnose:
     progress: object = None
     exhausted: bool = False
     reserved: bool = False
+    extra: dict = field(default_factory=dict)
 
     def __call__(self, judge, budget, max_questions):
         self.calls.append((judge, budget, max_questions, self.progress))
-        out = {"diagnosed": 1, "missing": 1, "misranked": 0, "failed": 0}
+        out = {"diagnosed": 1, "missing": 1, "misranked": 0, "failed": 0, **self.extra}
         if self.exhausted:
             out["budget_exhausted"] = True
         if self.reserved:
@@ -106,14 +111,60 @@ class FakeGrow:
         return {"launched": [11]}
 
 
+# The tune's own result inside the stage result; unmeasured, so the default
+# tune stage writes no diary.
+TUNED = {"ran": True, "captured": False, "measured": False, "accepted": False}
+ACCEPTED = {"ran": True, "captured": True, "measured": True, "accepted": True, "version": 3,
+            "covered_gaps": [4]}
+
+
 @dataclass
 class FakeTuneGaps:
     calls: list = field(default_factory=list)
     progress: object = None
+    out: dict | None = None
 
     def __call__(self, gs, judge, budget, run_id):
         self.calls.append((gs, judge, budget, run_id, self.progress))
-        return {"ran": True, "stuck": [], "closed": []}
+        return dict(self.out or {"ran": True, "stuck": [], "closed": [], "tune": TUNED})
+
+
+CLOSED = {"rechecked": 0, "closed": [], "deferred": [], "failed": 0,
+          "improvements": {"written": [], "drafted": [], "failed": 0}}
+
+
+@dataclass
+class FakeClose:
+    calls: list = field(default_factory=list)
+    progress: object = None
+    out: dict | None = None
+    error: Exception | None = None
+
+    def __call__(self, judge, writer, budget, tune):
+        self.calls.append((judge, writer, budget, tune, self.progress))
+        if self.error:
+            raise self.error
+        return dict(self.out or CLOSED)
+
+
+class FakeEvents:
+    """A `GrowthEventStore`; `log`, when given, is shared with the progress
+    recorder so the order of diary writes and stages is visible."""
+
+    def __init__(self, error: Exception | None = None, log: list | None = None):
+        self.saved: list[tuple] = []
+        self.attempts = 0
+        self.error = error
+        self.log = log
+
+    def add(self, cycle_id, events):
+        self.attempts += 1
+        if self.error:
+            raise self.error
+        self.saved.append((cycle_id, list(events)))
+        if self.log is not None:
+            self.log.append(("diary", cycle_id))
+        return len(events)
 
 
 class FakeLedger:
@@ -156,53 +207,67 @@ class FakeStore:
 
 def _cycle(gs=None, progress=None, judge_error=None, imported=False, reads=None,
            judge_exhausted=False, diagnose_exhausted=False, queued_mind=False,
-           ledger=None, diagnose_reserved=False, grow_exhausted=False):
+           ledger=None, diagnose_reserved=False, grow_exhausted=False, events=None,
+           group=None, tune=None, close=None, diagnose_extra=None):
     built = []
     reads = [] if reads is None else reads
     cycle = RunGrowthCycle(
         import_backlog=FakeImport(done=imported),
         judge_sample=FakeJudgeSample(error=judge_error, exhausted=judge_exhausted),
-        group_gaps=FakeGroup(), settings=FakeStore(gs or GrowthSettings()),
+        group_gaps=FakeGroup(out=group), settings=FakeStore(gs or GrowthSettings()),
         judge_factory=lambda s: built.append(s) or "judge",
         read_backlog=lambda: reads.append(1) or (["u"], ["b"]), now=lambda: NOW,
-        diagnose_gaps=FakeDiagnose(exhausted=diagnose_exhausted, reserved=diagnose_reserved),
+        diagnose_gaps=FakeDiagnose(exhausted=diagnose_exhausted, reserved=diagnose_reserved,
+                                   extra=diagnose_extra or {}),
         grow_books=FakeGrow(exhausted=grow_exhausted),
         ledger=ledger or FakeLedger(),
         librarian_factory=lambda s: ("librarian", s),
         inventor_factory=lambda s: ("inventor", s),
         jobs=FakeJobs(queued_mind),
-        tune_gaps=FakeTuneGaps(),
+        tune_gaps=FakeTuneGaps(out=tune),
+        close_and_propose=close or FakeClose(),
+        writer_factory=lambda s: ("writer", s),
+        diary=GrowthDiary(events if events is not None else FakeEvents()),
         progress=progress or NullProgress())
     return cycle, built
 
 
-def test_the_cycle_runs_six_stages_in_order():
+def test_the_cycle_runs_seven_stages_in_order():
     progress = RecordingProgress()
     gs = GrowthSettings()
     cycle, _ = _cycle(gs, progress=progress, ledger=FakeLedger(used={"j9": 4}))
     result = cycle(cycle_id="j9")
-    assert STAGES[3] == "4/6 diagnose" and STAGES[5] == "6/6 tune"
+    assert STAGES == ("1/7 import backlog", "2/7 judge sample", "3/7 group gaps",
+                      "4/7 diagnose", "5/7 grow", "6/7 tune", "7/7 close and propose")
     assert progress.calls == [
         ("plan", STAGES),
-        ("begin_stage", "1/6 import backlog"), ("end_stage",),
-        ("begin_stage", "2/6 judge sample"), ("end_stage",),
-        ("begin_stage", "3/6 group gaps"), ("end_stage",),
-        ("begin_stage", "4/6 diagnose"), ("end_stage",),
-        ("begin_stage", "5/6 grow"), ("end_stage",),
-        ("begin_stage", "6/6 tune"), ("end_stage",),
+        ("begin_stage", "1/7 import backlog"), ("end_stage",),
+        ("begin_stage", "2/7 judge sample"), ("end_stage",),
+        ("begin_stage", "3/7 group gaps"), ("end_stage",),
+        ("begin_stage", "4/7 diagnose"), ("end_stage",),
+        ("begin_stage", "5/7 grow"), ("end_stage",),
+        ("begin_stage", "6/7 tune"), ("end_stage",),
+        ("begin_stage", "7/7 close and propose"), ("end_stage",),
     ]
     (got_gs, judge, budget, run_id, reporter), = cycle.tune_gaps.calls
     assert (got_gs, judge, run_id, reporter) == (gs, "judge", "j9", progress)
     # The cycle's one budget, keyed by its job.
     assert budget is cycle.grow_books.calls[0][4] and budget.cycle_id == "j9"
     assert cycle.tune_gaps.progress is None          # the container's instance
+    # Stage 7: the cycle's judge, a writer built from the settings read once,
+    # the same budget, and the tune's own result.
+    (c_judge, writer, c_budget, tune, c_reporter), = cycle.close_and_propose.calls
+    assert (c_judge, writer, tune, c_reporter) == ("judge", ("writer", gs), TUNED, progress)
+    assert c_budget is budget
+    assert cycle.close_and_propose.progress is None  # the container's instance
     assert result == {
         "cycle": 7,
         "backlog": {"imported": 1, "skipped": 0, "failed": 0},
         "judge": {"judged": 20}, "gaps": {"assigned": 0, "created": 1},
         "diagnose": {"diagnosed": 1, "missing": 1, "misranked": 0, "failed": 0},
         "grow": {"launched": [11]},
-        "tune": {"ran": True, "stuck": [], "closed": []},
+        "tune": {"ran": True, "stuck": [], "closed": [], "tune": TUNED},
+        "close": CLOSED,
         "budget": {"limit": 80, "used": 4},
         "mind_job_id": "mind-1",
     }
@@ -284,9 +349,10 @@ def test_budget_exhausted_in_the_judge_skips_the_rest_and_still_enqueues_the_min
     assert progress.notes == ["budget exhausted"]
     assert result["judge"] == {"judged": 2, "budget_exhausted": True}
     assert "diagnose" not in result and "grow" not in result
-    assert result["tune"] == {"ran": True, "stuck": [], "closed": []}
-    assert progress.calls[-4:] == [("begin_stage", "2/6 judge sample"), ("end_stage",),
-                                   ("begin_stage", "6/6 tune"), ("end_stage",)]
+    assert result["tune"]["ran"] is True
+    assert progress.calls[-6:] == [("begin_stage", "2/7 judge sample"), ("end_stage",),
+                                   ("begin_stage", "6/7 tune"), ("end_stage",),
+                                   ("begin_stage", "7/7 close and propose"), ("end_stage",)]
     assert cycle.jobs.enqueued == [(JobKind.GROWTH_MIND, None, {"cycle_id": "j9"})]
     assert result["mind_job_id"] == "mind-1"
 
@@ -391,8 +457,8 @@ def test_an_unavailable_judge_fails_the_cycle_without_enqueuing_the_mind():
     with pytest.raises(AnnotatorUnavailable):
         cycle(cycle_id="j9")
     # The stage it failed in is closed; nothing after it runs.
-    assert progress.calls[-2:] == [("begin_stage", "2/6 judge sample"), ("end_stage",)]
-    assert cycle.group_gaps.calls == []
+    assert progress.calls[-2:] == [("begin_stage", "2/7 judge sample"), ("end_stage",)]
+    assert cycle.group_gaps.calls == [] and cycle.close_and_propose.calls == []
     assert cycle.diagnose_gaps.calls == [] and cycle.grow_books.calls == []
     assert cycle.jobs.enqueued == [] and cycle.jobs.queries == []
 
@@ -426,5 +492,113 @@ def test_an_imported_backlog_is_never_read_again():
     result = cycle()
     assert reads == [] and cycle.import_backlog.calls == []
     assert result["backlog"] == {"imported": 0, "skipped": 0, "already_imported": True}
-    assert progress.calls[1:3] == [("begin_stage", "1/6 import backlog"), ("end_stage",)]
+    assert progress.calls[1:3] == [("begin_stage", "1/7 import backlog"), ("end_stage",)]
     assert len(cycle.judge_sample.calls) == 1 and len(cycle.group_gaps.calls) == 1
+
+
+def test_each_stage_writes_its_diary_under_the_cycle_id():
+    progress = RecordingProgress()
+    events = FakeEvents(log=progress.calls)
+    cycle, _ = _cycle(progress=progress, events=events,
+                      group={"assigned": 0, "created": 1, "opened": [4], "reopened": []})
+    cycle(cycle_id="j9")
+    assert events.saved == [("j9", [GrowthEvent("gap_opened", gap_id=4)])]
+    # Written right after stage 3, before stage 4 began.
+    at = progress.calls.index(("diary", "j9"))
+    assert progress.calls[at - 2:at + 2] == [
+        ("begin_stage", "3/7 group gaps"), ("end_stage",), ("diary", "j9"),
+        ("begin_stage", "4/7 diagnose")]
+
+
+def test_the_tune_and_the_close_write_their_diaries_too():
+    events = FakeEvents()
+    close = FakeClose(out={**CLOSED, "closed": [5]})
+    cycle, _ = _cycle(events=events, close=close,
+                      tune={"ran": True, "stuck": [6], "closed": [], "tune": ACCEPTED})
+    cycle(cycle_id="j9")
+    kinds = [(cid, [(e.kind, e.gap_id) for e in batch]) for cid, batch in events.saved]
+    assert kinds == [("j9", [("tune_accepted", None), ("gap_stuck", 6)]),
+                     ("j9", [("gap_closed", 5)])]
+    assert events.saved[1][1][0].data == {"by": "rerun"}
+    # The close got the tune's own result, not the stage's.
+    assert cycle.close_and_propose.calls[0][3] == ACCEPTED
+
+
+def test_an_exhausted_budget_still_runs_close_and_propose():
+    events = FakeEvents()
+    cycle, _ = _cycle(judge_exhausted=True, events=events)
+    result = cycle(cycle_id="j9")
+    # Stages 3-5 skipped; the tune and the close still run.
+    assert cycle.group_gaps.calls == [] and cycle.grow_books.calls == []
+    assert len(cycle.tune_gaps.calls) == 1 and len(cycle.close_and_propose.calls) == 1
+    assert result["close"] == CLOSED
+    assert result["note"] == "budget exhausted"
+    assert ("j9", [GrowthEvent("budget_exhausted", data={"stage": "judge"})]) in events.saved
+    assert cycle.jobs.enqueued == [(JobKind.GROWTH_MIND, None, {"cycle_id": "j9"})]
+
+
+def test_an_exhausted_close_and_propose_notes_it_once():
+    exhausted = FakeClose(out={**CLOSED, "budget_exhausted": True})
+    progress = RecordingProgress()
+    cycle, _ = _cycle(progress=progress, close=exhausted)
+    result = cycle(cycle_id="j9")
+    assert result["note"] == "budget exhausted" and progress.notes == ["budget exhausted"]
+
+    progress = RecordingProgress()
+    cycle, _ = _cycle(progress=progress, judge_exhausted=True,
+                      close=FakeClose(out={**CLOSED, "budget_exhausted": True}))
+    cycle(cycle_id="j9")
+    assert progress.notes == ["budget exhausted"]
+
+
+def test_close_and_propose_without_a_tune_gets_none():
+    cycle, _ = _cycle(tune={"ran": False, "reason": "no gap to tune"})
+    cycle(cycle_id="j9")
+    [(_judge, _writer, _budget, tune, _progress)] = cycle.close_and_propose.calls
+    assert tune is None
+
+
+def test_a_failing_diary_never_fails_the_cycle():
+    events = FakeEvents(error=RuntimeError("postgres went away"))
+    cycle, _ = _cycle(events=events,
+                      group={"assigned": 0, "created": 1, "opened": [4], "reopened": []})
+    result = cycle(cycle_id="j9")
+    assert events.attempts == 1 and events.saved == []
+    assert {"backlog", "judge", "gaps", "diagnose", "grow", "tune", "close"} <= result.keys()
+    assert result["mind_job_id"] == "mind-1"
+
+
+def test_a_result_the_diary_cannot_read_never_fails_the_cycle():
+    # A diagnosis entry that is not a (gap, diagnosis) pair: the translator
+    # raises on it, and the cycle goes on.
+    events = FakeEvents()
+    cycle, _ = _cycle(events=events, diagnose_extra={"diagnoses": [7]})
+    result = cycle(cycle_id="j9")
+    assert result["close"] == CLOSED and events.saved == []
+
+
+def test_quota_in_close_and_propose_fails_the_job_after_the_diary_of_the_six():
+    events = FakeEvents()
+    cycle, _ = _cycle(events=events, close=FakeClose(error=AnnotatorUnavailable("quota")),
+                      group={"assigned": 0, "created": 1, "opened": [4], "reopened": []},
+                      tune={"ran": True, "stuck": [6], "closed": []})
+    with pytest.raises(AnnotatorUnavailable):
+        cycle(cycle_id="j9")
+    assert events.saved == [("j9", [GrowthEvent("gap_opened", gap_id=4)]),
+                            ("j9", [GrowthEvent("gap_stuck", gap_id=6, data={"by": "tune"})])]
+    assert cycle.jobs.enqueued == []
+
+
+def test_quota_in_the_drafts_writes_the_close_diary_and_the_mind_then_fails_the_job():
+    written = {"id": 9, "gap_id": 6, "book_id": None, "kind": "retrieval", "drafted": False}
+    close = FakeClose(out={**CLOSED, "unavailable": "usage limit",
+                           "improvements": {"written": [written], "drafted": [], "failed": 0}})
+    events = FakeEvents()
+    cycle, _ = _cycle(events=events, close=close)
+    with pytest.raises(AnnotatorUnavailable, match="usage limit"):
+        cycle(cycle_id="j9")
+    assert events.saved[-1] == ("j9", [GrowthEvent(
+        "improvement_written", gap_id=6,
+        data={"improvement_id": 9, "kind": "retrieval", "drafted": False})])
+    # The mind is still queued, for the books the day brought in.
+    assert cycle.jobs.enqueued == [(JobKind.GROWTH_MIND, None, {"cycle_id": "j9"})]

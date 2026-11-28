@@ -19,7 +19,17 @@ from domain.growth.improvements import Improvement
 from shared.contracts.progress import NullProgress
 from shared.exceptions import AnnotatorUnavailable, JobCancelled
 
-JUDGE, WRITER, BUDGET = object(), object(), object()
+class FakeBudget:
+    """Only `remaining` is read here: the checks and the drafts spend it."""
+
+    def __init__(self, remaining: int = 10):
+        self.left = remaining
+
+    def remaining(self) -> int:
+        return self.left
+
+
+JUDGE, WRITER, BUDGET = object(), object(), FakeBudget()
 T0 = datetime(2026, 11, 28)
 # The active search configuration's version in these tests.
 V = 12
@@ -110,10 +120,10 @@ class World:
         self.propose = FakePropose(self.order, list(written), drafted)
         self.active = FakeActive(version)
 
-    def __call__(self, tune=ACCEPTED, progress=None) -> dict:
+    def __call__(self, tune=ACCEPTED, progress=None, budget=BUDGET) -> dict:
         kwargs = {"progress": progress} if progress is not None else {}
         use_case = CloseAndPropose(self.gaps, self.check, self.propose, self.active, **kwargs)
-        return use_case(JUDGE, WRITER, BUDGET, tune)
+        return use_case(JUDGE, WRITER, budget, tune)
 
 
 def imp(imp_id: int, gap_id: int | None = None, book_id: int | None = None,
@@ -195,6 +205,29 @@ def test_an_exhausted_budget_in_the_reruns_still_writes_the_rows_undrafted():
         "written": [{"id": 9, "gap_id": 4, "book_id": None, "kind": "retrieval",
                      "drafted": False}],
         "drafted": [], "failed": 0}
+
+
+def test_a_spent_budget_skips_the_reruns_and_still_writes_the_rows():
+    """No budget left before the reruns: a check would record a rerun search
+    it could not judge, so none runs."""
+    w = World([gap(4), gap(5)], written=[imp(9, gap_id=4)])
+    out = w(budget=FakeBudget(remaining=0))
+    assert w.check.calls == [] and w.gaps.measured_calls == []
+    assert w.order == ["collect"]
+    assert out["budget_exhausted"] is True
+    assert out["rechecked"] == 0 and out["deferred"] == [] and out["closed"] == []
+    assert [i["id"] for i in out["improvements"]["written"]] == [9]
+
+
+def test_without_an_active_version_every_covered_gap_is_rerun_and_none_recorded():
+    # No version to compare with: a gap rechecked before is not skipped, and
+    # a decided check has no version to record.
+    w = World([gap(4, rechecked_config=V), gap(5)], script={4: "closed", 5: "open"},
+              version=None)
+    out = w()
+    assert [c[0] for c in w.check.calls] == [4, 5]
+    assert out["rechecked"] == 2 and out["closed"] == [4]
+    assert w.gaps.rechecked == []
 
 
 def test_an_exhausted_budget_in_the_drafts_is_reported():

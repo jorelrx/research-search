@@ -18,6 +18,8 @@ part that would call a model or Gutendex:
   cached book that shares most words with the questions (each book once per
   run, never one already in the acervo) and chooses the first candidate; the
   inventor returns one fixed question;
+- the improvement writer of stage 7 of the cycle by `ScriptedWriter`, which
+  drafts a fixed diagnosis and suggestion;
 - `choose_book.finder` by `CachedFinder`, which only returns the rows of
   `.cache_gutendex/<id>.json` with `<id>-h.html` beside them;
 - the annotator of stage 7 of the ingest and the four steps `growth_mind`
@@ -29,6 +31,10 @@ hosts for the whole process, so a stand-in that was missed fails loudly
 instead of spending quota. It patches `requests` (`HTTPAdapter.send`) and so
 covers only the calls made through `requests`: a call through `urllib` or
 another HTTP client would pass it.
+
+The markdown mirror of the proposals goes to `GROWTH_IMPROVEMENTS_DIR`, which
+the rehearsal sets, when unset, to a directory per version under the system's
+temporary directory; the repository's `docs/melhorias` is refused (exit 2).
 
 `--seed` (default 1656, *Apology*) ingests one book first, outside the growth,
 when it is not in the acervo yet: without a book every search comes back
@@ -46,8 +52,9 @@ import json
 import os
 import re
 import sys
+import tempfile
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, MutableMapping
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
@@ -66,6 +73,22 @@ BLOCKED_HOSTS = ("gutendex.com", "gutenberg.org", "chatgpt.com", "openai.com",
                  "anthropic.com")
 
 _WORD = re.compile(r"\w+")
+IMPROVEMENTS_ENV = "GROWTH_IMPROVEMENTS_DIR"
+_REPOSITORY_IMPROVEMENTS = ROOT / "docs" / "melhorias"
+
+
+def scratch_improvements_dir(environ: MutableMapping[str, str], version: str) -> Path:
+    """Where this rehearsal's proposal mirror goes: `GROWTH_IMPROVEMENTS_DIR`
+    when set, else (set in `environ`, read by the settings) a directory per
+    version under the system's temporary directory. `ValueError` for the
+    repository's `docs/melhorias`: a rehearsal never writes there."""
+    if not environ.get(IMPROVEMENTS_ENV):
+        environ[IMPROVEMENTS_ENV] = str(
+            Path(tempfile.gettempdir()) / f"growth-rehearsal-{version}" / "melhorias")
+    directory = Path(environ[IMPROVEMENTS_ENV])
+    if directory.resolve() == _REPOSITORY_IMPROVEMENTS.resolve():
+        raise ValueError(f"{IMPROVEMENTS_ENV}={directory} is the repository's docs/melhorias")
+    return directory
 
 
 def _words(text: str) -> set[str]:
@@ -164,6 +187,23 @@ class ScriptedInventor:
         return [INVENTED_QUESTION]
 
 
+class ScriptedWriter:
+    """An `ImprovementWriter` that drafts the same diagnosis and suggestion."""
+
+    prompt_version = SCRIPTED
+    provider = SCRIPTED
+    model = ""
+
+    def __init__(self, calls: Counter) -> None:
+        self._calls = calls
+
+    def draft(self, kind: str, title: str, evidence: dict,
+              files: tuple[str, ...]) -> tuple[str, str]:
+        self._calls["writer"] += 1
+        return (f"Scripted diagnosis of a {kind} proposal: {title}",
+                f"Scripted suggestion: read {', '.join(files) or 'the evidence'}.")
+
+
 class Recorder:
     """Stands in for an annotator, a resolver, a relater or a projector.
 
@@ -217,6 +257,7 @@ def script(container, finder: CachedFinder, calls: Counter) -> None:
     cycle.judge_factory = judge
     cycle.librarian_factory = librarian
     cycle.inventor_factory = inventor
+    cycle.writer_factory = lambda _gs: ScriptedWriter(calls)
     container.growth_followup.judge_factory = judge
     container.growth_followup.librarian_factory = librarian
     container.tune_search_job.judge_factory = judge
@@ -323,6 +364,15 @@ def _rehearse(args) -> int:
             if job is not None:
                 WatchedJobs.last = job
             return job
+
+    from infrastructure.config.settings import settings
+    try:
+        improvements_dir = scratch_improvements_dir(os.environ, settings().acervo_version)
+    except ValueError as exc:
+        print(f"refusing: {exc}", file=sys.stderr)
+        return 2
+    settings.cache_clear()       # the container reads the directory set above
+    print(f"proposals mirrored to: {improvements_dir}")
 
     container = build()
     calls: Counter = Counter()

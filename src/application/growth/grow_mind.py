@@ -12,6 +12,11 @@ graph outage leaves the books `related`: the projection is derived and runs
 again later. A growth book no longer in the acervo (removed by hand) is
 skipped and listed in `missing`. `AnnotatorUnavailable` and `JobCancelled`
 rise; any other error is recorded.
+
+`annotated` and `related` name the books in that phase after its step (the
+ones the next step reads), which includes books that came in already there;
+`moved` names, per phase, only the books this run moved into it: what the
+growth diary records.
 """
 from __future__ import annotations
 
@@ -47,7 +52,8 @@ class GrowMind:
         phases = dict(pending)
         result: dict = {"books": [b for b, _ in pending], "annotated": [], "related": [],
                         "projected": [], "failed": {},
-                        "missing": [b for b, _ in everything if b not in in_acervo]}
+                        "missing": [b for b, _ in everything if b not in in_acervo],
+                        "moved": {"annotated": [], "related": [], "projected": []}}
         self.progress.plan(list(STAGES))
 
         with self._stage(STAGES[0], sum(1 for p in phases.values() if p == "pending")):
@@ -55,7 +61,7 @@ class GrowMind:
                 if phase != "pending":
                     continue
                 if self._annotate(book_id, result):
-                    self.books.set_mind_phase(book_id, "annotated")
+                    self._move(book_id, "annotated", result)
                     phases[book_id] = "annotated"
                 self.progress.advance()
 
@@ -69,7 +75,7 @@ class GrowMind:
         with self._stage(STAGES[2], len(annotated)):
             for book_id in annotated:
                 if self._relate(book_id, result):
-                    self.books.set_mind_phase(book_id, "related")
+                    self._move(book_id, "related", result)
                     phases[book_id] = "related"
                 self.progress.advance()
 
@@ -78,12 +84,16 @@ class GrowMind:
         with self._stage(STAGES[3], 1 if related else 0):
             if related and self._once("project", self.project, result):
                 for book_id in related:
-                    self.books.set_mind_phase(book_id, "projected")
+                    self._move(book_id, "projected", result)
                 result["projected"] = list(related)
             if related:
                 self.progress.advance()
 
         return result
+
+    def _move(self, book_id: int, phase: str, result: dict) -> None:
+        self.books.set_mind_phase(book_id, phase)
+        result["moved"][phase].append(book_id)
 
     def _annotate(self, book_id: int, result: dict) -> bool:
         try:

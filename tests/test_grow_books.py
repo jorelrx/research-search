@@ -1,4 +1,4 @@
-"""GrowBooks: stage `5/6 grow` — deferred checks, then a book by demand, by
+"""GrowBooks: stage `5/7 grow` — deferred checks, then a book by demand, by
 citation, or by invented questions, within the daily limit and the budget."""
 from __future__ import annotations
 

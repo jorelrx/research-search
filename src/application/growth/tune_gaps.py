@@ -1,4 +1,4 @@
-"""Stage `6/6 tune`: tune the search for the gaps books could not close.
+"""Stage `6/7 tune`: tune the search for the gaps books could not close.
 
 Runs only when there is a tune target (`GapStore.tune_targets`: open or
 diagnosed, misranked, or missing with at least one book attempt). Then:

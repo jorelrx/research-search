@@ -1,4 +1,4 @@
-"""`TuneGaps`: stage `6/6 tune` — the search tune, the concept route, and the
+"""`TuneGaps`: stage `6/7 tune` — the search tune, the concept route, and the
 gaps that a book and a tune have both failed become `stuck`.
 
 Only a run that measured settles anything: a capture that failed, or a run

@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 
 from application.growth.grow_mind import GrowMind
+from domain.growth.diary import followup_events, mind_events
 from domain.jobs.job import Job, JobKind
 
 from shared.exceptions import AnnotatorUnavailable, JobCancelled
@@ -245,21 +246,26 @@ def build_handlers(container) -> dict:
         return result
 
     def growth_cycle(job: Job, progress: JobProgress) -> dict:
-        """The daily cycle (clock or `POST /growth/run`): it owns its six
-        stages and rebinds the use cases inside to this reporter itself. The
-        job id keys the cycle's LLM budget."""
+        """The daily cycle (clock or `POST /growth/run`): it owns its seven
+        stages, rebinds the use cases inside to this reporter itself and
+        writes each stage's diary. The job id keys the cycle's LLM budget
+        and its diary."""
         return _with_progress(container.run_growth_cycle, progress)(cycle_id=job.id)
 
     def growth_followup(job: Job, progress: JobProgress) -> dict:
-        """How a growth ingest ended, and what follows from it."""
-        return _with_progress(container.growth_followup, progress)(job.params)
+        """How a growth ingest ended, and what follows from it; the diary of
+        a finished one goes under the cycle that queued it."""
+        result = _with_progress(container.growth_followup, progress)(job.params)
+        container.growth_diary.write(job.params.get("cycle_id", ""), followup_events, result)
+        return result
 
     def growth_mind(job: Job, progress: JobProgress) -> dict:
         """`GrowMind` owns the job's four stages. The use cases inside report
         through `_DetailOnly`: `ResolveConcepts` opens two stages of its own,
-        and the others plan theirs, none of which belong on this panel."""
+        and the others plan theirs, none of which belong on this panel. The
+        diary gets one event per phase a book moved into in this run."""
         inner = _DetailOnly(progress)
-        return GrowMind(
+        result = GrowMind(
             books=container.growth_books,
             annotate=_with_progress(container.annotate_book_inline, inner),
             resolve=_with_progress(container.resolve_concepts, inner),
@@ -267,6 +273,9 @@ def build_handlers(container) -> dict:
             project=_with_progress(container.project_mind_inline, inner),
             ingested=container.book_ids,
             progress=progress)()
+        container.growth_diary.write(job.params.get("cycle_id", ""), mind_events,
+                                     result["moved"])
+        return result
 
     def tune_search(job: Job, progress: JobProgress) -> dict:
         """The manual tune (`POST /search/config/tune`): one stage of its own;

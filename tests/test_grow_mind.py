@@ -91,6 +91,27 @@ def test_the_mind_runs_in_order_and_advances_each_phase():
     assert result["failed"] == {}
 
 
+def test_the_result_names_only_the_phases_this_run_moved():
+    """`moved` is what the diary reads: 12 came in annotated, so it moved to
+    related and projected, never to annotated; 13 failed and moved nowhere."""
+    rec = Recorder()
+    rec.annotate_raises[13] = RuntimeError("boom")
+    mind, books, _ = make([(11, "pending"), (12, "annotated"), (13, "pending")], rec)
+    result = mind()
+    assert result["moved"] == {"annotated": [11], "related": [11, 12],
+                               "projected": [11, 12]}
+    assert result["annotated"] == [11, 12]          # the books the relate step read
+    moved = [(b, p) for p, ids in result["moved"].items() for b in ids]
+    assert sorted(moved) == sorted(books.phases)
+
+
+def test_a_run_that_moves_nothing_reports_empty_lists():
+    rec = Recorder()
+    rec.project_raises = RuntimeError("neo4j down")
+    mind, _, _ = make([(11, "related")], rec)
+    assert mind()["moved"] == {"annotated": [], "related": [], "projected": []}
+
+
 def test_resolve_and_project_run_once_per_batch():
     mind, _, rec = make([(1, "pending"), (2, "pending"), (3, "pending")])
     mind()

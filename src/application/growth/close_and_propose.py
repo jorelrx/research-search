@@ -8,7 +8,8 @@
    that decides (`closed`/`open`) records the version (`set_rechecked`);
    `closed` is reported in `closed`; `deferred` (a broken rerun, too few
    verdicts) leaves the gap untouched and is reported in `deferred`. Running
-   out of budget stops the reruns (that gap is neither deferred nor counted).
+   out of budget stops the reruns (that gap is neither deferred nor counted);
+   a budget already spent when the stage starts runs none of them.
 2. **The rows** (`ProposeImprovements.collect`), always: they cost no LLM.
 3. **The drafts** (`ProposeImprovements.draft`), only when the reruns left
    budget: the judge spends before the writer.
@@ -60,8 +61,10 @@ class CloseAndPropose:
         and `"unavailable": "<message>"`."""
         out: dict = {"rechecked": 0, "closed": [], "deferred": [], "failed": 0}
         accepted = bool(tune and tune.get("measured") and tune.get("accepted"))
-        exhausted = accepted and self._rerun(set(tune.get("covered_gaps", [])),
-                                             judge, budget, out)
+        # A spent budget runs no rerun: the check would record a rerun search
+        # it could not judge.
+        exhausted = accepted and (budget.remaining() == 0 or self._rerun(
+            set(tune.get("covered_gaps", [])), judge, budget, out))
 
         propose = replace(self.propose, progress=self.progress)
         written = self._collect(propose)

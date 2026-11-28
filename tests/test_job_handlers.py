@@ -30,12 +30,24 @@ class FakeContainer:
         self.run_growth_cycle = Recorder(result={"cycle": 1})
         self.growth_followup = Recorder(result={"attempt": 3})
         self.growth_books = _NoGrowthBooks()
+        self.growth_diary = _DiaryRecorder()
         self.annotate_book_inline = Recorder(result={"failed": 0})
         self.relate_book_inline = Recorder(result={"failed": 0})
         self.resolve_concepts = Recorder(result={"merged_vector": 0})
         # The manual search tune (Fase 3).
         self.tune_search_job = Recorder(result={"ran": True})
         self.book_ids = lambda: []
+
+
+class _DiaryRecorder:
+    """`GrowthDiary.write`'s signature: the cycle id, then events or a translator and its input."""
+
+    def __init__(self) -> None:
+        self.writes: list[tuple] = []
+
+    def write(self, cycle_id, events, *args):
+        self.writes.append((cycle_id, events(*args) if callable(events) else events))
+        return 0
 
 
 class _NoGrowthBooks:
@@ -131,6 +143,9 @@ def test_the_growth_handlers_read_their_container_fields() -> None:
     assert container.annotate_book_inline.calls == []
     assert container.resolve_concepts.calls == []
     assert container.project_mind_inline.calls == []
+    # Both wrote to the diary, under the cycle id of their params (none for
+    # the mind job here), and neither had anything to write.
+    assert container.growth_diary.writes == [("c", []), ("", [])]
 
 
 def test_resolve_concepts_passes_dry_run() -> None:

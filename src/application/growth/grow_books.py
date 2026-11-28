@@ -1,4 +1,4 @@
-"""Stage `5/6 grow`: bring a book in for the gaps, or without demand.
+"""Stage `5/7 grow`: bring a book in for the gaps, or without demand.
 
 In order, each step reading the state the previous one left:
 

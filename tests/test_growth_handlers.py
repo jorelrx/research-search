@@ -1,8 +1,11 @@
 """The growth handlers: the cycle gets its job id, the followup its params,
-and `growth_mind` owns the job's panel while the use cases inside stay hidden."""
+and `growth_mind` owns the job's panel while the use cases inside stay hidden.
+The followup and the mind write their diaries under the cycle that queued them."""
 from __future__ import annotations
 
+from application.growth.diary import GrowthDiary
 from application.growth.grow_mind import STAGES as MIND_STAGES
+from domain.growth.diary import GrowthEvent
 from domain.jobs.job import Job, JobKind, JobState
 from presentation.api.handlers import build_handlers
 
@@ -40,8 +43,19 @@ class FakeGrowthBooks:
         self.phases.append((book_id, phase))
 
 
+class FakeEvents:
+    def __init__(self) -> None:
+        self.saved: list[tuple] = []
+
+    def add(self, cycle_id, events):
+        self.saved.append((cycle_id, list(events)))
+        return len(events)
+
+
 class Container:
     def __init__(self) -> None:
+        self.events = FakeEvents()
+        self.growth_diary = GrowthDiary(self.events)
         self.run_growth_cycle = Recorder(result={"cycle": 1})
         self.growth_followup = Recorder(result={"attempt": 3})
         self.growth_books = FakeGrowthBooks([(11, "pending")])
@@ -105,6 +119,49 @@ def test_the_followup_handler_passes_the_job_params():
     assert result == {"attempt": 3}
     assert container.growth_followup.calls == [((params,), {})]
     assert container.growth_followup.reporters == [progress]
+    # Still waiting for its ingest: nothing for the diary.
+    assert container.events.saved == []
+
+
+def test_the_followup_handler_writes_the_followup_diary():
+    container, progress = Container(), Progress()
+    container.growth_followup.result = {"attempt": 3, "book_id": 11, "gap_id": 4,
+                                        "ingest": "completed", "skipped": False,
+                                        "check": {"outcome": "closed"}}
+    params = {"ingest_job_id": "ing", "attempt_id": 3, "cycle_id": "c7", "waits": 0,
+              "chain": 0}
+    result = build_handlers(container)[JobKind.GROWTH_FOLLOWUP](
+        _job(JobKind.GROWTH_FOLLOWUP, params, book_id=11), progress)
+    assert result == container.growth_followup.result
+    # Under the cycle that queued it, not under the followup's own job id.
+    assert container.events.saved == [("c7", [
+        GrowthEvent("ingest_finished", gap_id=4, book_id=11,
+                    data={"attempt_id": 3, "state": "completed", "skipped": False}),
+        GrowthEvent("gap_closed", gap_id=4, book_id=11, data={"by": "book", "attempt_id": 3}),
+    ])]
+
+
+def test_the_mind_handler_writes_the_mind_phases():
+    """Only the phases this run moved: 12 was already annotated, so it gets
+    `related` and `projected`, never a second `annotated`."""
+    container, progress = Container(), Progress()
+    container.growth_books = FakeGrowthBooks([(11, "pending"), (12, "annotated")])
+    container.book_ids = lambda: [11, 12]
+    build_handlers(container)[JobKind.GROWTH_MIND](
+        _job(JobKind.GROWTH_MIND, {"cycle_id": "c7"}), progress)
+    [(cycle_id, events)] = container.events.saved
+    assert cycle_id == "c7"
+    assert [(e.book_id, e.data["phase"]) for e in events] == [
+        (11, "annotated"), (11, "related"), (12, "related"),
+        (11, "projected"), (12, "projected")]
+    assert {e.kind for e in events} == {"mind_phase"}
+
+
+def test_a_mind_run_that_moved_nothing_writes_no_diary():
+    container, progress = Container(), Progress()
+    container.growth_books = FakeGrowthBooks([])
+    build_handlers(container)[JobKind.GROWTH_MIND](_job(JobKind.GROWTH_MIND), progress)
+    assert container.events.saved == []
 
 
 def test_the_mind_handler_hides_the_inner_stages():
