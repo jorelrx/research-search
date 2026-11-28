@@ -41,6 +41,7 @@ starting the containers…
   qdrant: ready
   postgres: ready
 applying the Postgres schema…
+search config: version 1 active (env)
 creating the Qdrant collections…
   created: fragments, books
 infrastructure ready.
@@ -83,7 +84,7 @@ Exemplo de saída — `acervo infra status` com os containers derrubados:
   2 service(s) down. run:  acervo infra start
 ```
 
-## Os 39 endpoints, gerados a partir de `app.routes`
+## Os 45 endpoints, gerados a partir de `app.routes`
 
 Tabela gerada rodando o próprio processo, não escrita à mão. Nesta versão do
 FastAPI (0.141) `app.routes` guarda cada `include_router` como um
@@ -154,6 +155,10 @@ GET      /jobs/{job_id}
 DELETE   /jobs/{job_id}
 GET      /jobs/{job_id}/events
 GET      /search
+GET      /search/config
+POST     /search/config
+POST     /search/config/tune
+POST     /search/config/{version}/activate
 POST     /search/{search_id}/feedback
 ```
 
@@ -435,7 +440,7 @@ vazia pareceria falta de capítulo. Status `200` de sempre.
 | Parâmetro | O que faz |
 |---|---|
 | `q` | Obrigatório. |
-| `strategy` | Subconjunto separado por vírgula de `dense,sparse,lexical`. `lexical` só lê Postgres; `dense`/`sparse` só leem Qdrant. Padrão: o conjunto configurado (`STRATEGIES` no `.env`, `dense,lexical`). Nome inválido → `422`. |
+| `strategy` | Subconjunto separado por vírgula de `dense,sparse,lexical`. `lexical` só lê Postgres; `dense`/`sparse` só leem Qdrant. Padrão: as estratégias da configuração ativa (`GET /search/config`; a versão 1 vem de `STRATEGIES`, `dense,lexical`). Troca só a lista: pesos, `rrf_k` e piso do esparso continuam os da ativa. Nome inválido → `422`. |
 | `book` (repetível) | Filtra por id de livro. |
 | `author` (repetível) | Filtra por autor. |
 | `language` | Filtra por idioma. |
@@ -827,14 +832,15 @@ inteiros, e grava a planilha com `"human": null`. Uma pessoa preenche `agree` ou
 `disagree` em cada item; o segundo dá a concordância geral e por relação, e
 sai com código 1 enquanto faltar julgamento. Corte da Fase 3: ≥ 80%.
 
-## O crescimento (Fases 1 e 2)
+## O crescimento (Fases 1 a 3)
 
 Cada busca é registrada; um juiz LLM (só dentro do job) e o aviso de quem
 buscou dizem se ela serviu; as ruins viram lacunas. O ciclo diário diagnostica
 cada lacuna e, para as que o acervo não cobre, enfileira o ingest de um livro
 escolhido no Gutendex por um bibliotecário LLM — no máximo `daily_limit` por
-dia, com um orçamento de `max_llm_calls` por ciclo. Ver `CLAUDE.md`, "O
-crescimento".
+dia, com um orçamento de `max_llm_calls` por ciclo. Para as que livro nenhum
+fechou (ou que o acervo cobre mas a busca enterra), a etapa 6 ajusta a
+configuração da busca. Ver `CLAUDE.md`, "O crescimento".
 
 ### `GET /search` — agora devolve `search_id`
 
@@ -843,7 +849,66 @@ curl -s "localhost:8001/search?q=o+que+e+coragem"
 ```
 
 O corpo ganha `search_id` (inteiro; `null` se o registro falhou — a busca
-responde igual).
+responde igual). Estratégias, pesos, `rrf_k`, piso do esparso e
+`rerank_candidates` vêm da configuração ativa (`GET /search/config`);
+`?strategy=` troca só a lista daquela busca.
+
+### `GET /search/config` — a configuração ativa e as versões
+
+```bash
+curl -s "localhost:8001/search/config?limit=20"
+```
+
+`{"active": {...}, "configs": [...]}`, as mais novas primeiro (`limit` 1–500,
+padrão 50). Cada versão: `version`, `origin` (`env` — a versão 1, semeada das
+settings pelo `acervo infra start` —, `growth` — um ajuste, aceito ou não —,
+`user`), `active`, `created_at`, `activated_at`, `params` (`strategies`,
+`weights`, `rrf_k`, `sparse_min_top_score`, `rerank_candidates`) e `measures`
+(o que o ajuste mediu: `net_wins`, `accepted`, `reasons`, `degradation`, …).
+Outro processo da mesma versão vê uma troca em até 30 s.
+
+### `POST /search/config` — criar uma versão à mão
+
+```bash
+curl -s -X POST localhost:8001/search/config \
+  -H "content-type: application/json" \
+  -d '{"strategies": ["dense", "sparse", "lexical"], "weights": {"sparse": 0.5},
+       "activate": false}'
+```
+
+201 com a versão nova, origem `user`. O que ficar de fora herda da ativa
+(`weights` mescla sobre os dela); `activate` (falso por padrão) a ativa já.
+Faixas: estratégias não vazias de `dense`/`sparse`/`lexical`, sem repetir;
+peso 0–10; `rrf_k` 1–1000; `sparse_min_top_score` 0–1; `rerank_candidates`
+1–200. Fora delas é 422 com todos os erros, nada gravado. É o único jeito de
+pôr de volta uma estratégia que a ativa não tem: a grade do ajuste só
+mexe nos subconjuntos da ativa.
+
+### `POST /search/config/{version}/activate` — trocar a ativa
+
+```bash
+curl -s -X POST localhost:8001/search/config/3/activate
+```
+
+200 com a versão, agora `active: true` (a anterior deixa de ser). Versão que
+não existe é 404. Voltar atrás é ativar a versão anterior.
+
+### `POST /search/config/tune` — um ajuste agora
+
+```bash
+curl -s -X POST localhost:8001/search/config/tune
+```
+
+202 com `job_id` (job `tune_search`, etapa única `1/1 tune`). Mede a ativa e
+as candidatas da grade em volta dela (28 em volta de `dense,lexical`) sobre o
+gabarito, as perguntas das lacunas e as buscas servidas; julga só a melhor
+(até `tune_judge_calls` chamadas, com orçamento próprio de `max_llm_calls`);
+aceita se ganha `tune_min_net_wins` perguntas, não piora a degradação do
+gabarito e não perde pergunta de lacuna fechada. Aceita ou não, grava uma
+linha nova em `search_config` (origem `growth`). Não exige lacuna-alvo e não
+assenta lacuna nenhuma (isso é da etapa 6 do ciclo); conta uma tentativa de
+ajuste nas lacunas-alvo que cobriu. O resultado: `{ran, captured, measured,
+candidates, accepted, version, net_wins, judged, covered_gaps, tuned_gaps}`.
 
 ### `POST /search/{search_id}/feedback` — a busca serviu?
 
@@ -895,14 +960,29 @@ curl -s -X PATCH localhost:8001/growth/settings \
 | `librarian_provider`/`librarian_model` | `""` | | o bibliotecário (vazio herda) |
 | `inventor_provider`/`inventor_model` | `""` | | o inventor (vazio herda) |
 
+Os campos da Fase 3:
+
+```bash
+curl -s -X PATCH localhost:8001/growth/settings \
+  -H "content-type: application/json" \
+  -d '{"tune_min_net_wins": 3, "tune_judge_calls": 15}'
+```
+
+| campo | padrão | faixa | o que controla |
+|---|---|---|---|
+| `tune_min_net_wins` | 3 | 1–100 | ganho líquido (perguntas que só a candidata acerta menos as que só a ativa acerta) para aceitar um ajuste |
+| `tune_judge_calls` | 15 | 0–100 | chamadas do juiz que o ajuste pode gastar julgando a melhor candidata |
+
 ### `POST /growth/run` — um ciclo agora
 
 ```bash
 curl -s -X POST localhost:8001/growth/run
 ```
 
-202 com `job_id`; acompanhe em `GET /jobs/{id}`. Etapas: `1/5 import backlog`,
-`2/5 judge sample`, `3/5 group gaps`, `4/5 diagnose`, `5/5 grow`. Não reserva
+202 com `job_id`; acompanhe em `GET /jobs/{id}`. Etapas: `1/6 import backlog`,
+`2/6 judge sample`, `3/6 group gaps`, `4/6 diagnose`, `5/6 grow`, `6/6 tune`
+(o ajuste da busca, só quando há lacuna `misranked` ou `missing` com livro
+já tentado; reconfere e assenta as que esperavam por ele). Não reserva
 o dia do relógio. A fila herdada (`dados/unanswered_questions.txt`,
 `dados/respostas_ruins.jsonl`) é importada uma vez só por versão; depois a
 etapa 1 devolve `"already_imported": true`.
@@ -924,7 +1004,8 @@ novos). O resultado do ciclo:
  "gaps": {"assigned": 4, "created": 16},
  "diagnose": {"diagnosed": 16, "missing": 16, "misranked": 0, "failed": 0},
  "grow": {"rechecked": 0, "launched": [11, 1658], "no_candidate": [], "stuck": [],
-          "failed": 0, "citation": null, "invented": null},
+          "failed": 0, "citation": null, "invented": null, "awaiting_tune": []},
+ "tune": {"ran": false, "reason": "no gap to tune"},
  "budget": {"limit": 80, "used": 38},
  "mind_job_id": "6f1c0e2a9b11"}
 ```
@@ -932,7 +1013,10 @@ novos). O resultado do ciclo:
 (exemplo ilustrativo). Uma etapa que não rodou não tem chave: com o orçamento
 esgotado numa etapa, o ciclo grava `"note": "budget exhausted"` e para ali. O
 diagnóstico deixa as últimas 15 chamadas do orçamento para a etapa 5: parando
-ali, devolve `"reserved": true` e o ciclo segue para `5/5 grow`.
+ali, devolve `"reserved": true` e o ciclo segue para `5/6 grow`. Quando a
+etapa 6 roda, `tune` traz `{"ran": true, "tune": {…o resultado de `POST
+/search/config/tune`…}, "concepts": {checked, reached, failed,
+resolve_job_id}, "closed": [...], "stuck": [...], "failed": 0}`.
 `mind_job_id` falta quando já havia um `growth_mind` na fila.
 
 ### `POST /growth/requests` — pedir um livro
@@ -958,7 +1042,9 @@ curl -s localhost:8001/growth/gaps/1
 
 `state`: `open`, `diagnosed`, `closed` ou `stuck` (outro valor é 422). Cada
 lacuna traz `origin` (`demand`, `invented`, `user`), `diagnosis` (`missing`,
-`misranked` ou `null`) e `book_attempts`. O detalhe traz as perguntas (com a
+`misranked` ou `null`), `book_attempts` e `tune_attempts` (quantos ajustes
+que mediram a cobriram como alvo; com os livros esgotados, a lacuna só vira
+`stuck` depois de um). O detalhe traz as perguntas (com a
 `origin` da busca, o aviso e o veredito do juiz), a `evidence` do diagnóstico
 e as tentativas de livro (`book_id`, `state`, `reason`, `outcome`,
 `served`/`total`); id inexistente é 404.
@@ -971,7 +1057,7 @@ curl -s -X POST localhost:8001/growth/gaps/7/reopen
 
 Só uma lacuna `stuck` ou `closed` reabre (outro estado é 409; id inexistente,
 404). Volta a `open` (a do usuário, a `diagnosed`/`missing`) com
-`book_attempts` zerado; os livros já tentados continuam fora. Devolve o
+`book_attempts` e `tune_attempts` zerados; os livros já tentados continuam fora. Devolve o
 detalhe da lacuna.
 
 ## Jobs (`GET`/`DELETE /jobs...`)

@@ -49,6 +49,7 @@ starting the containers…
   postgres: ready
   qdrant: ready
 applying the Postgres schema…
+search config: version 1 active (env)
 creating the Qdrant collections…
   created: fragments, books
 infrastructure ready.
@@ -64,6 +65,10 @@ O que cada linha significa:
 - `applying the Postgres schema…` — roda
   `src/infrastructure/persistence/postgres/schema.sql` (`CREATE TABLE IF NOT EXISTS
   …`), então é seguro rodar de novo.
+- `search config: version 1 active (env)` — a configuração da busca
+  (estratégias, pesos, `rrf_k`, piso do esparso) que estava no ambiente,
+  gravada como versão 1 de `search_config` na primeira subida; depois a linha
+  só diz qual versão está ativa (ver seção 15).
 - `creating the Qdrant collections…` / `created: …` — cria as coleções
   `fragments` (janelas de texto) e `books` (um vetor de catálogo por livro) se
   ainda não existirem. Numa segunda execução aparece `created: none (already
@@ -273,7 +278,8 @@ para o ponto no livro no site do Project Gutenberg.
 
 Flags úteis: `book`/`author` (repetíveis), `language`, `role`, `voice`
 filtram por metadado; `strategy=dense,sparse,lexical` troca o conjunto de
-estratégias só para esta chamada; `top` muda quantas passagens vêm;
+estratégias só para esta chamada (pesos e `rrf_k` continuam os da
+configuração ativa, seção 15); `top` muda quantas passagens vêm;
 `explain=true` inclui o score bruto de cada estratégia por passagem;
 `neighbours=true` inclui os fragmentos vizinhos; `notes=true` inclui as notas
 citadas nas três primeiras passagens; `rerank=true` reordena com o
@@ -472,7 +478,8 @@ curl -s -X POST localhost:8001/growth/requests \
   -d '{"description": "Alice e a toca do coelho", "run_now": true}'
 ```
 
-Uma lacuna que esgotou `max_book_attempts` sem fechar vira `stuck`; uma
+Uma lacuna que esgotou `max_book_attempts` sem fechar espera um ajuste da
+busca (seção 15) e só então, ainda aberta, vira `stuck`; uma
 `stuck` ou `closed` volta à fila com:
 
 ```bash
@@ -492,4 +499,57 @@ descartável:
 $env:ACERVO_VERSION='0.0.98'; $env:API_PORT='8098'; $env:PYTHONPATH='src;tools'
 python tools/test_instance.py up
 python tools/growth_rehearsal.py --request "Alice e a toca do coelho" --daily-limit 1
+```
+
+## 15. O crescimento: ajustar a busca
+
+Estratégias, pesos da fusão, `rrf_k`, piso do esparso e `rerank_candidates`
+não vêm mais do `.env`: moram em `search_config`, versionados. O `acervo infra
+start` grava as settings como versão 1 (`search config: version 1 active
+(env)`); depois disso, mudar o `.env` não muda a busca. Veja a ativa e as
+versões:
+
+```bash
+curl -s localhost:8001/search/config
+```
+
+A etapa `6/6 tune` do ciclo — ou um ajuste agora, à mão — mede a ativa contra
+as configurações vizinhas (cada peso ±0,2, `rrf_k` 30/60/90, os subconjuntos
+das estratégias) no gabarito, nas perguntas das lacunas e nas buscas que
+serviram, julga só a melhor e a aceita se ganhar `tune_min_net_wins`
+perguntas sem piorar o gabarito nem perder pergunta de lacuna fechada:
+
+```bash
+curl -s -X PATCH localhost:8001/growth/settings \
+  -H "content-type: application/json" -d '{"tune_min_net_wins": 3, "tune_judge_calls": 15}'
+curl -s -X POST localhost:8001/search/config/tune
+```
+
+Aceita ou não, a candidata fica gravada como uma versão nova (origem
+`growth`), com o que foi medido em `measures`. Para criar uma versão à mão (por
+exemplo, pôr o `sparse` de volta, que a grade nunca acrescenta) e para voltar
+a uma anterior:
+
+```bash
+curl -s -X POST localhost:8001/search/config \
+  -H "content-type: application/json" \
+  -d '{"strategies": ["dense", "sparse", "lexical"], "activate": false}'
+curl -s -X POST localhost:8001/search/config/1/activate
+```
+
+`?strategy=` numa busca continua trocando só a lista daquela busca. Para medir
+uma versão gravada com o harness:
+
+```bash
+python tools/evaluate.py --config active
+python tools/evaluate.py --config 3
+```
+
+Os livros trazidos pelo crescimento ganham gabarito literal gerado em
+`dados/gold/<versão>/books/` (fora do git), que `tools/evaluate.py` lê junto
+com `tests/gold/books/`. No ensaio, `--tune` acrescenta um ajuste manual
+depois do ciclo:
+
+```powershell
+python tools/growth_rehearsal.py --request "Alice e a toca do coelho" --daily-limit 1 --tune
 ```

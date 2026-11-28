@@ -92,10 +92,35 @@ names — currently 11, 1656, 2680, 22622 and 55752):
 python tools/evaluate.py             # ablation over strategy combinations
 python tools/evaluate.py --rerank    # also the cross-encoder configurations
 python tools/evaluate.py --refresh   # re-query the stores instead of the cache
+python tools/evaluate.py --config active   # under a stored search_config (or --config 3)
 ```
 
+**O que o harness mede.** Sem flag, `tools/evaluate.py` mede as **settings do
+processo** (`settings()`: pesos, `rrf_k`, piso do esparso, `STRATEGIES`), e a
+saída é a mesma de antes da Fase 3 do crescimento (E-m). `--config
+active|<versão>` lê uma linha de `search_config` (ausente: erro de argumento,
+saída 2), imprime `config: version <v> (<origin>)` antes de `corpus:` e troca os
+pesos, o `rrf_k` e o piso do esparso dela nos `ReplayDefaults` que o replay usa
+(os pesos de uma configuração da ablação, como `all sparse w=.5`, continuam por
+cima); a lista de estratégias dela vira a configuração de produção das seções
+por livro. `rerank_candidates` continua o das settings. A lógica — comparação,
+captura, replay pelo `SearchAcervo` real, métricas, degradação, geração do
+gabarito — mora em `application/evaluation` (portas em `domain/evaluation`);
+`tools/evaluate.py`, `tools/generate_gold.py` e `tools/verify_gold.py` são
+fachadas finas, com a saída fixada byte a byte por
+`tests/test_evaluation_facades.py` (referências em `tests/fixtures/facades/`,
+`UPDATE_GOLDEN=1` reescreve). O ajuste da busca (`TuneSearch`) usa o mesmo
+replay.
+
 Gabarito: `tests/gold/books/<id>.json`, **um arquivo por livro**, carregado por
-`tools/gold.py` — o único módulo que sabe ler a pasta. Hoje 109 perguntas sobre
+`tools/gold.py` — o único módulo que sabe ler a pasta. **Duas pastas:** sem
+diretório explícito, `tools/gold.py` lê `tests/gold/books` (à mão, no git) **e**
+`settings().growth_gold_dir` (`GROWTH_GOLD_DIR`, padrão
+`dados/gold/<ACERVO_VERSION>/books`, fora do git, por versão) quando existe — o
+gabarito literal que o `growth_followup` gera para cada livro de crescimento
+(ver "O crescimento"). Um livro com arquivo nas duas é `GoldError` nomeando as
+duas; com diretório explícito (os testes, `verify_gold.py --books <dir>`), só
+ele. `tools/test_instance.py down` apaga `dados/gold/<versão>/`. Hoje 109 perguntas sobre
 6 livros (11, 1656, 2680, 22622, 55752, 34901), tagueadas `phrase`, `phrase_stopword`,
 `rare_term`, `spelling_drift`, `thematic_native` e `thematic_cross`. As duas
 últimas são sobre a *relação* entre o idioma da pergunta e o do livro-alvo,
@@ -124,7 +149,8 @@ gabarito por construção — em 2026-08-19 são 20 livros ingeridos e 5 coberto
 
 O relatório termina com três seções recortadas por livro: `BY BOOK`,
 `BY BOOK x KIND` e `ABLATION BY BOOK`. As duas primeiras medem a configuração
-que embarca, lida de `settings().strategies`. `--book <id>` restringe as três.
+que embarca, lida de `settings().strategies` (com `--config`, a lista de
+estratégias da versão gravada). `--book <id>` restringe as três.
 Por livro o n é pequeno (~15 perguntas, ±12pp): serve para achar um livro
 quebrado, não para ajuste fino.
 
@@ -402,9 +428,10 @@ propriedade de etapa.
 
 `ingest`, `reindex`, `backfill`, `link`, `graph_rebuild`, `annotate`,
 `annotate_backfill`, `resolve_concepts`, `relate`, `relate_backfill`,
-`project_mind` e os três do crescimento — `growth_cycle` (o ciclo diário),
-`growth_followup` (o que vem depois de um ingest de crescimento) e
-`growth_mind` (a mente dos livros que o crescimento trouxe), ver "O
+`project_mind` e os quatro do crescimento — `growth_cycle` (o ciclo diário),
+`growth_followup` (o que vem depois de um ingest de crescimento),
+`growth_mind` (a mente dos livros que o crescimento trouxe) e `tune_search`
+(o ajuste da busca sob demanda, `POST /search/config/tune`), ver "O
 crescimento" — rodam num único `JobWorker`, uma thread, um job
 por vez — ele compartilha o mesmo BGE-M3 com os handlers de busca, e o
 FlagEmbedding não se declara thread-safe. A serialização mora dentro da
@@ -891,12 +918,14 @@ para o forge.
   termo — "intuição" em Kant e em Steiner lida como a mesma pergunta. Ver
   `docs/medicoes/2026-11-25-relacoes.txt`.
 
-## O crescimento (Fases 1 e 2)
+## O crescimento (Fases 1 a 3)
 
 Spec: `docs/superpowers/specs/2026-11-28-crescimento-autonomo-design.md`;
-planos `docs/superpowers/plans/2026-11-28-crescimento-fase-1-medida.md` e
+planos `docs/superpowers/plans/2026-11-28-crescimento-fase-1-medida.md`,
 `docs/superpowers/plans/2026-11-28-crescimento-fase-2-livro.md` (as decisões
-R1–R11 e D-a…D-j moram neste último). A Fase 1 **mede**: registra cada busca,
+R1–R11 e D-a…D-j) e `docs/superpowers/plans/2026-11-28-crescimento-fase-3-ajuste.md`
+(T1–T8 e E-a…E-p). A Fase 3 **ajusta a busca** para as lacunas que livro
+nenhum fechou (ver "Fase 3: o ajuste da busca" abaixo). A Fase 1 **mede**: registra cada busca,
 junta o aviso de quem buscou e o veredito de um juiz LLM, e agrupa as buscas
 ruins em lacunas (`gap`). A Fase 2 **age sobre as lacunas**: diagnostica cada
 uma (`missing` × `misranked`), acha e enfileira o ingest de um livro para as
@@ -911,11 +940,14 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
 - **Origens de busca** (`domain.growth.records.SEARCH_ORIGINS`): `api` (uma
   `GET /search`), `backlog` (a fila herdada), `invented` (pergunta do
   inventor), `request` (a descrição de um `POST /growth/requests`, buscada uma
-  vez como linha de base) e `rerun` (a re-execução que confere uma lacuna,
-  com `params.of` apontando para a busca original). **Só `api` e `backlog`
+  vez como linha de base), `rerun` (a re-execução que confere uma lacuna,
+  com `params.of` apontando para a busca original) e `tune` (o juízo do
+  ajuste da Fase 3, E-e). **Só `api` e `backlog`
   alimentam a amostra do juiz e o agrupamento** (`TRAFFIC_ORIGINS`,
-  `SearchLogRepository.to_judge`/`bad_unassigned`): as outras três são buscas
-  do próprio ciclo e nunca viram lacuna pelo agrupamento.
+  `SearchLogRepository.to_judge`/`bad_unassigned`): as outras quatro são buscas
+  do próprio ciclo e nunca viram lacuna pelo agrupamento. Toda linha de
+  `search_log` grava também `config_version`, a versão de `search_config`
+  sob a qual a busca rodou (`NULL` quando o leitor caiu nas settings).
 - **O que se grava por busca.** `RecordSearch` (`application/growth`) grava
   `search_log` (pergunta, `question_norm`, parâmetros, `took_ms`, status HTTP,
   `origin`) e um `search_hit` por passagem devolvida
@@ -990,16 +1022,16 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
 ### Fase 2: o livro
 
 - **O `growth_cycle`** (`RunGrowthCycle`, `application/growth/run_cycle.py`, um
-  job no mesmo worker, cinco etapas numa constante só, `run_cycle.STAGES`:
-  `1/5 import backlog`, `2/5 judge sample`, `3/5 group gaps`, `4/5 diagnose`,
-  `5/5 grow`; a Fase 3 acrescenta `tune` e a Fase 4 `close and propose`, e
-  renumeram). Os ajustes são lidos uma vez no começo; uma mudança durante o
+  job no mesmo worker, **seis etapas** numa constante só, `run_cycle.STAGES`:
+  `1/6 import backlog`, `2/6 judge sample`, `3/6 group gaps`, `4/6 diagnose`,
+  `5/6 grow`, `6/6 tune` — a etapa 6 é da Fase 3; a Fase 4 acrescenta `close
+  and propose` e renumera). Os ajustes são lidos uma vez no começo; uma mudança durante o
   ciclo vale para o próximo. O resultado:
   `{"cycle": n, "backlog": {imported, skipped, failed}, "judge": {judged,
   failed, served, partial, unserved}, "gaps": {assigned, created},
   "diagnose": {diagnosed, missing, misranked, failed, reserved?}, "grow":
-  {rechecked, launched, no_candidate, stuck, failed, citation, invented},
-  "budget":
+  {rechecked, launched, no_candidate, stuck, failed, citation, invented,
+  awaiting_tune}, "tune": {...} (ver Fase 3), "budget":
   {limit, used}, "mind_job_id"}` (com a fila já importada, `backlog` é
   `{imported: 0, skipped: 0, already_imported: true}`). **Uma etapa que não
   rodou não tem chave**: quando uma etapa devolve `budget_exhausted: true`, o
@@ -1009,7 +1041,7 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   Uma exceção (cota, cancelamento) falha o job antes disso. A amostra do juiz
   é `min(judge_sample, max_llm_calls)`, das buscas `api`/`backlog` das
   últimas 24 h.
-- **Diagnóstico (`4/5 diagnose`, `DiagnoseGaps`).** Cada lacuna `open`: até
+- **Diagnóstico (`4/6 diagnose`, `DiagnoseGaps`).** Cada lacuna `open`: até
   `diagnose_questions` (3) perguntas. Para cada uma, um **pool largo** de
   passagens que a busca original não mostrou (o top-8 dela,
   `ORIGINAL_TOP`): a busca fundida cortada em 50 (`WIDE_FUSED_TOP`) e depois a
@@ -1027,7 +1059,7 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   `application/growth/diagnose_gaps.py`): antes de cada juízo, se o orçamento
   do ciclo tem `GROW_RESERVE` chamadas ou menos sobrando, o diagnóstico para,
   deixa a lacuna da vez `open` e devolve `"reserved": true` — **não**
-  `budget_exhausted`, então o ciclo segue para `5/5 grow`, que pode gastar a
+  `budget_exhausted`, então o ciclo segue para `5/6 grow`, que pode gastar a
   reserva (pedido do usuário, conferência adiada, bibliotecário). Com o
   orçamento já na reserva ao começar, não diagnostica nada. Sem isso, uma fila
   de lacunas abertas consumia o orçamento inteiro e a etapa 5 nunca rodava.
@@ -1078,7 +1110,7 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   `failed_books` e nenhum candidato é queimado durante a queda — salvo um
   ingest que falha assim em 3 dias distintos (acima): uma fonte que nunca
   responde por aquele livro, não uma queda.
-- **`5/5 grow`** (`GrowBooks`), cada passo lendo o que o anterior deixou:
+- **`5/6 grow`** (`GrowBooks`), cada passo lendo o que o anterior deixou:
   0. **followups perdidos, depois conferências adiadas** (D-h). Tentativa
      `pending` com ingest e followup já terminados (o followup cancelado à
      mão ou falhado, `GrowthBooks.orphans`) ganha um `growth_followup` novo
@@ -1103,7 +1135,8 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
      `missing`, na ordem de prioridade) recebe termos, lista e escolha; lacuna
      com tentativa pendente é pulada, e **lacuna com `book_attempts >=
      max_book_attempts` nunca recebe livro** (espera uma conferência de
-     verdade e o assentamento, ou o ajuste da Fase 3); **lacuna do usuário
+     verdade e o assentamento, ou o ajuste da Fase 3; a `missing` nesse
+     limite vai para `awaiting_tune` no resultado, E-j); **lacuna do usuário
      não ocupa vaga**;
   3. **citação** (6.7.1), só com vaga sobrando e nenhum livro contado lançado;
   4. **inventor** (6.7.2), quando a citação não rendeu nada ou a cada
@@ -1175,13 +1208,15 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   orçamento esgotado, uma re-execução quebrada ou vereditos de menos para
   decidir — deixa a tentativa `checked = false` para o passo 0 do próximo
   ciclo. Lacuna ainda aberta com `book_attempts >= max_book_attempts` ⇒
-  `stuck` (`CheckGap.settle` é a costura onde a Fase 3 põe o ajuste antes do
-  `stuck`). `POST /growth/gaps/{id}/reopen` reabre uma `stuck` ou `closed`
+  `stuck` **só se um ajuste já a cobriu** (`CheckGap.settle`: `tune_attempts
+  >= 1`); antes disso fica `open` esperando a etapa `6/6 tune`, que a assenta
+  depois do ajuste (T5, ver Fase 3). `POST /growth/gaps/{id}/reopen` reabre uma `stuck` ou `closed`
   (409 em outro estado); uma pergunta ruim nova que o agrupamento junta a uma
   `stuck` também a reabre — **só tráfego** (`demand`): uma pergunta inventada
   nunca cai numa lacuna `stuck` (`GroupGaps.place(origin="invented")` tira
   as `stuck` dos centroides, `GapCentroid.state`), para o inventor não zerar
-  as tentativas dela. **Reabrir zera `book_attempts`** (D-e), limpa
+  as tentativas dela. **Reabrir zera `book_attempts`** (D-e) — e
+  `tune_attempts` e `rechecked_config` (Fase 3) —, limpa
   `evidence` e `diagnosed_at` e volta a lacuna a `open` (a do usuário, a
   `diagnosed`/`missing`, com `diagnosed_at` de agora); os livros já tentados
   continuam excluídos. Prioridade da fila (`gap_priority`): as do
@@ -1260,6 +1295,163 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   no acervo no lançamento (`preexisting`) termina a tentativa `completed` sem
   `growth_book`.
 
+### Fase 3: o ajuste da busca
+
+- **A configuração da busca é dado, versionado** (`search_config(version,
+  params, created_at, origin, active, measures, activated_at)`, origem
+  `env|growth|user` por FK em `search_config_origin`, no máximo uma linha
+  `active` — índice único parcial). `params` = `SearchParams`
+  (`domain/retrieval/search_config.py`): `strategies`, `weights`, `rrf_k`,
+  `sparse_min_top_score`, `rerank_candidates`; faixas validadas
+  (`SearchParams.validate`: estratégias não vazias de `dense|sparse|lexical`,
+  sem repetir; peso 0..10; `rrf_k` 1..1000; piso 0..1; candidatos 1..200).
+  **Versão 1** = as settings do ambiente (`env_search_params`), gravada pelo
+  `acervo infra start` (`provision` imprime `search config: version 1 active
+  (env)`) e, preguiçosamente, pelo leitor quando a tabela está vazia
+  (`SearchConfigRepository.ensure_initial`, sob `LOCK TABLE`). Depois disso as
+  variáveis de ambiente não mudam mais a busca: só semeiam a versão 1.
+- **O leitor** (`ActiveSearchConfig`, `application/retrieval/active_config.py`,
+  E-l). Cache em memória com **TTL de 30 s**; a leitura do banco espera no
+  máximo 1 s por conexão (`connect(timeout=1.0)`); quem já tem um valor em
+  cache não espera um refresh em curso (lê o velho). Tabela ausente ou banco
+  fora ⇒ um aviso por TTL e as **settings do processo, sem versão**
+  (`config_version` `NULL`); a busca nunca falha por isso. `activate` e um
+  ajuste aceito chamam `invalidate()` no próprio processo; outro processo da
+  mesma versão vê a troca em até um TTL. `SearchAcervo.resolve()` aplica a
+  ativa (estratégias por `strategy_factory`, pesos, `rrf_k`, piso do esparso,
+  `rerank_candidates`) e carrega `config_version`. **O piso do esparso mora no
+  `SearchAcervo`** (`sparse_floor`, E-k): as estratégias de produção são
+  construídas com `SparseStrategy(min_top_score=0.0)`, e o corte é o mesmo
+  que o replay aplica às linhas capturadas.
+- **Gabarito dos livros de crescimento** (T3, E-n). Depois de um ingest de
+  crescimento `completed`, antes do `CheckGap`, o `growth_followup` roda
+  `GenerateGrowthGold` (`application/evaluation/generate_gold.py`, sem LLM): as
+  perguntas literais (`phrase`, `phrase_stopword`, `rare_term`, cada uma com a
+  guarda `books_containing(c) == {id}`) em
+  `<GROWTH_GOLD_DIR>/<book_id>.json` com `"source": "generated"`, nunca em
+  `tests/gold/`. Idempotente (segunda passada não acrescenta nem escreve);
+  livro com arquivo à mão é pulado; falha vira log, nunca falha o followup. O
+  resultado do followup ganha `gold: {book_id, added, path}`.
+- **Quem dispara o ajuste.** A etapa `6/6 tune` (`TuneGaps`,
+  `application/growth/tune_gaps.py`) só roda com um **alvo**
+  (`GapStore.tune_targets()`: lacuna `open`/`diagnosed` `misranked`, ou
+  `missing` com `book_attempts >= 1`); sem alvo, `{"ran": false, "reason": "no
+  gap to tune"}`. O job manual `tune_search` (`POST /search/config/tune`,
+  `TuneSearchJob`, etapa `1/1 tune`) roda o mesmo `TuneSearch` sem exigir
+  alvo, com orçamento próprio (`max_llm_calls` chaveado pelo id do job), e
+  não assenta lacuna nenhuma. Sem configuração gravada (leitor nas settings),
+  `TuneSearch` não roda: `{"ran": false, "reason": "no search config"}`.
+- **A medida** (`TuneMeasure`, E-p). Conjunto: as perguntas do gabarito cujos
+  `anchor_books` estão **todos** ingeridos (as duas pastas), depois as das
+  lacunas `closed`/`open`/`diagnosed` (a `closed` primeiro), depois as
+  perguntas de tráfego (`api`/`backlog`) servidas — último aviso `useful`, ou
+  sem aviso e último juízo `served` —, as `MAX_SERVED_QUESTIONS = 200` mais
+  recentes; sem gabarito, uma por
+  `question_norm`, a primeira que aparece. Cada estratégia que alguma
+  configuração usa é capturada **uma vez** por pergunta (BGE-M3 real, Qdrant,
+  Postgres, piso 0) e toda configuração é reproduzida pelo `SearchAcervo` real
+  (`application/evaluation/replay.py`, um `CachingHydrator` por execução).
+  Falha de estratégia, de codificação ou de hidratação ⇒ `CaptureFailed`: a
+  execução não mede (`measured: false`), não grava `search_config` e não
+  conta tentativa — mesmo depois de juízos gastos (os vereditos gravados
+  ficam).
+- **A grade** (`domain.evaluation.tuning.grid`, E-b): em volta da ativa, cada
+  peso −0,2/0/+0,2 (piso 0, `WEIGHT_STEP`), `rrf_k ∈ {30, 60, 90} ∪ {k da
+  ativa}` (`RRF_KS`), todos os subconjuntos não vazios das estratégias da
+  ativa; uma estratégia sozinha gera uma candidata só; candidatas com a mesma
+  `SearchParams.key()` contam uma vez; a ativa fica fora. Com a ativa
+  `dense,lexical` (1,0/1,2, `k` 60): **28 candidatas**. Rerank fora da grade;
+  uma estratégia que a ativa não tem só volta por `POST /search/config` (E-a).
+- **O acerto** (E-c, E-d), sempre no top-8 (`TOP`): pergunta do gabarito pela
+  sua expectativa (`rank_of_hit`); as outras quando o top-8 contém um
+  `(book_id, path)` relevante para aquela `question_norm` — juiz `relevant`
+  em qualquer busca com a mesma `norm`, passagem de um aviso `useful`/`partial`
+  do cliente (`client`) ou, numa lacuna `misranked`, as chaves
+  `evidence["relevant"]` do diagnóstico. Um veredito novo nunca rebaixa
+  `client`/`relevant`. **Ganho líquido** = acertos só da candidata − acertos
+  só da ativa, pergunta a pergunta (`compare`).
+- **A melhor e o juízo** (E-e, E-f, E-g). A melhor candidata é a primeira por
+  `(-net, -mrr no gabarito, distância à ativa, posição na grade)`
+  (`rank_scored`). **Só ela é julgada**: para cada pergunta sem gabarito que
+  ela erra e tem passagem não julgada no top-8 (ordem: lacuna aberta, lacuna
+  fechada, `served`), um `SearchAndJudge.judge_passages` com **só** as
+  passagens novas, gravado como busca de origem `tune` (`params = {"tune":
+  run_id, "config": ..., "unjudged_only": true}`), no máximo
+  `tune_judge_calls` (15) chamadas do orçamento do ciclo (ou do job), e só
+  enquanto `net + potencial >= tune_min_net_wins` — senão nenhuma chamada.
+  O veredito vale para a `norm` nas execuções seguintes (retomar não paga de
+  novo). Mesma disciplina de cota: `AnnotatorUnavailable`/`JobCancelled`
+  sobem sem gravar nada; `BudgetExhausted` para o juízo (`budget_exhausted`);
+  outra falha conta `judge_failed`, 3 seguidas ⇒ `AnnotatorUnavailable`.
+- **O aceite: os três** (`domain.evaluation.tuning.acceptance`): `net >=
+  tune_min_net_wins` (3); a tabela de degradação do gabarito
+  (`application.evaluation.metrics.degradation`, sobre a família da
+  configuração — todos os subconjuntos das suas estratégias com os mesmos
+  pesos e `k`) da candidata **não é maior** que a da ativa; nenhuma pergunta
+  de lacuna `closed` perde o acerto. Sem pergunta do gabarito (instância nova),
+  as métricas do gabarito são `null` e a degradação conta como "não piora"
+  (Q4) — só as perguntas de lacuna e `served` decidem. **Aceita ou
+  rejeitada, a melhor é gravada** em `search_config` (origem `growth`;
+  aceita ⇒ `active=true` e a anterior desativada; rejeitada ⇒
+  `active=false`), com `measures = {run, compared_to, questions: {gold, gap,
+  served}, candidates, net_wins, candidate_only, active_only, gold: {active,
+  candidate}, degradation: {active, candidate}, closed_lost, judged,
+  judge_failed, budget_exhausted, accepted, reasons}` (motivos `net wins N <
+  M`, `degradation C > A`, `closed gap questions lost: …`). Resultado:
+  `{ran, captured, measured, candidates, accepted, version, net_wins, judged,
+  covered_gaps, tuned_gaps, budget_exhausted?}`; execução sem pergunta ou sem
+  candidata devolve `measured: false` e não muda nada (Q5).
+- **`tune_attempts` e o `stuck`** (T5, E-h, E-i, E-j; `gap.tune_attempts`,
+  `gap.rechecked_config`). Uma execução que **mediu** soma 1 em
+  `tune_attempts` só das lacunas cobertas pelo conjunto **que são alvo naquele
+  momento** (`covered ∩ tune_targets()`, Q3): uma `missing` sem livro tentado
+  que só aparece no conjunto não conta. Depois do ajuste e da rota por
+  conceito, `TuneGaps` relê os alvos e assenta os que `stuck_after_tune`
+  (`tune_attempts >= 1` e: `missing` com `book_attempts >=
+  max_book_attempts`, ou `misranked` com `tune_attempts >=
+  MAX_TUNE_ATTEMPTS = 3`), aceito o ajuste ou não, **sempre sob a
+  configuração ativa**: lacuna ainda não reconferida sob a versão ativa
+  (`rechecked_config` diferente) é reconferida primeiro (`CheckGap` sem
+  tentativa de livro, do orçamento do ciclo) e a versão é gravada quando a
+  conferência decide — `closed` fecha, `open` vira `stuck`; `deferred`, uma
+  conferência que falhou ou orçamento esgotado deixam `open` para o próximo
+  ciclo. Assim nenhuma lacuna vira `stuck` sem uma reconferência que decidiu
+  sob a versão ativa, e um aceite cuja reconferência esperou ainda é
+  reconferido antes de um ajuste rejeitado posterior decidir. Execução que não
+  mediu não assenta nada. Do lado do livro, `CheckGap.settle` só manda para
+  `stuck` com `tune_attempts >= 1`, e `GrowBooks` não dá livro à `missing` no
+  limite (`awaiting_tune`).
+- **A rota por conceito** (`ConceptRoute`, `application/growth/concept_route.py`,
+  T6, E-o). Na mesma etapa, para cada alvo `misranked`: até
+  `diagnose_questions` perguntas, até 3 conceitos por pergunta
+  (`SearchConcepts(q, 3)`, no processo, sem HTTP), `positions(id, 500)`; se
+  uma afirmação de um desses conceitos está num fragmento que o juiz marcou
+  relevante para a lacuna, a rota já alcança a passagem. Então enfileira
+  **um** `resolve_concepts` (nenhum se já há um na fila) e, **só depois de
+  enfileirado**, grava `concept_route: true` (com o conceito) na evidência da
+  lacuna — um enqueue que falhou não esconde a lacuna. A conferência não chama
+  modelo, mas **o `resolve_concepts` gasta LLM (o juiz de conceitos) fora do
+  orçamento do ciclo**, como o `growth_mind` (Q13). Resultado: `{checked,
+  reached, failed, resolve_job_id}`.
+- **O resultado da etapa 6**: `{"ran": true, "tune": {…TuneSearch…},
+  "concepts": {…}, "closed": [ids], "stuck": [ids], "failed": n,
+  "budget_exhausted"?}`. Um erro inesperado do ajuste vira `tune: {measured:
+  false, error}` e nunca falha a etapa.
+- **Decisões deste plano** (E-a…E-p, texto inteiro no plano): E-a `POST
+  /search/config` cria versão de origem `user` (campos ausentes herdam da
+  ativa, `weights` mescla, `activate` opcional); E-b a grade colapsa o que não
+  muda o ranking (28 em volta de `dense,lexical`); E-c acerto no top-8, "não
+  piora" = degradação da candidata ≤ da ativa; E-d relevante = qualquer busca
+  da mesma `norm` (juiz, cliente, evidência `misranked`); E-e o juízo grava
+  buscas `tune`; E-f juízo só quando pode mudar o aceite; E-g ordem da melhor;
+  E-h tentativa de ajuste = execução que mediu (no código, só para os alvos,
+  Q3), reabrir zera; E-i `stuck` só dos elegíveis, depois de reconferir sob a
+  ativa; E-j `missing` esperando o ajuste não ganha livro; E-k piso do esparso
+  no `SearchAcervo`; E-l leitor tolerante (TTL 30 s, settings sem versão);
+  E-m `tools/evaluate.py` mede as settings por padrão, `--config` uma versão
+  gravada; E-n gabarito em duas pastas; E-o limites da rota por conceito; E-p
+  o conjunto de medida.
+
 ### Rotas e ajustes
 
 - **Rotas:** `GET`/`PATCH /growth/settings` (PATCH mescla com a linha atual e
@@ -1270,12 +1462,22 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   `book_attempts`); `GET /growth/gaps/{id}` (com as perguntas — `origin`,
   aviso, veredito —, a `evidence` do diagnóstico e as tentativas de livro);
   `POST /growth/gaps/{id}/reopen` (200 com o detalhe; 404; 409 fora de
-  `stuck`/`closed`).
+  `stuck`/`closed`). Cada lacuna traz também `tune_attempts`.
+- **Rotas da configuração da busca** (`presentation/api/routers/search_config.py`):
+  `GET /search/config?limit=50` (`{active, configs}`, as mais novas primeiro,
+  cada uma com `version`, `origin`, `active`, `created_at`, `activated_at`,
+  `params` e `measures`); `POST /search/config` (201, cria uma versão de
+  origem `user`: campos ausentes herdam da ativa, `weights` mescla sobre os
+  dela, `"activate": true` a ativa já; 422 com todos os erros de
+  `SearchParams.validate`, nada gravado); `POST /search/config/{version}/activate`
+  (200; 404 para versão que não existe; invalida o cache do processo);
+  `POST /search/config/tune` (202, job `tune_search`).
 - **Ajustes** (`growth_settings`): `enabled` (falso), `daily_at` (03:00),
   `judge_sample` (20, 0–500), `gap_merge_score` (0,80), `max_llm_calls` (80,
   até 10000), `daily_limit` (1, 0–20), `max_book_attempts` (3, 1–20),
   `invent_every` (3, 1–365), `invent_count` (5, 0–20: 0 desliga o inventor),
-  `diagnose_questions` (3, 1–10), e os pares `judge_provider`/`judge_model`,
+  `diagnose_questions` (3, 1–10), `tune_min_net_wins` (3, 1–100),
+  `tune_judge_calls` (15, 0–100), e os pares `judge_provider`/`judge_model`,
   `librarian_provider`/`librarian_model`, `inventor_provider`/`inventor_model`
   (vazio herda `RESEARCH_LLM_PROVIDER`/`RESEARCH_LLM_MODEL`; provider fora de
   `PROVIDERS` é 422).
@@ -1284,19 +1486,27 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   busca e por tick do relógio e responde 500 em `/growth/*`. **Antes de
   reiniciar o `acervo-api` de qualquer versão neste código, rode `acervo infra
   start` com as variáveis daquela versão** (`ACERVO_VERSION`, `API_PORT`): as
-  tabelas são aditivas e `enabled=false` mantém o relógio parado.
+  tabelas são aditivas e `enabled=false` mantém o relógio parado. É também o
+  que grava a versão 1 de `search_config`; sem a tabela, a busca cai nas
+  settings (um aviso por TTL, `config_version` nulo) e `/search/config*`
+  responde 500.
 - **Medido:** `docs/medicoes/2026-11-28-crescimento-fase-1.txt` — o ciclo de
   ponta a ponta na instância descartável 0.0.98 (sem livros: o juiz LLM não foi
   exercitado, só a regra `unserved`); e
   `docs/medicoes/2026-11-28-crescimento-fase-2.txt` — as cinco etapas, os pares
   ingest+followup, o `growth_mind` e o limite diário na mesma instância, com
-  `tools/growth_rehearsal.py`. **Os prompts `l1`, `q1` e `j1` não foram
-  exercitados** (papéis roteirizados, nenhuma cota gasta).
+  `tools/growth_rehearsal.py`; e `docs/medicoes/2026-11-28-crescimento-fase-3.txt`
+  — as seis etapas, o gabarito do livro de crescimento, a captura e a grade
+  reais (28 candidatas), a linha nova em `search_config`, `tune_attempts` e o
+  `tune_search` manual, e `tools/evaluate.py --config active`. **Os prompts
+  `l1`, `q1` e `j1` não foram exercitados** (papéis roteirizados, nenhuma cota
+  gasta).
 - **Ensaio:** `tools/growth_rehearsal.py [--request "..."] [--daily-limit N]
-  [--judge-sample N] [--seed ID]` recusa (saída 2, sem abrir conexão) versão
+  [--judge-sample N] [--seed ID] [--tune]` recusa (saída 2, sem abrir conexão) versão
   que não comece por `0.0.`, e recusa (saída 2) se outro processo segura o
   worker lock da versão. Monta o container real e troca, nos objetos já
-  montados, todo papel LLM por um roteirizado (o juiz diz `relevant` só para
+  montados, todo papel LLM — do ciclo, do `growth_followup` e do
+  `tune_search` — por um roteirizado (o juiz diz `relevant` só para
   passagem de livro de `growth_book`; o bibliotecário dá como termo o título
   em cache com mais palavras em comum e escolhe o primeiro candidato; o
   inventor devolve uma pergunta fixa), o buscador por `CachedFinder` (só as
@@ -1306,8 +1516,12 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   chamadas feitas por `requests`** (remenda `HTTPAdapter.send`): uma chamada
   por `urllib` ou outro cliente HTTP passaria pela guarda. `--seed`
   (1656 por padrão) ingere um livro fora do crescimento antes, para que as
-  buscas tenham passagem a julgar. Esvazia a fila com o `JobWorker` real e
-  imprime cada job e as tabelas do crescimento.
+  buscas tenham passagem a julgar. Esvazia a fila com o `JobWorker` real (com
+  `--tune`, enfileira depois do ciclo um `tune_search` manual e esvazia de
+  novo) e imprime cada job, as tabelas do crescimento (lacunas com
+  `tune_attempts` e `rechecked_config`), as linhas de `search_config` (versão,
+  origem, ativa, `net_wins`, `accepted`, `reasons`) e os arquivos do
+  gabarito de crescimento com o número de perguntas.
 
 ## A coleção `books`
 
@@ -1361,13 +1575,22 @@ logging an unanswered question to `dados/unanswered_questions.txt`
 only for one of the two ways a search can come back empty (see "O contrato
 503" below).
 
-**The strategy set is configuration, with a per-request override.** `STRATEGIES`
-(`settings.strategies`, default `dense,lexical`) is resolved by
-`presentation/strategies.py`, the one place that maps a name to an adapter, and
-is what a fresh `acervo-api` process starts with. `GET
-/search?strategy=dense,sparse,lexical` overrides it for one request without
-restarting the process — the query param, not the environment variable, is what
-callers reach for now. `sparse` is **out of the default**, and the bilingual
+**The search configuration is data (`search_config`), with a per-request
+override of the list.** The strategy set, the RRF weights, `rrf_k`, the sparse
+floor and `rerank_candidates` live in the active `search_config` row (see "O
+crescimento", Fase 3), read through `ActiveSearchConfig` (30 s TTL, settings as
+fallback) and applied by `SearchAcervo.resolve()` on every search; the response
+path records the version in `search_log.config_version`. The process settings
+(`STRATEGIES`, default `dense,lexical`; `SPARSE_MIN_TOP_SCORE`;
+`RERANK_CANDIDATES`; and the code constants `weights` and `rrf_k = 60`) **only
+seed version 1** at the first
+`acervo infra start` (or the reader's first read of an empty table); after that,
+changing them changes nothing until a new version is added (`POST
+/search/config`) or activated (`POST /search/config/{version}/activate`).
+`presentation/strategies.py` is still the one place that maps a name to an
+adapter (`build_strategies`, the container's `strategy_factory`). `GET
+/search?strategy=dense,sparse,lexical` overrides **only the list** for one
+request: the active weights, `k` and sparse floor still hold. `sparse` is **out of the default**, and the bilingual
 corpus made the case stronger rather than weaker: adding it to `dense,lexical`
 costs four cross-lingual hits, two of which fall out of the returned eight
 entirely. A Portuguese question now matches Portuguese *vocabulary* with high
@@ -1378,9 +1601,12 @@ every router reads it off `app.state` (`presentation/api/deps.py`).
 
 **Two noise floors, and one of them no longer fires.** RRF reads positions, never
 scores, so a ranking of near-zero scores votes as loudly as a good one.
-`SparseStrategy` drops its whole list below `sparse_min_top_score`, and
-`SearchAcervo` keeps the fused order when every rerank score falls below
-`rerank_min_top_score` (both 0.05, env-tunable). The sparse floor was calibrated
+`SearchAcervo` drops the whole `sparse` list when its top score is below the
+active configuration's `sparse_min_top_score` (`sparse_floor`; production
+builds `SparseStrategy(min_top_score=0.0)` so the replay and the live search
+cut in the same place), and keeps the fused order when every rerank score
+falls below `rerank_min_top_score` (both 0.05; the first now in
+`search_config`, the second still env-tunable). The sparse floor was calibrated
 against a monolingual acervo, where a cross-lingual ranking scored 0.011–0.177 and
 was therefore detectable as *weak*. With Portuguese books ingested the same
 rankings score 0.097–0.868: the failure mode changed from a weak signal to a
@@ -1543,8 +1769,8 @@ acervo.
 
 Postgres schema and column names are **English**, and so are the enumerated data
 values. `schema_version` is now `'5.0'` and
-`infrastructure/persistence/postgres/schema.sql` declares **75 tables**: 48 of
-data and 27 of vocabulary (a Fase 3 e as Fases 1 e 2 do crescimento
+`infrastructure/persistence/postgres/schema.sql` declares **77 tables**: 49 of
+data and 28 of vocabulary (a Fase 3 da mente e as Fases 1 a 3 do crescimento
 acrescentaram as que a lista abaixo ainda não nomeia: `concept_merge`,
 `concept_link`, `concept_judgement`, `relation_run`, `relation_pair`,
 `claim_relation`, `relation_kind`; as 15 da Fase 1 de "O crescimento":
@@ -1554,12 +1780,18 @@ acrescentaram as que a lista abaixo ainda não nomeia: `concept_merge`,
 `gap`, `gap_question`, `growth_settings`, `growth_run`; e as 11 da Fase 2:
 `gap_origin`, `gap_diagnosis`, `book_origin`, `attempt_state`, `mind_phase`,
 `llm_role` — vocabulário — `growth_attempt`, `growth_book`,
-`growth_author_skip`, `growth_state`, `growth_llm_call`). A Fase 2 também
+`growth_author_skip`, `growth_state`, `growth_llm_call`; e as 2 da Fase 3 do
+crescimento: `search_config_origin` — vocabulário — e `search_config`). A
+Fase 2 também
 acrescenta colunas, por `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`: em `gap`
 (`origin`, `diagnosis`, `evidence`, `book_attempts`, `diagnosed_at`,
 `closed_at`) e em `growth_settings` (os nove ajustes novos); e semeia
 `invented`, `request` e `rerun` em `search_origin` e `growth_followup`,
-`growth_mind` em `job_kind`.
+`growth_mind` em `job_kind`. A Fase 3 do crescimento acrescenta
+`search_log.config_version`, `gap.tune_attempts`, `gap.rechecked_config` (as
+duas versões sem FK: o histórico não depende da tabela de configurações) e
+`growth_settings.tune_min_net_wins`/`tune_judge_calls`, e semeia `tune` em
+`search_origin` e `tune_search` em `job_kind`.
 
 **As de dado:** `book`, `author`, `book_author`, `book_language`, `book_shelf`,
 `book_subject`, `book_format`, `book_summary`, `book_toc_entry`, `shelf`,

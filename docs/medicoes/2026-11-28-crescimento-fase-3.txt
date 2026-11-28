@@ -1,0 +1,162 @@
+Crescimento, Fase 3 (o ajuste da busca) — ensaio de ponta a ponta na 0.0.98
+==========================================================================
+
+Data: 2026-11-28. Branch feat/crescimento-fase-1 (código da Task 13).
+Instância descartável 0.0.98 (database acervo_v0_0_98, coleções *_v0_0_98),
+apagada e recriada antes do ensaio. Nada tocou a 1.0.1, a 1.1.0 nem as portas
+8000/8001.
+
+O QUE FOI REAL E O QUE NÃO FOI
+------------------------------
+- **O juiz `j1` não foi exercitado.** Juiz, bibliotecário e inventor são os
+  papéis roteirizados de `tools/growth_rehearsal.py` (o juiz diz `relevant`
+  só para passagem de livro de `growth_book`), nenhuma cota de LLM gasta; a
+  guarda de hosts recusou Gutendex, Gutenberg e os providers no processo. Os
+  livros vieram de `.cache_gutendex/` (`CachedFinder`). Anotação, resolução,
+  relação e projeção são gravadores.
+- **Reais:** a busca (BGE-M3 local, Qdrant e Postgres da 0.0.98), os
+  ingests, a geração do gabarito, a captura dos rankings por estratégia, a
+  grade, o replay de cada candidata pelo `SearchAcervo` real, o aceite, as
+  linhas de `search_config` e os contadores de `gap`.
+- Os números de acerto dizem do papel roteirizado, não da qualidade da busca:
+  medem que o caminho funciona, não que um ajuste é bom.
+
+COMANDOS
+--------
+  $env:ACERVO_VERSION='0.0.98'; $env:API_PORT='8098'; $env:PYTHONPATH='src;tools'
+  python tools/test_instance.py down
+  python tools/test_instance.py up
+  python tools/growth_rehearsal.py --request "Alice e a toca do coelho" --daily-limit 1 --tune   # passada 1
+  python <scratchpad>/traffic.py            # 3 buscas `api` reais, gravadas (ver passada 2)
+  python tools/growth_rehearsal.py --tune   # passada 2
+  python tools/evaluate.py --config active
+  python -m pytest -q -m live tests/test_search_log_repository_live.py   # povoada, depois nova
+  python tools/test_instance.py down
+
+`up`:
+  acervo version 0.0.98 · database acervo_v0_0_98 · collections fragments_v0_0_98, books_v0_0_98
+  created database acervo_v0_0_98
+  search config: version 1 active (env)
+  created: fragments_v0_0_98, books_v0_0_98, concepts_v0_0_98
+  infrastructure ready.
+
+PASSADA 1 — pedido do usuário, ciclo de seis etapas, tune manual
+----------------------------------------------------------------
+seed: 1656 (Apology), ingerido fora do crescimento (34 fragmentos, 165 vetores).
+request: gap 1 para "Alice e a toca do coelho".
+
+[growth_cycle] completed (69,8 s), cycle 1:
+  backlog  {imported: 145, skipped: 0, failed: 0}
+  judge    {judged: 20, served: 0, partial: 0, unserved: 20}
+  gaps     {created: 13, assigned: 7}
+  diagnose {diagnosed: 13, missing: 13, misranked: 0, failed: 0}
+  grow     {launched: [11, 7514], awaiting_tune: [], stuck: [], ...}
+  tune     {ran: false, reason: "no gap to tune"}
+  budget   {limit: 80, used: 42}
+  -> a etapa 6/6 rodou e não achou alvo: as duas lacunas com livro só ganham
+     `book_attempts` no followup, depois do ciclo; as outras 11 eram
+     `missing` sem livro tentado (fora de `tune_targets`).
+
+[ingest 11] user, annotate=true -> 92 fragmentos
+[growth_followup 11]  gold: {book_id: 11, skipped: "hand-written gold exists"};
+                      check {total: 1, served: 1, outcome: closed}
+[ingest 7514] demand (A Guide to Stoicism) -> 47 fragmentos
+[growth_followup 7514] gold: {book_id: 7514, added: 10,
+                       path: dados/gold/0.0.98/books/7514.json};
+                      check {total: 3, judged: 2, served: 2, outcome: closed}
+[growth_mind] books [11, 7514] -> projected
+
+[tune_search] manual (22,1 s):
+  {ran: true, captured: true, measured: true, candidates: 28, judged: 15,
+   accepted: false, version: 2, net_wins: 0,
+   covered_gaps: [3..14], tuned_gaps: []}
+  -> 28 candidatas em volta da ativa `dense,lexical`; o juízo da melhor gastou
+     exatamente `tune_judge_calls` = 15 chamadas (growth_llm_call do job:
+     judge 15; search_log origin=tune: 15); rejeitada ("net wins 0 < 3") e
+     gravada como versão 2, active=false.
+  -> Q3: as lacunas 3..14 estavam no conjunto de medida mas são `missing` com
+     book_attempts=0 — não são alvo, e tune_attempts ficou 0 em todas.
+
+search_config depois da passada 1:
+  version 1 origin=env    active=True  net_wins=None accepted=None
+  version 2 origin=growth active=False net_wins=0    accepted=False reasons=["net wins 0 < 3"]
+growth gold: 7514.json: 10 questions
+
+PASSADA 2 — a etapa 6/6 com alvo
+--------------------------------
+Para dar à etapa 6 um alvo `misranked` (o pedido e o livro de demanda da
+passada 1 fecharam as duas lacunas com livro), três buscas `api` reais foram
+feitas e gravadas pelo `SearchAcervo` + `RecordSearch` do container (tráfego
+simulado; nenhuma rota HTTP, nenhum modelo):
+  search 165 config=1 books=[1656 x6, 7514 x2]   Why did Socrates say he was wiser than other men?
+  search 166 config=1 books=[7514, 1656 x7]      What did Socrates tell the jury about death?
+  search 167 config=1 books=[1656 x8]            Who accused Socrates of corrupting the youth?
+(`config_version` = 1 gravado em cada linha de `search_log`.)
+
+[growth_cycle] completed (77,6 s), cycle 2:
+  backlog  {imported: 0, skipped: 0, already_imported: true}
+  judge    {judged: 20, unserved: 20}           (a amostra: 20 buscas ainda sem juízo)
+  gaps     {created: 19, assigned: 1}
+  diagnose {diagnosed: 19, misranked: 19, missing: 0}   (o pool largo alcança 11 e 7514)
+  grow     {launched: [], awaiting_tune: []}      (daily_limit 1 já gasto hoje)
+  tune     {ran: true,
+            tune: {captured: true, measured: true, candidates: 28, judged: 2,
+                   accepted: false, version: 3, net_wins: 0,
+                   covered_gaps: [3..33], tuned_gaps: [15..33]},
+            concepts: {checked: 19, reached: [], failed: 0, resolve_job_id: null},
+            closed: [], stuck: [], failed: 0}
+  budget   {limit: 80, used: 41}  = 20 juiz da amostra + 19 diagnóstico + 2 do ajuste
+  -> o juízo do ajuste parou em 2 chamadas (<= 15): com net + potencial abaixo
+     de `tune_min_net_wins` não se julga mais (E-f).
+  -> tuned_gaps = os 19 alvos `misranked`; as `missing` sem livro (3..14)
+     continuam fora (Q3). Depois do ciclo: tune_attempts = 1 nas 19.
+  -> nenhuma `stuck`: `misranked` só é elegível com tune_attempts >= 3.
+  -> rota por conceito: 19 conferidas, nenhuma alcançada (os gravadores não
+     gravam conceitos), nenhum `resolve_concepts` enfileirado.
+
+[tune_search] manual (25,4 s):
+  {captured: true, measured: true, candidates: 28, judged: 0, accepted: false,
+   version: 4, net_wins: 0, tuned_gaps: [15..33]}
+  -> judged 0: os vereditos das buscas `tune` do ciclo valem de novo para a
+     mesma `question_norm` (retomar não paga o juízo, E-e). tune_attempts = 2.
+
+search_config depois da passada 2:
+  version 1 origin=env    active=True
+  version 2 origin=growth active=False net_wins=0 accepted=False reasons=["net wins 0 < 3"]
+  version 3 origin=growth active=False net_wins=0 accepted=False reasons=["net wins 0 < 3"]
+  version 4 origin=growth active=False net_wins=0 accepted=False reasons=["net wins 0 < 3"]
+search_log by origin: api 3, backlog 145, request 1, rerun 3, tune 17.
+gap: 1 e 2 closed (book_attempts 1, tune_attempts 0); 3..14 diagnosed missing
+     (tune_attempts 0); 15..33 diagnosed misranked (tune_attempts 2).
+
+tools/evaluate.py --config active
+---------------------------------
+  config: version 1 (env)
+  corpus: 3 books · 170 indexable fragments
+  capturing 243 question(s) from the stores (loads BGE-M3, a few minutes)
+  evaluating 10 configurations over 243 questions
+  ...
+  OVERALL (o gabarito inteiro, inclusive o de livros não ingeridos, conta como erro)
+    dense+lexical  top-1 21%  top-3 22%  recall@8 23%  MRR 0.219
+  BY BOOK  (config: dense+lexical · 3 measured, 0 uncovered)
+    11 Alice's Adventures     30   27 (90%)   29 (97%)  30 (100%)   0.942
+    1656 Apology              18   15 (83%)   15 (83%)   15 (83%)   0.833
+    7514 A Guide to Stoici    10  10 (100%)  10 (100%)  10 (100%)   1.000
+    (os outros livros do gabarito à mão: "orphaned gold — book not ingested")
+  -> a linha `config:` vem antes de `corpus:`; a configuração de produção das
+     seções por livro é a lista da versão 1; o livro de crescimento 7514 entra
+     nas três seções pelo arquivo gerado em dados/gold/0.0.98/books/ (10
+     perguntas: phrase 4, phrase_stopword 3, rare_term 3, todas acertadas no
+     top-1 — são literais).
+
+Testes live de search_log
+-------------------------
+  povoada (depois do ensaio): 2 failed, 12 passed —
+    test_to_judge_takes_one_search_per_question,
+    test_to_judge_puts_the_backlog_first_and_skips_judged_and_answered
+    (as linhas `backlog`/`api` do ensaio entram no `to_judge` do teste).
+  nova (down + up, antes de qualquer ensaio): 14 passed.
+  -> as duas falhas são linhas deixadas por ensaios, não defeito do código.
+
+`down`: apagou acervo_v0_0_98, as coleções e dados/gold/0.0.98 (a pasta
+existia com 7514.json depois do ensaio; `Test-Path` deu False depois).
