@@ -49,7 +49,7 @@ class CheckGap:
         served = sum(1 for q in questions if q.feedback == "useful")
         unserved = judged = 0
         outcome = closure_outcome(served, unserved, total)
-        broken = False
+        broken = exhausted = False
         to_rerun = [q.record for q in questions if q.feedback != "useful"]
         try:
             for original in to_rerun:
@@ -61,6 +61,7 @@ class CheckGap:
                     rerun = self._search_and_judge(original.question, params, "rerun",
                                                    judge, budget)
                 except BudgetExhausted:
+                    exhausted = True
                     break
                 except (AnnotatorUnavailable, JobCancelled):
                     raise
@@ -87,7 +88,10 @@ class CheckGap:
         if outcome == "closed":
             self.gaps.set_state(gap_id, "closed")
         self.books.check_attempt(attempt_id, outcome, served, total)
-        return {"outcome": outcome, "served": served, "total": total, "judged": judged}
+        out = {"outcome": outcome, "served": served, "total": total, "judged": judged}
+        if exhausted:
+            out["budget_exhausted"] = True
+        return out
 
     def settle(self, gap_id: int, book_attempts: int, max_book_attempts: int) -> str:
         """What an open gap becomes after a book did not close it.

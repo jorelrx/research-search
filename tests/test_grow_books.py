@@ -84,7 +84,11 @@ class FakeBooks:
     def pending_counted(self):
         return self._pending_counted
 
+    tried_error: Exception | None = None
+
     def tried_for_gap(self, gap_id):
+        if self.tried_error:
+            raise self.tried_error
         return set()
 
     def failed_books(self):
@@ -96,12 +100,17 @@ class FakeBooks:
 
 
 class FakeFinder:
-    def __init__(self, rows=None):
+    """`failing`: the terms whose search raises; `"*"` makes every term fail."""
+
+    def __init__(self, rows=None, failing=()):
         self.rows = rows or {}
+        self.failing = set(failing)
         self.calls = []
 
     def find(self, term):
         self.calls.append(term)
+        if term in self.failing or "*" in self.failing:
+            raise ConnectionError("gutendex unreachable")
         return list(self.rows.get(term, []))
 
 
@@ -148,6 +157,9 @@ class FakeCheckGap(CheckGap):
     def __call__(self, gap_id, judge, budget, attempt_id):
         self.events.append(("check", gap_id))
         self.calls.append((gap_id, judge, budget.cycle_id, attempt_id))
+        if self.outcome == "deferred: budget":
+            return {"outcome": "deferred", "served": 0, "total": 1, "judged": 0,
+                    "budget_exhausted": True}
         return {"outcome": self.outcome, "served": 0, "total": 1, "judged": 1}
 
 
@@ -212,11 +224,11 @@ class World:
     def __init__(self, *, queue=(), questions=None, rows=None, unchecked=(), pending=(),
                  counted_today=0, pending_counted=0, citations=None, last_invented=10,
                  librarian_choose=None, librarian_terms=("virtue", "ethics"),
-                 check_outcome="open", invent_raises=None):
+                 check_outcome="open", invent_raises=None, failing=()):
         self.events: list = []
         self.gaps = FakeGaps(self.events, queue, questions)
         self.books = FakeBooks(unchecked, pending, counted_today, pending_counted)
-        self.finder = FakeFinder(rows if rows is not None else {"virtue": [row(11)]})
+        self.finder = FakeFinder(rows if rows is not None else {"virtue": [row(11)]}, failing)
         self.choose_book = ChooseBook(self.finder, lambda: [], self.books)
         self.launch = FakeLaunch()
         self.check_gap = FakeCheckGap(self.gaps, self.events, check_outcome)
@@ -463,3 +475,55 @@ def test_without_budget_exhaustion_there_is_no_flag() -> None:
     assert "budget_exhausted" not in out
     assert set(out) == {"rechecked", "launched", "no_candidate", "stuck", "failed",
                         "citation", "invented"}
+
+
+# A finder outage never manufactures permanent state (review round 1).
+
+def test_a_failed_author_search_is_not_a_permanent_skip() -> None:
+    citations = FakeCitations(quoted={"Jonathan Edwards": 236, "Hermann von Helmholtz": 87})
+    w = World(citations=citations, failing={"Jonathan Edwards"}, rows={
+        "Hermann von Helmholtz": [row(31, author="Helmholtz, Hermann von")]})
+    out = w.grow()
+
+    assert citations.skips == []
+    assert out["failed"] == 1
+    # The next author is still tried; Edwards waits for the next cycle.
+    assert out["citation"] == {"author": "Hermann von Helmholtz", "book_id": 31}
+
+
+@pytest.mark.parametrize("failing", [{"*"}, {"virtue"}])
+def test_a_failed_book_search_spends_no_attempt(failing) -> None:
+    # Every term failing, or one failing while the other found nothing.
+    w = World(queue=[gap(4, book_attempts=2)], rows={}, failing=failing)
+    out = w.grow(GrowthSettings(max_book_attempts=3))
+
+    assert w.books.started == [] and w.gaps.added == [] and w.gaps.states == []
+    assert out["no_candidate"] == [] and out["stuck"] == []
+    assert out["failed"] == 1 and w.launch.calls == []
+
+
+def test_finder_outages_do_not_count_toward_the_librarian_streak() -> None:
+    w = World(queue=[gap(4), gap(5), gap(6), gap(7)], failing={"*"})
+    out = w.grow(GrowthSettings(daily_limit=5))
+
+    assert out["failed"] == 4
+    assert w.books.started == [] and w.launch.calls == []
+
+
+def test_a_store_error_is_not_a_librarian_failure() -> None:
+    w = World(queue=[gap(4), gap(5), gap(6)])
+    w.books.tried_error = RuntimeError("postgres down")
+    with pytest.raises(RuntimeError, match="postgres down"):
+        w.grow(GrowthSettings(daily_limit=5))
+    assert not any(e[0] == "terms" for e in w.events)
+
+
+def test_a_recheck_that_ran_out_of_budget_ends_the_stage() -> None:
+    w = World(queue=[gap(6)], unchecked=[Attempt(4, 11, "demand", "completed", id=9)],
+              check_outcome="deferred: budget", last_invented=0)
+    out = w.grow()
+
+    assert out["budget_exhausted"] is True and out["rechecked"] == 1
+    assert not any(e[0] == "terms" for e in w.events)
+    assert w.launch.calls == [] and w.invent.calls == []
+    assert w.citations.consulted is False

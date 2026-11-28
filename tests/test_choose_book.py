@@ -1,7 +1,7 @@
 import pytest
 
 from application.growth.budget import LlmBudget
-from application.growth.choose_book import Choice, ChooseBook
+from application.growth.choose_book import Choice, ChooseBook, Shortlist
 from domain.growth.books import Candidate
 from domain.growth.budget import BudgetExhausted
 
@@ -63,21 +63,23 @@ def choose(finder, ingested=(), failed=()):
 
 def test_the_shortlist_excludes_ingested_failed_and_tried_books():
     finder = FakeFinder({"t": [row(1), row(2), row(3), row(4)]})
-    found, matched = choose(finder, ingested=[1], failed={2}).shortlist(["t"], {3})
-    assert [c.book_id for c in found] == [4]
-    assert matched == 4
+    result = choose(finder, ingested=[1], failed={2}).shortlist(["t"], {3})
+    assert [c.book_id for c in result.candidates] == [4]
+    assert (result.matched, result.failed_terms) == (4, 0)
 
 
 def test_a_term_that_fails_is_skipped():
     finder = FakeFinder({"good": [row(5)]}, failing=["bad"])
-    found, _ = choose(finder).shortlist(["bad", "good"], set())
-    assert [c.book_id for c in found] == [5]
+    result = choose(finder).shortlist(["bad", "good"], set())
+    assert [c.book_id for c in result.candidates] == [5]
+    # The failure is reported, never hidden as "no rows".
+    assert (result.matched, result.failed_terms) == (1, 1)
 
 
 def test_an_author_shortlist_keeps_only_that_author_and_counts_matches():
     finder = FakeFinder({"t": [row(1, "Hume, David"), row(2, "Smith, Adam")]})
     result = choose(finder, ingested=[1]).shortlist(["t"], set(), author="David Hume")
-    assert result == ([], 1)
+    assert result == Shortlist([], 1, 0)
 
 
 def test_terms_are_capped():

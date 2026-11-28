@@ -74,5 +74,6 @@ class InventQuestions:
             if judged.judgement is None or judged.judgement.verdict != "unserved":
                 continue
             counts["unserved"] += 1
-            counts[self.group_gaps.place(judged.record, min_score, origin="invented")] += 1
+            placed = self.group_gaps.place(judged.record, min_score, origin="invented")
+            counts["created" if placed == "created" else "assigned"] += 1
         return counts

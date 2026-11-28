@@ -8,10 +8,12 @@ In order, each step reading the state the previous one left:
 1. **Slots**: the daily limit, less today's growth books and the growth
    ingests still pending (a second cycle on the same day sees the first one's).
 2. **Demand**: each gap of the queue (user gaps first) gets a shortlist and a
-   choice. No candidate spends a book attempt (D-c). A user gap takes no slot.
+   choice. No candidate spends a book attempt (D-c); a book search that
+   failed (an outage) spends none and the gap waits. A user gap takes no slot.
 3. **Citation** (6.7.1), only when a slot is left and no counted book was
    launched: the most quoted author the acervo does not hold, by an author
-   search; an author Gutendex holds nothing of is skipped for good.
+   search; an author Gutendex holds nothing of is skipped for good (never
+   one whose search failed).
 4. **Inventor** (6.7.2): when citations gave nothing, or every
    `invent_every` cycles.
 
@@ -48,6 +50,21 @@ MAX_QUESTIONS_PER_GAP = 5
 MAX_QUOTES_PER_AUTHOR = 5
 
 _MAX_FAILURES_IN_A_ROW = 3
+
+
+class _LibrarianFailed(Exception):
+    """The librarian failed in a way that is not quota (a malformed reply, a
+    book outside the shortlist): the gap or author waits for the next cycle."""
+
+
+def _ask_librarian(call: Callable):
+    """Run one librarian step; quota, budget and cancellation rise as they are."""
+    try:
+        return call()
+    except (BudgetExhausted, AnnotatorUnavailable, JobCancelled):
+        raise
+    except Exception as exc:                                      # noqa: BLE001
+        raise _LibrarianFailed(str(exc)) from exc
 
 
 @dataclass
@@ -98,6 +115,9 @@ class GrowBooks:
             self.progress.detail(f"checking gap {attempt.gap_id} again")
             check = self.check_gap(attempt.gap_id, judge, budget, attempt.id)
             out["rechecked"] += 1
+            if check.get("budget_exhausted"):
+                # CheckGap deferred the attempt; the stage ends here (D-b).
+                raise BudgetExhausted("budget exhausted while checking gaps again")
             if check["outcome"] != "open":
                 continue
             # Read now: an earlier recheck may have settled this gap already.
@@ -120,37 +140,50 @@ class GrowBooks:
             if self.books.has_pending(gap.id) or (gap.origin != "user" and slots == 0):
                 self.progress.advance()
                 continue
-            questions = [q.record.question for q in self.gaps.questions(gap.id)]
-            questions = questions[:MAX_QUESTIONS_PER_GAP]
             try:
-                terms = self.choose_book.terms(librarian, budget, questions)
-                shortlist, _matched = self.choose_book.shortlist(
-                    terms, self.books.tried_for_gap(gap.id))
-                choice = self.choose_book.pick(librarian, budget, questions, shortlist)
-            except (BudgetExhausted, AnnotatorUnavailable, JobCancelled):
-                raise
-            except Exception as exc:                              # noqa: BLE001
-                log.warning("choosing a book for gap %s failed: %s", gap.id, exc)
+                outcome = self._grow_gap(gap, gs, librarian, budget, out)
+            except _LibrarianFailed as failure:
+                log.warning("choosing a book for gap %s failed: %s", gap.id, failure)
                 out["failed"] += 1
                 streak += 1
                 if streak >= _MAX_FAILURES_IN_A_ROW:
                     raise AnnotatorUnavailable(
                         f"{_MAX_FAILURES_IN_A_ROW} gaps in a row failed to choose a book "
-                        f"(last: gap {gap.id})") from exc
+                        f"(last: gap {gap.id})") from failure.__cause__
                 self.progress.advance()
                 continue
-            streak = 0
-            origin = book_origin_of(gap.origin)
-            if choice is None:
-                self._no_candidate(gap, origin, terms, gs, out)
-            else:
-                self.launch(choice, origin, gap.id, budget.cycle_id, questions)
-                out["launched"].append(choice.candidate.book_id)
-                if gap.origin != "user":
-                    slots -= 1
-                    counted = True
+            # A finder outage says nothing about the librarian: the streak stays.
+            if outcome != "unsearched":
+                streak = 0
+            if outcome == "launched" and gap.origin != "user":
+                slots -= 1
+                counted = True
             self.progress.advance()
         return slots, counted
+
+    def _grow_gap(self, gap: GapSummary, gs: GrowthSettings, librarian: Librarian,
+                  budget: LlmBudget, out: dict) -> str:
+        """`launched`, `no_candidate` or `unsearched` (the book search failed)."""
+        questions = [q.record.question for q in self.gaps.questions(gap.id)]
+        questions = questions[:MAX_QUESTIONS_PER_GAP]
+        tried = self.books.tried_for_gap(gap.id)
+        terms = _ask_librarian(lambda: self.choose_book.terms(librarian, budget, questions))
+        found = self.choose_book.shortlist(terms, tried)
+        if not found.candidates and found.failed_terms:
+            # An outage, not an empty Gutendex: no attempt spent, the gap waits.
+            log.warning("book search for gap %s failed for %d of %d terms",
+                        gap.id, found.failed_terms, len(terms))
+            out["failed"] += 1
+            return "unsearched"
+        choice = _ask_librarian(
+            lambda: self.choose_book.pick(librarian, budget, questions, found.candidates))
+        origin = book_origin_of(gap.origin)
+        if choice is None:
+            self._no_candidate(gap, origin, terms, gs, out)
+            return "no_candidate"
+        self.launch(choice, origin, gap.id, budget.cycle_id, questions)
+        out["launched"].append(choice.candidate.book_id)
+        return "launched"
 
     def _no_candidate(self, gap: GapSummary, origin: str, terms: list[str],
                       gs: GrowthSettings, out: dict) -> None:
@@ -170,21 +203,26 @@ class GrowBooks:
         for name, _quoted in authors:
             tried += 1
             self.progress.detail(f"a book by {name}")
-            shortlist, matched = self.choose_book.shortlist([name], set(), author=name)
-            if matched == 0:
+            found = self.choose_book.shortlist([name], set(), author=name)
+            if found.failed_terms and not found.candidates:
+                # An outage: never a permanent skip; the author is tried next cycle.
+                log.warning("book search for %s failed", name)
+                out["failed"] += 1
+                continue
+            if found.matched == 0:
                 self.citations.skip_author(concept_key(name), name, "no gutendex book")
                 continue
-            if not shortlist:
+            if not found.candidates:
                 continue
             questions = [f"Quoted as {name}: {q}"
                          for q in self.citations.quotes_of(name, MAX_QUOTES_PER_AUTHOR)]
             questions = questions or [f"A work by {name}"]
             try:
-                choice = self.choose_book.pick(librarian, budget, questions, shortlist)
-            except (BudgetExhausted, AnnotatorUnavailable, JobCancelled):
-                raise
-            except Exception as exc:                              # noqa: BLE001
-                log.warning("choosing a book by %s failed: %s", name, exc)
+                choice = _ask_librarian(
+                    lambda: self.choose_book.pick(librarian, budget, questions,
+                                                  found.candidates))
+            except _LibrarianFailed as failure:
+                log.warning("choosing a book by %s failed: %s", name, failure)
                 out["failed"] += 1
                 continue
             self.launch(choice, "citation", None, budget.cycle_id, questions)

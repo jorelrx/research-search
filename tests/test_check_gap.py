@@ -182,7 +182,8 @@ def test_the_budget_running_out_defers_the_check():
 
     out = use_case(GAP, judge, budget(0), ATTEMPT)
 
-    assert out == {"outcome": "deferred", "served": 0, "total": 3, "judged": 0}
+    assert out == {"outcome": "deferred", "served": 0, "total": 3, "judged": 0,
+                   "budget_exhausted": True}
     assert judge.calls == [] and log.judgements == []
     assert books.checked == [(ATTEMPT, "deferred", 0, 3)]
     assert gaps.states == []
@@ -196,7 +197,7 @@ def test_a_broken_rerun_defers_the_check_and_is_not_recorded_as_200():
 
     out = use_case(GAP, judge, budget(), ATTEMPT)
 
-    assert out["outcome"] == "deferred"
+    assert out["outcome"] == "deferred" and "budget_exhausted" not in out
     assert [r.status for r in log.records] == [503]   # stopped at the first broken rerun
     assert judge.calls == [] and log.judgements == []
     assert books.checked == [(ATTEMPT, "deferred", 0, 3)]

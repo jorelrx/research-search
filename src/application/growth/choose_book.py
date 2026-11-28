@@ -17,6 +17,17 @@ log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
+class Shortlist:
+    candidates: list[Candidate]
+    # Distinct rows matched before the exclusion (0 with an author: Gutendex
+    # holds nothing of theirs, unless a term failed).
+    matched: int
+    # Terms whose search raised: an outage says nothing about what Gutendex
+    # holds, so no caller may turn it into permanent state.
+    failed_terms: int = 0
+
+
+@dataclass(frozen=True)
 class Choice:
     candidate: Candidate
     reason: str
@@ -35,20 +46,22 @@ class ChooseBook:
         return set(exclude) | set(self.ingested()) | self.books.failed_books()
 
     def shortlist(self, terms: list[str], exclude: set[int],
-                  author: str | None = None) -> tuple[list[Candidate], int]:
-        """The ranked candidates, and how many distinct rows matched before
-        the exclusion (0 with an author: Gutendex holds nothing of theirs)."""
+                  author: str | None = None) -> Shortlist:
+        """The ranked candidates, how many distinct rows matched before the
+        exclusion, and how many terms failed to search."""
         found: dict[str, list[dict]] = {}
+        failed = 0
         for term in terms[:self.max_terms]:
             try:
                 rows = self.finder.find(term)
             except Exception as error:
                 log.warning("book search for %r failed: %s", term, error)
+                failed += 1
                 continue
             found[term] = by_author(rows, author) if author else rows
         matched = {row["id"] for rows in found.values() for row in rows}
         ranked = rank_candidates(found, self._excluded(exclude), self.max_candidates)
-        return ranked, len(matched)
+        return Shortlist(ranked, len(matched), failed)
 
     def terms(self, librarian: Librarian, budget: LlmBudget,
               questions: list[str]) -> list[str]:
