@@ -236,13 +236,31 @@ def test_a_transient_error_excludes_the_book_neither_for_good_nor_for_the_gap(re
     assert repos.has_pending(gap) is False
 
 
-def test_three_transient_errors_fail_a_book_for_every_gap(repos):
+def _error(repos, gap, book_id, reason, days_ago):
+    a = _attempt(repos, gap, book_id)
+    repos.finish_attempt(a, "error", reason)
+    with connect() as c:
+        c.execute("UPDATE growth_attempt SET finished_at = now() - make_interval(days => %s)"
+                  " WHERE id = %s", (days_ago, a))
+
+
+def test_ingest_errors_on_three_days_fail_a_book_for_every_gap(repos):
     first, second = _gap(), _gap()
-    for gap in (first, second):
-        repos.finish_attempt(_attempt(repos, gap, 990004), "error", "HTML unavailable")
+    _error(repos, first, 990004, "HTML unavailable", 2)
+    _error(repos, second, 990004, "HTML unavailable", 1)
     assert 990004 not in repos.failed_books()
-    repos.finish_attempt(_attempt(repos, first, 990004), "error", "HTML unavailable")
+    _error(repos, first, 990004, "HTML unavailable", 0)
     assert 990004 in repos.failed_books()
+
+
+def test_errors_on_one_day_or_by_hand_never_fail_a_book(repos):
+    gap = _gap()
+    for _ in range(3):
+        _error(repos, gap, 990005, "HTML unavailable", 0)
+    for days_ago in range(3):
+        _error(repos, gap, 990006, "ingest cancelled", days_ago)
+    failed = repos.failed_books()
+    assert 990005 not in failed and 990006 not in failed
 
 
 def test_a_book_counts_once_for_its_gap_whatever_the_reruns(repos):
@@ -283,6 +301,8 @@ def test_a_deferred_check_is_counted_and_deferred_out_leaves_unchecked(repos):
     repos.finish_attempt(a, "completed")
     repos.check_attempt(a, "deferred", 0, 3)
     repos.check_attempt(a, "deferred", 0, 3)
+    # Budget or quota: still unchecked, never counted toward deferred_out.
+    repos.check_attempt(a, "deferred", 0, 3, count_deferral=False)
     [got] = [x for x in repos.unchecked() if x.id == a]
     assert got.deferrals == 2
     repos.check_attempt(a, "deferred_out", 0, 3)

@@ -43,9 +43,12 @@ class FakeGaps:
 class FakeBooks:
     def __init__(self):
         self.checked = []
+        # Whether each check counted toward the attempt's deferrals.
+        self.counted = []
 
-    def check_attempt(self, attempt_id, outcome, served, total):
+    def check_attempt(self, attempt_id, outcome, served, total, count_deferral=True):
         self.checked.append((attempt_id, outcome, served, total))
+        self.counted.append(count_deferral)
 
 
 class FakeLog:
@@ -186,6 +189,7 @@ def test_the_budget_running_out_defers_the_check():
                    "budget_exhausted": True}
     assert judge.calls == [] and log.judgements == []
     assert books.checked == [(ATTEMPT, "deferred", 0, 3)]
+    assert books.counted == [False]     # quota never moves it toward deferred_out
     assert gaps.states == []
 
 
@@ -201,6 +205,7 @@ def test_a_broken_rerun_defers_the_check_and_is_not_recorded_as_200():
     assert [r.status for r in log.records] == [503]   # stopped at the first broken rerun
     assert judge.calls == [] and log.judgements == []
     assert books.checked == [(ATTEMPT, "deferred", 0, 3)]
+    assert books.counted == [True]
     assert gaps.states == []
 
 
@@ -213,6 +218,7 @@ def test_a_judge_failure_leaves_that_question_without_a_verdict():
 
     assert out == {"outcome": "deferred", "served": 1, "total": 3, "judged": 2}
     assert books.checked == [(ATTEMPT, "deferred", 1, 3)]
+    assert books.counted == [True]
 
 
 def test_a_quota_failure_defers_the_check_and_stops_the_job():
@@ -222,6 +228,7 @@ def test_a_quota_failure_defers_the_check_and_stops_the_job():
         use_case(GAP, FakeJudge(AnnotatorUnavailable("usage limit")), budget(), ATTEMPT)
 
     assert books.checked == [(ATTEMPT, "deferred", 0, 2)]
+    assert books.counted == [False]
 
 
 def test_settle_is_stuck_only_at_the_limit():

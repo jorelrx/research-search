@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from datetime import date
 
 from domain.annotation.anchor import concept_key
 from domain.thoughts.mind import author_name, same_thinker, unify_names
@@ -131,15 +133,38 @@ def failed_attempt_state(job_state: str | None, error: str) -> str:
     return "error"
 
 
-# Three transient errors of the same book, for any gaps: whatever the outage
-# was, the book stops being offered (a source that never answers for it).
+# The reasons an attempt ends `error` without its ingest job failing: a hand
+# cancellation, an ingest that never finished, a followup lost too often.
+INGEST_CANCELLED = "ingest cancelled"
+INGEST_UNFINISHED = "ingest did not finish"
+FOLLOWUP_LOST = "followup lost"
+
+# An ingest that failed transiently on this many distinct days (any gaps):
+# the book stops being offered (a source that never answers for it). One
+# outage, however many attempts it ends, is one day.
 MAX_TRANSIENT_ERRORS = 3
 
 
-def failed_for_good(failed: int, errors: int) -> bool:
-    """Whether a book with `failed` attempts failed by its own fault and
-    `errors` transient ones joins `failed_books` (excluded for every gap)."""
-    return failed > 0 or errors >= MAX_TRANSIENT_ERRORS
+def ingest_failure(error: str) -> bool:
+    """Whether an `error` attempt ended because its ingest job failed."""
+    return error not in (INGEST_CANCELLED, INGEST_UNFINISHED) \
+        and not error.startswith(FOLLOWUP_LOST)
+
+
+def failed_books_of(attempts: Iterable[tuple[int, str, str, date | None]]) -> set[int]:
+    """The books excluded for every gap, from `(book_id, state, error,
+    finished_day)` of the `failed` and `error` attempts: one `failed` (the
+    book's fault), or an ingest failure on `MAX_TRANSIENT_ERRORS` distinct
+    local days. Cancellations, unfinished ingests and lost followups never
+    count."""
+    failed: set[int] = set()
+    days: dict[int, set[date]] = {}
+    for book_id, state, error, day in attempts:
+        if state == "failed":
+            failed.add(book_id)
+        elif state == "error" and day is not None and ingest_failure(error or ""):
+            days.setdefault(book_id, set()).add(day)
+    return failed | {b for b, d in days.items() if len(d) >= MAX_TRANSIENT_ERRORS}
 
 
 # A gap check deferred this many times stops holding its gap: the attempt is

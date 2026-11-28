@@ -33,7 +33,8 @@ from application.growth.budget import LlmBudget
 from application.growth.check_gap import CheckGap
 from application.growth.choose_book import ChooseBook
 from application.growth.launch_ingest import LaunchIngest
-from domain.growth.books import Attempt, failed_attempt_state
+from domain.growth.books import (INGEST_CANCELLED, INGEST_UNFINISHED, Attempt,
+                                 failed_attempt_state)
 from domain.growth.budget import BudgetExhausted
 from domain.growth.ports import (GapStore, GrowthBooks, GrowthLedger, GrowthSettingsStore,
                                  Librarian, RelevanceJudge)
@@ -88,7 +89,7 @@ class GrowthFollowup:
         if job.state == JobState.FAILED:
             return self._failed(attempt, job, params)
         self.books.finish_attempt(attempt.id, failed_attempt_state(job.state, ""),
-                                  "ingest cancelled")
+                                  INGEST_CANCELLED)
         return {"attempt": attempt.id, "ingest": job.state}
 
     def _wait(self, attempt: Attempt, params: dict) -> dict:
@@ -99,7 +100,7 @@ class GrowthFollowup:
             self.books.attach_jobs(attempt.id, followup_job_id=followup_id)
             return {"waiting": True, "followup_job_id": followup_id}
         self.books.finish_attempt(attempt.id, failed_attempt_state(None, ""),
-                                  "ingest did not finish")
+                                  INGEST_UNFINISHED)
         return {"attempt": attempt.id, "ingest": "unfinished"}
 
     def _completed(self, attempt: Attempt, job: Job, params: dict) -> dict:

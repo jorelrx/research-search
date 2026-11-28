@@ -13,10 +13,13 @@ In order, each step reading the state the previous one left:
    unless that check has now been deferred `MAX_DEFERRALS` times: the
    attempt is checked `deferred_out` and the gap is no longer held (not
    settled either: a broken acervo says nothing about the gap).
+   Only a broken rerun or a judge failure that is not quota counts as a
+   deferral; running out of budget or quota never does.
 1. **Slots**: the daily limit, less today's growth books and the growth
    ingests still pending (a second cycle on the same day sees the first one's).
 2. **Demand**: each gap of the queue (user gaps first) gets a shortlist and a
-   choice. No candidate spends a book attempt (D-c); a book search that
+   choice. A gap at `max_book_attempts` gets none: it waits for a real check
+   and its settle (or the tune), never a book past the max. No candidate spends a book attempt (D-c); a book search that
    failed (an outage) spends none and the gap waits. A user gap takes no slot.
 3. **Citation** (6.7.1), only when a slot is left and no counted book was
    launched: the most quoted author the acervo does not hold, by an author
@@ -43,7 +46,8 @@ from application.growth.choose_book import ChooseBook
 from application.growth.invent_questions import InventQuestions
 from application.growth.launch_ingest import LaunchIngest
 from domain.annotation.anchor import concept_key
-from domain.growth.books import DEFERRED_OUT, Attempt, cited_authors, deferred_out
+from domain.growth.books import (DEFERRED_OUT, FOLLOWUP_LOST, Attempt, cited_authors,
+                                 deferred_out)
 from domain.growth.budget import BudgetExhausted
 from domain.growth.gaps import GapSummary
 from domain.growth.ports import (CitationSource, GapStore, GrowthBooks, GrowthLedger,
@@ -139,7 +143,7 @@ class GrowBooks:
         for attempt in self.books.orphans():
             if attempt.sweeps >= MAX_SWEEPS:
                 self.books.finish_attempt(attempt.id, "error",
-                                          f"followup lost {MAX_SWEEPS} times")
+                                          f"{FOLLOWUP_LOST} {MAX_SWEEPS} times")
                 continue
             self.progress.detail(f"following attempt {attempt.id} again")
             self.books.add_sweep(attempt.id)
@@ -158,7 +162,8 @@ class GrowBooks:
                 # CheckGap deferred the attempt; the stage ends here (D-b).
                 raise BudgetExhausted("budget exhausted while checking gaps again")
             if check["outcome"] == "deferred":
-                # CheckGap has just counted this deferral on the attempt.
+                # CheckGap has just counted this deferral on the attempt: a
+                # budget deferral raised above, and quota raises out of it.
                 if deferred_out(attempt.deferrals + 1):
                     self.books.check_attempt(attempt.id, DEFERRED_OUT, check["served"],
                                              check["total"])
@@ -186,7 +191,8 @@ class GrowBooks:
         streak = 0
         for gap in queue:
             self.progress.detail(gap.label[:60])
-            if gap.id in deferred or self.books.has_pending(gap.id) \
+            if gap.id in deferred or gap.book_attempts >= gs.max_book_attempts \
+                    or self.books.has_pending(gap.id) \
                     or (gap.origin != "user" and slots == 0):
                 self.progress.advance()
                 continue

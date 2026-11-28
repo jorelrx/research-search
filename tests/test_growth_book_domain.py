@@ -1,10 +1,11 @@
-from datetime import datetime
+from datetime import date, datetime
 
 import pytest
 
-from domain.growth.books import (DEFERRED_OUT, MAX_DEFERRALS, MAX_TRANSIENT_ERRORS,
+from domain.growth.books import (DEFERRED_OUT, FOLLOWUP_LOST, INGEST_CANCELLED,
+                                 INGEST_UNFINISHED, MAX_DEFERRALS, MAX_TRANSIENT_ERRORS,
                                  by_author, candidate_from_row, cited_authors,
-                                 deferred_out, failed_for_good, rank_candidates)
+                                 deferred_out, failed_books_of, rank_candidates)
 from domain.growth.gaps import GapSummary, closure_outcome, gap_priority, wide_pool
 from domain.growth.records import (BOOK_ORIGINS, GAP_ORIGINS, LLM_ROLES, SEARCH_ORIGINS,
                                    TRAFFIC_ORIGINS, book_origin_of)
@@ -88,14 +89,37 @@ def test_phase_two_settings_defaults_and_validation():
     assert len(bad.validate(("codex", "lm-studio", "claude"))) == 7
 
 
-@pytest.mark.parametrize("failed,errors,excluded", [
-    (1, 0, True), (0, 2, False), (0, 3, True), (0, 0, False), (2, 5, True)])
-def test_a_book_is_failed_for_good_by_its_fault_or_by_three_transient_errors(
-        failed, errors, excluded):
-    """One `failed` attempt is the book's fault; a transient `error` says
-    nothing about the book, but three of them (any gap) stop offering it."""
+D1, D2, D3 = date(2026, 11, 26), date(2026, 11, 27), date(2026, 11, 28)
+OUTAGE = "HTML unavailable: 503"
+
+
+def test_one_failed_attempt_fails_the_book():
+    assert failed_books_of([(7, "failed", "coverage 40.0% below 90%", D1)]) == {7}
+
+
+def test_three_ingest_errors_on_three_days_fail_the_book():
+    """A transient `error` says nothing about the book, but an ingest that
+    failed on three distinct days (any gap) stops offering it."""
     assert MAX_TRANSIENT_ERRORS == 3
-    assert failed_for_good(failed, errors) is excluded
+    rows = [(7, "error", OUTAGE, d) for d in (D1, D2, D3)]
+    assert failed_books_of(rows) == {7}
+    assert failed_books_of(rows[:2]) == set()
+
+
+def test_three_ingest_errors_on_one_day_are_one_outage():
+    assert failed_books_of([(7, "error", OUTAGE, D1)] * 3) == set()
+
+
+@pytest.mark.parametrize("reason", [INGEST_CANCELLED, INGEST_UNFINISHED,
+                                    f"{FOLLOWUP_LOST} 3 times"])
+def test_errors_not_from_a_failed_ingest_never_fail_the_book(reason):
+    """A hand cancellation, an ingest that never finished, a lost followup:
+    none is the ingest failing, so none counts."""
+    assert failed_books_of([(7, "error", reason, d) for d in (D1, D2, D3)]) == set()
+
+
+def test_an_error_without_a_finish_day_is_not_counted():
+    assert failed_books_of([(7, "error", OUTAGE, None)] * 3) == set()
 
 
 @pytest.mark.parametrize("deferrals,out", [(1, False), (2, False), (3, True), (4, True)])

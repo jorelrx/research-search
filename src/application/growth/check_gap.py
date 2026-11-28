@@ -8,7 +8,8 @@ the before and after. The loop stops as soon as `closure_outcome` decides.
 `deferred` means "check again next cycle": the budget ran out, a rerun was
 broken (the 503 rule: the acervo is unwell, which says nothing about the gap),
 or too few questions got a verdict to decide. The attempt then stays unchecked
-(`GrowthBooks.check_attempt` with `deferred`).
+(`GrowthBooks.check_attempt` with `deferred`). Only the broken rerun and the
+missing verdicts count toward `deferred_out`; budget and quota never do.
 """
 from __future__ import annotations
 
@@ -81,13 +82,15 @@ class CheckGap:
                     unserved += 1
                 outcome = closure_outcome(served, unserved, total)
         except (AnnotatorUnavailable, JobCancelled):
-            self.books.check_attempt(attempt_id, "deferred", served, total)
+            self.books.check_attempt(attempt_id, "deferred", served, total,
+                                     count_deferral=False)
             raise
         if broken or outcome is None:
             outcome = "deferred"
         if outcome == "closed":
             self.gaps.set_state(gap_id, "closed")
-        self.books.check_attempt(attempt_id, outcome, served, total)
+        self.books.check_attempt(attempt_id, outcome, served, total,
+                                 count_deferral=not exhausted)
         out = {"outcome": outcome, "served": served, "total": total, "judged": judged}
         if exhausted:
             out["budget_exhausted"] = True

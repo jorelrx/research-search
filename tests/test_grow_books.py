@@ -605,7 +605,8 @@ def test_an_orphan_attempt_gets_its_followup_again_before_any_check() -> None:
 
     assert w.launch.followed == [7] and w.books.swept == [7]
     # Counted before the enqueue, so a crash in between still spends a sweep.
-    assert w.events.index(("sweep", 7)) < w.events.index(("follow again", 7))         < w.events.index(("check", 4))
+    order = [w.events.index(e) for e in (("sweep", 7), ("follow again", 7), ("check", 4))]
+    assert order == sorted(order)
     assert out["swept"] == 1
     assert w.books.finished == []
 
@@ -639,3 +640,32 @@ def test_a_check_deferred_for_the_second_time_still_holds_its_gap() -> None:
 
     assert w.books.checked == [] and w.launch.calls == []
     assert out["deferred_out"] == []
+
+
+@pytest.mark.parametrize("sweeps", [1, 2])
+def test_an_orphan_below_the_sweep_limit_is_followed_again(sweeps) -> None:
+    w = World(orphans=[orphan(sweeps=sweeps)])
+    out = w.grow()
+
+    assert w.launch.followed == [7] and w.books.swept == [7]
+    assert w.books.finished == [] and out["swept"] == 1
+
+
+def test_a_gap_at_its_book_limit_gets_no_book() -> None:
+    """It waits for a real check, a settle, or the tune: never a book past the max."""
+    w = World(queue=[gap(4, book_attempts=3), gap(6)], questions={6: ["what of six?"]})
+    out = w.grow(GrowthSettings(daily_limit=2, max_book_attempts=3))
+
+    assert [c[2] for c in w.launch.calls] == [6]
+    assert [e for e in w.events if e[0] == "terms"] == [("terms", ("what of six?",))]
+    assert w.books.started == [] and out["no_candidate"] == []
+
+
+def test_deferred_out_does_not_release_a_gap_at_its_book_limit() -> None:
+    w = World(queue=[gap(4, book_attempts=3)], check_outcome="deferred",
+              unchecked=[Attempt(4, 11, "demand", "completed", id=9, deferrals=2)])
+    out = w.grow(GrowthSettings(daily_limit=1, max_book_attempts=3))
+
+    assert w.books.checked == [(9, "deferred_out", 0, 1)]
+    assert out["deferred_out"] == [4]
+    assert w.launch.calls == [] and out["stuck"] == []

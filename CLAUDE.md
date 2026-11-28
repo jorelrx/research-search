@@ -1051,9 +1051,12 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   ingeridos, os já tentados para a lacuna (fora as tentativas `error`, que
   são transitórias), **os de ingest que falhou por causa do livro para
   qualquer lacuna** (D-g, `GrowthBooks.failed_books`: a recusa de cobertura se
-  repetiria; também o livro com **3 tentativas `error`**, de qualquer lacuna —
-  `domain.growth.books.failed_for_good`, `MAX_TRANSIENT_ERRORS`) e os que uma tentativa viva de qualquer lacuna ainda está
-  trazendo (`GrowthBooks.pending_books`), ordenados por quantos termos os
+  repetiria; também o livro cujo **ingest falhou de forma transitória em 3
+  dias distintos** (data local, qualquer lacuna — `failed_books_of` e
+  `MAX_TRANSIENT_ERRORS`, `domain.growth.books`): uma queda só, por mais
+  tentativas que termine, é um dia, e `error` por cancelamento à mão,
+  ingest que não terminou ou followup perdido nunca conta) e os que uma
+  tentativa viva de qualquer lacuna ainda está trazendo (`GrowthBooks.pending_books`), ordenados por quantos termos os
   acharam e depois `download_count`; os 10 primeiros vão a
   `choose(questions, candidates)`, que devolve `book_id` e uma linha de motivo. **Um candidato só é escolhido sem
   chamar o modelo** (`reason = "only candidate"`, D-f); um `book_id` fora da
@@ -1072,7 +1075,9 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   O mesmo vale para o ingest: um HTML que não baixou (`HTML unavailable`, o
   que uma queda levanta) termina a tentativa `error`, nunca `failed` (ver o
   par `ingest` + `growth_followup` abaixo), então o livro não entra em
-  `failed_books` e nenhum candidato é queimado durante a queda.
+  `failed_books` e nenhum candidato é queimado durante a queda — salvo um
+  ingest que falha assim em 3 dias distintos (acima): uma fonte que nunca
+  responde por aquele livro, não uma queda.
 - **`5/5 grow`** (`GrowBooks`), cada passo lendo o que o anterior deixou:
   0. **followups perdidos, depois conferências adiadas** (D-h). Tentativa
      `pending` com ingest e followup já terminados (o followup cancelado à
@@ -1084,17 +1089,22 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
      escolher livro; lacuna ainda aberta depois disso é assentada (`stuck` em
      `max_book_attempts`); **lacuna cuja conferência foi adiada de novo não
      recebe livro novo neste ciclo** (o livro que já entrou pode fechá-la),
-     salvo na terceira vez (`growth_attempt.deferrals`, contado por
-     `check_attempt(..., 'deferred')`, `MAX_DEFERRALS`): a tentativa é
-     conferida `deferred_out`, sai de `unchecked()`, a lacuna vai para
-     `deferred_out` no resultado e pode receber livro — sem ser assentada
-     (um acervo quebrado não diz nada da lacuna);
+     salvo na terceira vez (`growth_attempt.deferrals`, `MAX_DEFERRALS`;
+     só conta o adiamento por re-execução quebrada ou por falha do juiz que
+     não é cota — orçamento esgotado e `AnnotatorUnavailable` não contam,
+     `check_attempt(..., count_deferral=False)`): a tentativa é conferida
+     `deferred_out`, sai de `unchecked()`, a lacuna vai para `deferred_out`
+     no resultado e pode receber livro — sem ser assentada (um acervo
+     quebrado não diz nada da lacuna), e só abaixo de `max_book_attempts`;
   1. **vagas**: `daily_limit` menos os livros de crescimento de hoje menos os
      ingests de crescimento ainda pendentes (`pending_counted`, inclusive o
      ingest concluído que espera o seu followup);
   2. **demanda**: cada lacuna da fila (`GapStore.queue`: `diagnosed` +
      `missing`, na ordem de prioridade) recebe termos, lista e escolha; lacuna
-     com tentativa pendente é pulada; **lacuna do usuário não ocupa vaga**;
+     com tentativa pendente é pulada, e **lacuna com `book_attempts >=
+     max_book_attempts` nunca recebe livro** (espera uma conferência de
+     verdade e o assentamento, ou o ajuste da Fase 3); **lacuna do usuário
+     não ocupa vaga**;
   3. **citação** (6.7.1), só com vaga sobrando e nenhum livro contado lançado;
   4. **inventor** (6.7.2), quando a citação não rendeu nada ou a cada
      `invent_every` ciclos (`growth_state(cycles, last_invented)`, D-i). Uma

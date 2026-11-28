@@ -7,7 +7,7 @@ from datetime import date
 
 from psycopg.types.json import Jsonb
 
-from domain.growth.books import Attempt, Candidate, failed_for_good
+from domain.growth.books import Attempt, Candidate, failed_books_of
 from infrastructure.persistence.postgres.connection import connect
 
 _COLUMNS = ("id", "gap_id", "book_id", "origin", "state", "reason", "shortlist", "questions",
@@ -71,13 +71,14 @@ class GrowthBookRepository:
                 "UPDATE growth_attempt SET state = %s, error = %s, finished_at = now()"
                 " WHERE id = %s", (state, error, attempt_id))
 
-    def check_attempt(self, attempt_id: int, outcome: str, served: int, total: int) -> None:
+    def check_attempt(self, attempt_id: int, outcome: str, served: int, total: int,
+                      count_deferral: bool = True) -> None:
+        counts = outcome == "deferred" and count_deferral
         with connect() as connection:
             connection.execute(
                 "UPDATE growth_attempt SET outcome = %s, served = %s, total = %s,"
-                " checked = (%s <> 'deferred'),"
-                " deferrals = deferrals + (%s = 'deferred')::int WHERE id = %s",
-                (outcome, served, total, outcome, outcome, attempt_id))
+                " checked = (%s <> 'deferred'), deferrals = deferrals + %s WHERE id = %s",
+                (outcome, served, total, outcome, int(counts), attempt_id))
 
     def attempt(self, attempt_id: int) -> Attempt | None:
         with connect() as connection:
@@ -129,14 +130,14 @@ class GrowthBookRepository:
 
     def failed_books(self) -> set[int]:
         """The books whose ingest failed because of the book (`failed`), or
-        transiently too many times (`error`, any gap): `failed_for_good`."""
+        failed transiently on three local days (`failed_books_of`)."""
         with connect() as connection:
             rows = connection.execute(
-                "SELECT book_id, count(*) FILTER (WHERE state = 'failed'),"
-                " count(*) FILTER (WHERE state = 'error') FROM growth_attempt"
-                " WHERE state IN ('failed', 'error') AND book_id IS NOT NULL"
-                " GROUP BY book_id").fetchall()
-        return {r[0] for r in rows if failed_for_good(r[1], r[2])}
+                "SELECT book_id, state, error, finished_at FROM growth_attempt"
+                " WHERE state IN ('failed', 'error') AND book_id IS NOT NULL").fetchall()
+        # The day is the process's local one, like `completed_day`.
+        return failed_books_of((r[0], r[1], r[2], r[3].astimezone().date() if r[3] else None)
+                               for r in rows)
 
     def pending_books(self) -> set[int]:
         """The books of live attempts, any origin: none is a candidate again."""
