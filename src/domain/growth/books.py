@@ -102,6 +102,10 @@ class Attempt:
     # launched: only then does an ingest that ends `skipped` mean the book came
     # in another way (D-j), and not this ingest finishing after a restart.
     preexisting: bool = False
+    # Followups the cycle's step 0 queued again after this attempt's was lost.
+    sweeps: int = 0
+    # Times its gap check came back `deferred`.
+    deferrals: int = 0
 
 
 # What `IngestBook` raises when the book itself is the cause, as the worker
@@ -125,3 +129,24 @@ def failed_attempt_state(job_state: str | None, error: str) -> str:
     if job_state == "failed" and any(p.search(error or "") for p in _BOOK_CAUSED):
         return "failed"
     return "error"
+
+
+# Three transient errors of the same book, for any gaps: whatever the outage
+# was, the book stops being offered (a source that never answers for it).
+MAX_TRANSIENT_ERRORS = 3
+
+
+def failed_for_good(failed: int, errors: int) -> bool:
+    """Whether a book with `failed` attempts failed by its own fault and
+    `errors` transient ones joins `failed_books` (excluded for every gap)."""
+    return failed > 0 or errors >= MAX_TRANSIENT_ERRORS
+
+
+# A gap check deferred this many times stops holding its gap: the attempt is
+# checked as `DEFERRED_OUT` and the gap may get another book.
+MAX_DEFERRALS = 3
+DEFERRED_OUT = "deferred_out"
+
+
+def deferred_out(deferrals: int) -> bool:
+    return deferrals >= MAX_DEFERRALS

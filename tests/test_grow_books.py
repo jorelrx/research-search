@@ -10,7 +10,7 @@ import pytest
 from application.growth.budget import LlmBudget
 from application.growth.check_gap import CheckGap
 from application.growth.choose_book import ChooseBook
-from application.growth.grow_books import MAX_AUTHORS_PER_CYCLE, GrowBooks
+from application.growth.grow_books import MAX_AUTHORS_PER_CYCLE, MAX_SWEEPS, GrowBooks
 from domain.growth.books import Attempt
 from domain.growth.budget import BudgetExhausted
 from domain.growth.gaps import GapQuestion, GapSummary
@@ -63,13 +63,30 @@ class FakeGaps:
 
 
 class FakeBooks:
-    def __init__(self, unchecked=(), pending=(), counted_today=0, pending_counted=0):
+    def __init__(self, unchecked=(), pending=(), counted_today=0, pending_counted=0,
+                 orphans=(), events=None):
         self._unchecked = list(unchecked)
         self._pending = set(pending)
         self._counted_today = counted_today
         self._pending_counted = pending_counted
+        self._orphans = list(orphans)
+        self.events = events if events is not None else []
         self.started = []
         self.counted_days = []
+        self.swept, self.finished, self.checked = [], [], []
+
+    def orphans(self):
+        return list(self._orphans)
+
+    def add_sweep(self, attempt_id):
+        self.events.append(("sweep", attempt_id))
+        self.swept.append(attempt_id)
+
+    def finish_attempt(self, attempt_id, state, error=""):
+        self.finished.append((attempt_id, state, error))
+
+    def check_attempt(self, attempt_id, outcome, served, total):
+        self.checked.append((attempt_id, outcome, served, total))
 
     def unchecked(self):
         return list(self._unchecked)
@@ -140,8 +157,15 @@ class FakeLibrarian:
 
 
 class FakeLaunch:
-    def __init__(self):
+    def __init__(self, events=None):
         self.calls = []
+        self.followed = []
+        self.events = events if events is not None else []
+
+    def follow_again(self, attempt):
+        self.events.append(("follow again", attempt.id))
+        self.followed.append(attempt.id)
+        return f"f{len(self.followed)}"
 
     def __call__(self, choice, origin, gap_id, cycle_id, questions, chain=0):
         self.calls.append((choice.candidate.book_id, origin, gap_id, cycle_id, list(questions)))
@@ -227,13 +251,14 @@ class World:
     def __init__(self, *, queue=(), questions=None, rows=None, unchecked=(), pending=(),
                  counted_today=0, pending_counted=0, citations=None, last_invented=10,
                  librarian_choose=None, librarian_terms=("virtue", "ethics"),
-                 check_outcome="open", invent_raises=None, failing=()):
+                 check_outcome="open", invent_raises=None, failing=(), orphans=()):
         self.events: list = []
         self.gaps = FakeGaps(self.events, queue, questions)
-        self.books = FakeBooks(unchecked, pending, counted_today, pending_counted)
+        self.books = FakeBooks(unchecked, pending, counted_today, pending_counted, orphans,
+                               self.events)
         self.finder = FakeFinder(rows if rows is not None else {"virtue": [row(11)]}, failing)
         self.choose_book = ChooseBook(self.finder, lambda: [], self.books)
-        self.launch = FakeLaunch()
+        self.launch = FakeLaunch(self.events)
         self.check_gap = FakeCheckGap(self.gaps, self.events, check_outcome)
         self.citations = citations or FakeCitations()
         self.invent = FakeInvent(invent_raises)
@@ -496,8 +521,8 @@ def test_quota_and_cancellation_in_the_inventor_rise(exc) -> None:
 def test_without_budget_exhaustion_there_is_no_flag() -> None:
     out = World(last_invented=10).grow(cycle_number=10)
     assert "budget_exhausted" not in out
-    assert set(out) == {"rechecked", "launched", "no_candidate", "stuck", "failed",
-                        "citation", "invented"}
+    assert set(out) == {"swept", "rechecked", "deferred_out", "launched", "no_candidate",
+                        "stuck", "failed", "citation", "invented"}
 
 
 # A finder outage never manufactures permanent state (review round 1).
@@ -563,3 +588,54 @@ def test_a_recheck_that_ran_out_of_budget_ends_the_stage() -> None:
     assert not any(e[0] == "terms" for e in w.events)
     assert w.launch.calls == [] and w.invent.calls == []
     assert w.citations.consulted is False
+
+
+# An attempt whose followup was lost (cancelled by hand, failed) holds no slot
+# and would stay `pending` for ever: step 0 sweeps it first.
+
+def orphan(attempt_id=7, gap_id=4, sweeps=0):
+    return Attempt(gap_id, 11, "demand", "pending", id=attempt_id, cycle_id="old",
+                   ingest_job_id="i7", followup_job_id="f7", sweeps=sweeps)
+
+
+def test_an_orphan_attempt_gets_its_followup_again_before_any_check() -> None:
+    w = World(queue=[gap(6)], orphans=[orphan()],
+              unchecked=[Attempt(4, 12, "demand", "completed", id=9)])
+    out = w.grow()
+
+    assert w.launch.followed == [7] and w.books.swept == [7]
+    # Counted before the enqueue, so a crash in between still spends a sweep.
+    assert w.events.index(("sweep", 7)) < w.events.index(("follow again", 7))         < w.events.index(("check", 4))
+    assert out["swept"] == 1
+    assert w.books.finished == []
+
+
+def test_an_orphan_swept_three_times_ends_as_an_error() -> None:
+    w = World(orphans=[orphan(sweeps=MAX_SWEEPS)])
+    out = w.grow()
+
+    assert MAX_SWEEPS == 3
+    assert w.launch.followed == [] and w.books.swept == []
+    assert w.books.finished == [(7, "error", "followup lost 3 times")]
+    assert out["swept"] == 0
+
+
+def test_a_check_deferred_for_the_third_time_no_longer_holds_its_gap() -> None:
+    """Twice deferred already (the followup's check, one recheck): the third
+    deferral takes the attempt out of `unchecked()` and the gap may get a book."""
+    w = World(queue=[gap(4)], check_outcome="deferred",
+              unchecked=[Attempt(4, 11, "demand", "completed", id=9, deferrals=2)])
+    out = w.grow(GrowthSettings(daily_limit=1))
+
+    assert w.books.checked == [(9, "deferred_out", 0, 1)]
+    assert [c[2] for c in w.launch.calls] == [4]
+    assert out["deferred_out"] == [4] and out["stuck"] == []
+
+
+def test_a_check_deferred_for_the_second_time_still_holds_its_gap() -> None:
+    w = World(queue=[gap(4)], check_outcome="deferred",
+              unchecked=[Attempt(4, 11, "demand", "completed", id=9, deferrals=1)])
+    out = w.grow(GrowthSettings(daily_limit=1))
+
+    assert w.books.checked == [] and w.launch.calls == []
+    assert out["deferred_out"] == []

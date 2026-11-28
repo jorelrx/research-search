@@ -1051,7 +1051,8 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   ingeridos, os já tentados para a lacuna (fora as tentativas `error`, que
   são transitórias), **os de ingest que falhou por causa do livro para
   qualquer lacuna** (D-g, `GrowthBooks.failed_books`: a recusa de cobertura se
-  repetiria) e os que uma tentativa viva de qualquer lacuna ainda está
+  repetiria; também o livro com **3 tentativas `error`**, de qualquer lacuna —
+  `domain.growth.books.failed_for_good`, `MAX_TRANSIENT_ERRORS`) e os que uma tentativa viva de qualquer lacuna ainda está
   trazendo (`GrowthBooks.pending_books`), ordenados por quantos termos os
   acharam e depois `download_count`; os 10 primeiros vão a
   `choose(questions, candidates)`, que devolve `book_id` e uma linha de motivo. **Um candidato só é escolhido sem
@@ -1073,11 +1074,21 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   par `ingest` + `growth_followup` abaixo), então o livro não entra em
   `failed_books` e nenhum candidato é queimado durante a queda.
 - **`5/5 grow`** (`GrowBooks`), cada passo lendo o que o anterior deixou:
-  0. **conferências adiadas** (D-h): toda tentativa `completed` com
-     `checked = false` é conferida de novo antes de escolher livro; lacuna
-     ainda aberta depois disso é assentada (`stuck` em `max_book_attempts`);
-     **lacuna cuja conferência foi adiada de novo não recebe livro novo neste
-     ciclo** (o livro que já entrou pode fechá-la);
+  0. **followups perdidos, depois conferências adiadas** (D-h). Tentativa
+     `pending` com ingest e followup já terminados (o followup cancelado à
+     mão ou falhado, `GrowthBooks.orphans`) ganha um `growth_followup` novo
+     com os params do perdido (`LaunchIngest.follow_again`), no máximo
+     `MAX_SWEEPS = 3` vezes (`growth_attempt.sweeps`), depois termina `error`
+     (`followup lost 3 times`); o resultado conta `swept`. Depois, toda
+     tentativa `completed` com `checked = false` é conferida de novo antes de
+     escolher livro; lacuna ainda aberta depois disso é assentada (`stuck` em
+     `max_book_attempts`); **lacuna cuja conferência foi adiada de novo não
+     recebe livro novo neste ciclo** (o livro que já entrou pode fechá-la),
+     salvo na terceira vez (`growth_attempt.deferrals`, contado por
+     `check_attempt(..., 'deferred')`, `MAX_DEFERRALS`): a tentativa é
+     conferida `deferred_out`, sai de `unchecked()`, a lacuna vai para
+     `deferred_out` no resultado e pode receber livro — sem ser assentada
+     (um acervo quebrado não diz nada da lacuna);
   1. **vagas**: `daily_limit` menos os livros de crescimento de hoje menos os
      ingests de crescimento ainda pendentes (`pending_counted`, inclusive o
      ingest concluído que espera o seu followup);
@@ -1104,8 +1115,11 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   worker é um só e `claim_next` ordena por `created_at`, então o followup roda
   depois do seu ingest. `GrowthFollowup` (`application/growth/followup.py`,
   etapa `1/1 follow up`) lê o estado terminal do ingest:
-  - `completed`: tentativa `completed`, livro gravado em `growth_book` e lacuna
-    conferida; ainda aberta, é assentada. Livro do usuário cuja etapa 7 teve
+  - `completed`: livro gravado em `growth_book` e contado na lacuna, **depois**
+    tentativa `completed` (um restart no meio roda o followup de novo: o
+    `growth_book` é `ON CONFLICT DO NOTHING` e `add_book_attempt(gap_id,
+    attempt_id)` conta a tentativa uma vez só, `growth_attempt.counted` na
+    mesma transação), e a lacuna conferida; ainda aberta, é assentada. Livro do usuário cuja etapa 7 teve
     fragmentos falhados entra `pending`, não `annotated` (a regra do
     `growth_mind`). **Ingest `skipped`** é D-j (o livro entrou por outro
     caminho: tentativa `completed` sem `growth_book`, sem `add_book_attempt`,
@@ -1206,8 +1220,9 @@ chama modelo; juiz, bibliotecário e inventor só rodam dentro de jobs.
   `growth_book(book_id, origin, gap_id, attempt_id, completed_day,
   mind_phase)` com `origin <> 'user'` e `completed_day` = hoje (data local),
   **mais** os ingests de crescimento ainda pendentes (tentativa `pending` cujo
-  ingest não falhou nem foi cancelado — um ingest concluído que espera o seu
-  followup ainda conta): um `POST /growth/run` e o ciclo do relógio no
+  ingest **ou** followup — o último que `attach_jobs` gravou — está `queued`
+  ou `running`: um ingest concluído que espera o seu followup ainda conta; um
+  cujo followup foi cancelado à mão não conta e é varrido no passo 0): um `POST /growth/run` e o ciclo do relógio no
   mesmo dia não passam do limite. O mesmo critério de "viva" vale para
   `has_pending` e `pending_books`. `origin ∈ demand|citation|invented|user`.
   O livro do usuário não conta, nem um ingest que falhou, nem um `skipped`.

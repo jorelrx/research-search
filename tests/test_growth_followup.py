@@ -50,15 +50,19 @@ class FakeJobs:
 
 
 class FakeBooks:
-    def __init__(self, attempt=None, tried=(11,)):
+    def __init__(self, attempt=None, tried=(11,), crash_on_finish=False):
         self._attempt = attempt
         self._tried = set(tried)
+        self.crash_on_finish = crash_on_finish
         self.finished, self.recorded, self.attached, self.started = [], [], [], []
 
     def attempt(self, attempt_id):
         return self._attempt
 
     def finish_attempt(self, attempt_id, state, error=""):
+        if self.crash_on_finish:
+            self.crash_on_finish = False
+            raise RuntimeError("restart")
         self.finished.append((attempt_id, state, error))
         if self._attempt is not None:
             self._attempt = replace(self._attempt, state=state, error=error)
@@ -84,12 +88,17 @@ class FakeBooks:
 
 
 class FakeGaps:
+    """Counts an attempt once, as `GapRepository.add_book_attempt` does when
+    given the attempt; `calls` keeps every call."""
+
     def __init__(self, attempts=1):
         self.attempts = attempts
-        self.added = []
+        self.added, self.calls = [], []
 
-    def add_book_attempt(self, gap_id):
-        self.added.append(gap_id)
+    def add_book_attempt(self, gap_id, attempt_id=None):
+        self.calls.append((gap_id, attempt_id))
+        if attempt_id is None or (gap_id, attempt_id) not in self.calls[:-1]:
+            self.added.append(gap_id)
         return self.attempts
 
 
@@ -434,3 +443,22 @@ def test_the_followup_owns_one_stage():
     assert STAGES == ("1/1 follow up",)
     assert progress.calls == [("plan", ["1/1 follow up"]), ("begin", "1/1 follow up"),
                               ("end",)]
+
+
+def test_a_restart_before_the_attempt_finishes_counts_the_book_once():
+    """The book and the gap's attempt are written before the attempt leaves
+    `pending`: a restart in between runs the followup again, which writes
+    them again (the book row is ON CONFLICT DO NOTHING, the count is guarded
+    by the attempt) and then finishes."""
+    books, gaps = FakeBooks(attempt(), crash_on_finish=True), FakeGaps(attempts=1)
+    use_case, _ = followup(ingest("completed", {}), books, gaps)
+
+    with pytest.raises(RuntimeError, match="restart"):
+        use_case(params())
+    assert books.recorded == [(11, "demand", 4, 1, TODAY, "pending")]
+    assert gaps.calls == [(4, 1)] and books.finished == []
+
+    use_case(params())
+
+    assert gaps.calls == [(4, 1), (4, 1)] and gaps.added == [4]
+    assert books.finished == [(1, "completed", "")]

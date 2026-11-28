@@ -745,6 +745,13 @@ CREATE TABLE IF NOT EXISTS growth_attempt (
 -- Whether the book was already `completed` at launch: only then is an ingest
 -- that ends `skipped` a book that came in another way (D-j).
 ALTER TABLE growth_attempt ADD COLUMN IF NOT EXISTS preexisting BOOLEAN NOT NULL DEFAULT false;
+-- Whether the gap's `book_attempts` already counts this attempt: a followup
+-- run again after a restart does not count it twice.
+ALTER TABLE growth_attempt ADD COLUMN IF NOT EXISTS counted BOOLEAN NOT NULL DEFAULT false;
+-- Followups the cycle re-enqueued after this attempt's was lost (at most 3).
+ALTER TABLE growth_attempt ADD COLUMN IF NOT EXISTS sweeps INTEGER NOT NULL DEFAULT 0;
+-- Times the gap check came back `deferred` (3 ⇒ `deferred_out`).
+ALTER TABLE growth_attempt ADD COLUMN IF NOT EXISTS deferrals INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS growth_attempt_gap ON growth_attempt (gap_id);
 CREATE INDEX IF NOT EXISTS growth_attempt_state ON growth_attempt (state);
 

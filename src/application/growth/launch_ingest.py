@@ -1,4 +1,5 @@
-"""Record an attempt and queue its ingest, then the follow-up that watches it."""
+"""Record an attempt and queue its ingest, then the follow-up that watches it
+(and queue that follow-up again when it was lost)."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -32,3 +33,16 @@ class LaunchIngest:
             "cycle_id": cycle_id, "waits": 0, "chain": chain})
         self.books.attach_jobs(attempt_id, ingest_id, followup_id)
         return attempt_id
+
+    def follow_again(self, attempt: Attempt) -> str:
+        """Queue a new followup for an attempt whose followup was lost
+        (cancelled by hand, failed): the lost one's params when the job is
+        still there (its `chain`), else the attempt's; `waits` from zero.
+        The followup acts only on a pending attempt, so a spare one is harmless."""
+        lost = self.jobs.get(attempt.followup_job_id) if attempt.followup_job_id else None
+        params = dict(lost.params) if lost is not None and lost.params else {"chain": 0}
+        params.update(ingest_job_id=attempt.ingest_job_id, attempt_id=attempt.id,
+                      cycle_id=params.get("cycle_id") or attempt.cycle_id, waits=0)
+        followup_id = self.jobs.enqueue(JobKind.GROWTH_FOLLOWUP, attempt.book_id, params)
+        self.books.attach_jobs(attempt.id, followup_job_id=followup_id)
+        return followup_id

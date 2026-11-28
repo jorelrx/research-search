@@ -2,8 +2,9 @@ from datetime import datetime
 
 import pytest
 
-from domain.growth.books import (by_author, candidate_from_row, cited_authors,
-                                 rank_candidates)
+from domain.growth.books import (DEFERRED_OUT, MAX_DEFERRALS, MAX_TRANSIENT_ERRORS,
+                                 by_author, candidate_from_row, cited_authors,
+                                 deferred_out, failed_for_good, rank_candidates)
 from domain.growth.gaps import GapSummary, closure_outcome, gap_priority, wide_pool
 from domain.growth.records import (BOOK_ORIGINS, GAP_ORIGINS, LLM_ROLES, SEARCH_ORIGINS,
                                    TRAFFIC_ORIGINS, book_origin_of)
@@ -85,3 +86,19 @@ def test_phase_two_settings_defaults_and_validation():
     bad = GrowthSettings(daily_limit=-1, max_book_attempts=0, invent_every=0, invent_count=21,
                          diagnose_questions=11, librarian_provider="gpt", inventor_provider="x")
     assert len(bad.validate(("codex", "lm-studio", "claude"))) == 7
+
+
+@pytest.mark.parametrize("failed,errors,excluded", [
+    (1, 0, True), (0, 2, False), (0, 3, True), (0, 0, False), (2, 5, True)])
+def test_a_book_is_failed_for_good_by_its_fault_or_by_three_transient_errors(
+        failed, errors, excluded):
+    """One `failed` attempt is the book's fault; a transient `error` says
+    nothing about the book, but three of them (any gap) stop offering it."""
+    assert MAX_TRANSIENT_ERRORS == 3
+    assert failed_for_good(failed, errors) is excluded
+
+
+@pytest.mark.parametrize("deferrals,out", [(1, False), (2, False), (3, True), (4, True)])
+def test_a_check_deferred_three_times_is_deferred_out(deferrals, out):
+    assert MAX_DEFERRALS == 3 and DEFERRED_OUT == "deferred_out"
+    assert deferred_out(deferrals) is out

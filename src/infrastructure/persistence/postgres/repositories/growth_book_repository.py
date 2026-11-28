@@ -7,19 +7,26 @@ from datetime import date
 
 from psycopg.types.json import Jsonb
 
-from domain.growth.books import Attempt, Candidate
+from domain.growth.books import Attempt, Candidate, failed_for_good
 from infrastructure.persistence.postgres.connection import connect
 
 _COLUMNS = ("id", "gap_id", "book_id", "origin", "state", "reason", "shortlist", "questions",
-            "cycle_id", "ingest_job_id", "followup_job_id", "error", "preexisting")
+            "cycle_id", "ingest_job_id", "followup_job_id", "error", "preexisting",
+            "sweeps", "deferrals")
 
-# A pending attempt is live while its ingest has not failed nor been cancelled:
-# an ingest cancelled by hand must not hold a slot forever, and one that
-# completed still holds it until its followup records the book (the daily
-# limit and the gap would otherwise not see it in between).
-_LIVE = """
-    FROM growth_attempt a JOIN job j ON j.id = a.ingest_job_id
-   WHERE a.state = 'pending' AND j.state NOT IN ('failed', 'cancelled')"""
+# Whether one of the attempt's two jobs (the ingest, or the latest followup
+# `attach_jobs` points at) is still queued or running.
+_RUNS = """EXISTS (SELECT 1 FROM job j WHERE j.id IN (a.ingest_job_id, a.followup_job_id)
+                   AND j.state IN ('queued', 'running'))"""
+
+# A pending attempt is live while its ingest or its followup is still to run:
+# a completed ingest holds its slot until its followup records the book (the
+# daily limit and the gap would otherwise not see it in between), and an
+# attempt whose followup was cancelled by hand or failed holds none — it is an
+# orphan, which the cycle's step 0 sweeps.
+_LIVE = f"""
+    FROM growth_attempt a
+   WHERE a.state = 'pending' AND {_RUNS}"""
 
 
 def _candidate(d: dict) -> Candidate:
@@ -33,7 +40,8 @@ def _attempt(row) -> Attempt:
     return Attempt(id=row[0], gap_id=row[1], book_id=row[2], origin=row[3], state=row[4],
                    reason=row[5], shortlist=tuple(_candidate(d) for d in row[6]),
                    questions=tuple(row[7]), cycle_id=row[8], ingest_job_id=row[9],
-                   followup_job_id=row[10], error=row[11], preexisting=row[12])
+                   followup_job_id=row[10], error=row[11], preexisting=row[12],
+                   sweeps=row[13], deferrals=row[14])
 
 
 class GrowthBookRepository:
@@ -67,8 +75,9 @@ class GrowthBookRepository:
         with connect() as connection:
             connection.execute(
                 "UPDATE growth_attempt SET outcome = %s, served = %s, total = %s,"
-                " checked = (%s <> 'deferred') WHERE id = %s",
-                (outcome, served, total, outcome, attempt_id))
+                " checked = (%s <> 'deferred'),"
+                " deferrals = deferrals + (%s = 'deferred')::int WHERE id = %s",
+                (outcome, served, total, outcome, outcome, attempt_id))
 
     def attempt(self, attempt_id: int) -> Attempt | None:
         with connect() as connection:
@@ -92,6 +101,23 @@ class GrowthBookRepository:
                 "SELECT EXISTS (SELECT 1" + _LIVE + " AND a.gap_id = %s)",
                 (gap_id,)).fetchone()[0]
 
+    def orphans(self) -> list[Attempt]:
+        """Both job ids are attached in one write after both enqueues, so an
+        attempt still being launched (from the API's thread) is never one."""
+        columns = ", ".join(f"a.{c}" for c in _COLUMNS)
+        with connect() as connection:
+            rows = connection.execute(
+                f"SELECT {columns} FROM growth_attempt a"
+                " WHERE a.state = 'pending' AND a.ingest_job_id <> ''"
+                f" AND a.followup_job_id <> '' AND NOT {_RUNS}"
+                " ORDER BY a.created_at, a.id").fetchall()
+        return [_attempt(r) for r in rows]
+
+    def add_sweep(self, attempt_id: int) -> None:
+        with connect() as connection:
+            connection.execute("UPDATE growth_attempt SET sweeps = sweeps + 1 WHERE id = %s",
+                               (attempt_id,))
+
     def tried_for_gap(self, gap_id: int) -> set[int]:
         """Every book attempted for the gap, except a transient `error`: an
         outage says nothing about the book, so it is offered again."""
@@ -102,12 +128,15 @@ class GrowthBookRepository:
         return {r[0] for r in rows}
 
     def failed_books(self) -> set[int]:
-        """The books whose ingest failed because of the book (`failed`, never `error`)."""
+        """The books whose ingest failed because of the book (`failed`), or
+        transiently too many times (`error`, any gap): `failed_for_good`."""
         with connect() as connection:
             rows = connection.execute(
-                "SELECT book_id FROM growth_attempt"
-                " WHERE state = 'failed' AND book_id IS NOT NULL").fetchall()
-        return {r[0] for r in rows}
+                "SELECT book_id, count(*) FILTER (WHERE state = 'failed'),"
+                " count(*) FILTER (WHERE state = 'error') FROM growth_attempt"
+                " WHERE state IN ('failed', 'error') AND book_id IS NOT NULL"
+                " GROUP BY book_id").fetchall()
+        return {r[0] for r in rows if failed_for_good(r[1], r[2])}
 
     def pending_books(self) -> set[int]:
         """The books of live attempts, any origin: none is a candidate again."""

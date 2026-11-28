@@ -2,11 +2,17 @@
 
 In order, each step reading the state the previous one left:
 
-0. **Deferred checks** (D-h): every completed attempt whose gap check was
-   deferred is checked again before any book is chosen; a gap still open
-   after it is settled (`stuck` at `max_book_attempts`). A gap whose check
-   is deferred again gets no new book this cycle: the book already in may
-   close it.
+0. **Lost followups, then deferred checks** (D-h). A pending attempt whose
+   ingest and followup both ended (the followup cancelled by hand, failed)
+   holds no slot and would stay pending for ever: its followup is queued
+   again (`swept`), at most `MAX_SWEEPS` times, then the attempt ends
+   `error`. Then every completed attempt whose gap check was deferred is
+   checked again before any book is chosen; a gap still open after it is
+   settled (`stuck` at `max_book_attempts`). A gap whose check is deferred
+   again gets no new book this cycle (the book already in may close it),
+   unless that check has now been deferred `MAX_DEFERRALS` times: the
+   attempt is checked `deferred_out` and the gap is no longer held (not
+   settled either: a broken acervo says nothing about the gap).
 1. **Slots**: the daily limit, less today's growth books and the growth
    ingests still pending (a second cycle on the same day sees the first one's).
 2. **Demand**: each gap of the queue (user gaps first) gets a shortlist and a
@@ -37,7 +43,7 @@ from application.growth.choose_book import ChooseBook
 from application.growth.invent_questions import InventQuestions
 from application.growth.launch_ingest import LaunchIngest
 from domain.annotation.anchor import concept_key
-from domain.growth.books import Attempt, cited_authors
+from domain.growth.books import DEFERRED_OUT, Attempt, cited_authors, deferred_out
 from domain.growth.budget import BudgetExhausted
 from domain.growth.gaps import GapSummary
 from domain.growth.ports import (CitationSource, GapStore, GrowthBooks, GrowthLedger,
@@ -54,6 +60,9 @@ MAX_QUESTIONS_PER_GAP = 5
 MAX_QUOTES_PER_AUTHOR = 5
 
 _MAX_FAILURES_IN_A_ROW = 3
+
+# Followups queued again for one attempt before it ends `error`.
+MAX_SWEEPS = 3
 
 
 class _LibrarianFailed(Exception):
@@ -88,9 +97,11 @@ class GrowBooks:
 
     def __call__(self, gs: GrowthSettings, librarian: Librarian, inventor: QuestionInventor,
                  judge: RelevanceJudge, budget: LlmBudget, cycle_number: int) -> dict:
-        out: dict = {"rechecked": 0, "launched": [], "no_candidate": [], "stuck": [],
-                     "failed": 0, "citation": None, "invented": None}
+        out: dict = {"swept": 0, "rechecked": 0, "deferred_out": [], "launched": [],
+                     "no_candidate": [], "stuck": [], "failed": 0, "citation": None,
+                     "invented": None}
         try:
+            self._sweep(out)
             deferred = self._recheck(gs, judge, budget, out)
             slots = max(0, gs.daily_limit - self.books.counted_on(self.today())
                         - self.books.pending_counted())
@@ -122,6 +133,19 @@ class GrowBooks:
             log.warning("inventing questions failed: %s", exc)
             return {"failed": str(exc)}
 
+    def _sweep(self, out: dict) -> None:
+        """The sweep is counted before the enqueue: a crash in between still
+        spends one, so the bound holds."""
+        for attempt in self.books.orphans():
+            if attempt.sweeps >= MAX_SWEEPS:
+                self.books.finish_attempt(attempt.id, "error",
+                                          f"followup lost {MAX_SWEEPS} times")
+                continue
+            self.progress.detail(f"following attempt {attempt.id} again")
+            self.books.add_sweep(attempt.id)
+            self.launch.follow_again(attempt)
+            out["swept"] += 1
+
     def _recheck(self, gs: GrowthSettings, judge: RelevanceJudge, budget: LlmBudget,
                  out: dict) -> set[int]:
         """The gaps whose check is still deferred (their attempt stays unchecked)."""
@@ -134,7 +158,13 @@ class GrowBooks:
                 # CheckGap deferred the attempt; the stage ends here (D-b).
                 raise BudgetExhausted("budget exhausted while checking gaps again")
             if check["outcome"] == "deferred":
-                deferred.add(attempt.gap_id)
+                # CheckGap has just counted this deferral on the attempt.
+                if deferred_out(attempt.deferrals + 1):
+                    self.books.check_attempt(attempt.id, DEFERRED_OUT, check["served"],
+                                             check["total"])
+                    out["deferred_out"].append(attempt.gap_id)
+                else:
+                    deferred.add(attempt.gap_id)
                 continue
             if check["outcome"] != "open":
                 continue

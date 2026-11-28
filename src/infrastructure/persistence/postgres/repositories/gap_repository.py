@@ -132,8 +132,18 @@ class GapRepository:
                 "closed_at = CASE WHEN %s = 'closed' THEN now() ELSE closed_at END "
                 "WHERE id = %s", (state, state, gap_id))
 
-    def add_book_attempt(self, gap_id: int) -> int:
+    def add_book_attempt(self, gap_id: int, attempt_id: int | None = None) -> int:
+        """Given the attempt, the mark on it and the count move in one
+        transaction: a followup run again before its attempt finished (a
+        restart) does not count the book twice."""
         with connect() as connection:
+            if attempt_id is not None:
+                marked = connection.execute(
+                    "UPDATE growth_attempt SET counted = true WHERE id = %s AND NOT counted",
+                    (attempt_id,)).rowcount
+                if not marked:
+                    return connection.execute(
+                        "SELECT book_attempts FROM gap WHERE id = %s", (gap_id,)).fetchone()[0]
             return connection.execute(
                 "UPDATE gap SET book_attempts = book_attempts + 1, updated_at = now() "
                 "WHERE id = %s RETURNING book_attempts", (gap_id,)).fetchone()[0]

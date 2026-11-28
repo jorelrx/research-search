@@ -6,8 +6,10 @@ itself, at most `MAX_FOLLOWUP_WAITS` times. A restart can also requeue the
 followup itself: it acts only on a `pending` attempt, so a second run does
 nothing. Nothing here runs against a book whose ingest did not end `completed`:
 
-- `completed`: the attempt is completed, the book recorded as growth and the
-  gap checked; a gap still open is settled (`stuck` at `max_book_attempts`).
+- `completed`: the book recorded as growth and counted for the gap, then
+  the attempt completed (in that order: a restart in between runs this again,
+  and both writes are idempotent), then the gap checked; a gap still open is
+  settled (`stuck` at `max_book_attempts`).
   An ingest that ended `skipped` is D-j (the book came in another way: not
   growth, no attempt spent) only when the book was already in the acervo at
   launch (`attempt.preexisting`); otherwise it is this growth ingest
@@ -105,11 +107,14 @@ class GrowthFollowup:
         skipped = bool(result.get("skipped"))
         out: dict = {"attempt": attempt.id, "ingest": job.state, "skipped": skipped}
         came_another_way = skipped and attempt.preexisting
+        book_attempts = None
         if came_another_way:
             # The book came in another way (D-j): not growth, no attempt spent.
             self.books.finish_attempt(attempt.id, "completed", "already in the acervo")
         else:
-            self.books.finish_attempt(attempt.id, "completed")
+            # Written while the attempt is still pending, so a restart before
+            # `finish_attempt` reruns them: the book row is ON CONFLICT DO
+            # NOTHING and the count is guarded by the attempt id.
             # Stage 7 ran for a user book; failed fragments leave it `pending`
             # (the rule GrowMind applies), so the mind job annotates the rest.
             annotation = result.get("annotation")
@@ -117,10 +122,11 @@ class GrowthFollowup:
                          and not annotation.get("failed"))
             self.books.record_book(attempt.book_id, attempt.origin, attempt.gap_id, attempt.id,
                                    self.today(), "annotated" if annotated else "pending")
+            if attempt.gap_id is not None:
+                book_attempts = self.gaps.add_book_attempt(attempt.gap_id, attempt.id)
+            self.books.finish_attempt(attempt.id, "completed")
         if attempt.gap_id is None:
             return out
-        book_attempts = (None if came_another_way
-                         else self.gaps.add_book_attempt(attempt.gap_id))
         gs = self.settings.get()
         budget = LlmBudget(self.ledger, params["cycle_id"], gs.max_llm_calls)
         check = self.check_gap(attempt.gap_id, self.judge_factory(gs), budget, attempt.id)

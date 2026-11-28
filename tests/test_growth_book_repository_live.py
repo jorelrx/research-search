@@ -9,6 +9,7 @@ import pytest
 from domain.growth.books import Attempt, Candidate
 from domain.growth.ports import CitationSource, GrowthBooks, GrowthLedger
 from infrastructure.persistence.postgres.connection import connect
+from infrastructure.persistence.postgres.repositories.gap_repository import GapRepository
 from infrastructure.persistence.postgres.repositories.citation_repository import (
     CitationRepository,
 )
@@ -130,20 +131,61 @@ def test_pending_counts_only_live_ingests_and_never_user_ones(repos):
     assert repos.has_pending(gap) is True  # the user attempt is still live
 
 
+def _live(repos, gap, book_id) -> bool:
+    held = repos.has_pending(gap)
+    assert held is (book_id in repos.pending_books())
+    return held
+
+
 def test_a_completed_ingest_awaiting_its_followup_still_holds_its_slot(repos):
     """Between the ingest's end and its followup the attempt is still pending:
     the daily limit and the gap must still see it."""
     gap = _gap()
     before = repos.pending_counted()
     a = _attempt(repos, gap, 990001)
-    repos.attach_jobs(a, ingest_job_id=_job("test-growth-1", "completed"))
+    repos.attach_jobs(a, _job("test-growth-1", "completed"), _job("test-growth-f1"))
     assert repos.pending_counted() == before + 1
-    assert repos.has_pending(gap) is True
-    assert 990001 in repos.pending_books()
-    with connect() as c:
-        c.execute("UPDATE job SET state = 'failed' WHERE id = 'test-growth-1'")
+    assert _live(repos, gap, 990001) is True
+    assert a not in [o.id for o in repos.orphans()]
+
+
+@pytest.mark.parametrize("ingest", ["completed", "failed", "cancelled"])
+def test_an_attempt_whose_followup_was_lost_is_an_orphan_not_live(repos, ingest):
+    """Live only while the ingest or the followup is queued/running: a
+    followup cancelled by hand would otherwise hold the slot for ever."""
+    gap = _gap()
+    before = repos.pending_counted()
+    a = _attempt(repos, gap, 990001)
+    repos.attach_jobs(a, _job("test-growth-1", ingest), _job("test-growth-f1", "cancelled"))
     assert repos.pending_counted() == before
-    assert repos.has_pending(gap) is False and 990001 not in repos.pending_books()
+    assert _live(repos, gap, 990001) is False
+    [found] = [o for o in repos.orphans() if o.id == a]
+    assert (found.ingest_job_id, found.followup_job_id, found.sweeps) == (
+        "test-growth-1", "test-growth-f1", 0)
+
+    repos.add_sweep(a)
+    repos.attach_jobs(a, followup_job_id=_job("test-growth-f2"))
+    assert repos.pending_counted() == before + 1 and _live(repos, gap, 990001) is True
+    assert a not in [o.id for o in repos.orphans()]
+    assert repos.attempt(a).sweeps == 1
+
+
+def test_a_queued_followup_keeps_a_failed_ingest_live_until_it_runs(repos):
+    gap = _gap()
+    a = _attempt(repos, gap, 990001)
+    repos.attach_jobs(a, _job("test-growth-1", "failed"), _job("test-growth-f1", "running"))
+    assert _live(repos, gap, 990001) is True
+
+
+def test_an_attempt_without_both_jobs_attached_is_no_orphan(repos):
+    """`LaunchIngest` attaches both ids in one write, after both enqueues:
+    before that the attempt is being launched, not lost."""
+    gap = _gap()
+    a = _attempt(repos, gap, 990001)
+    b = _attempt(repos, gap, 990002)
+    repos.attach_jobs(b, ingest_job_id=_job("test-growth-1", "completed"))
+    orphans = [o.id for o in repos.orphans()]
+    assert a not in orphans and b not in orphans
 
 
 def test_pending_books_are_the_books_of_live_attempts_of_any_origin(repos):
@@ -194,6 +236,26 @@ def test_a_transient_error_excludes_the_book_neither_for_good_nor_for_the_gap(re
     assert repos.has_pending(gap) is False
 
 
+def test_three_transient_errors_fail_a_book_for_every_gap(repos):
+    first, second = _gap(), _gap()
+    for gap in (first, second):
+        repos.finish_attempt(_attempt(repos, gap, 990004), "error", "HTML unavailable")
+    assert 990004 not in repos.failed_books()
+    repos.finish_attempt(_attempt(repos, first, 990004), "error", "HTML unavailable")
+    assert 990004 in repos.failed_books()
+
+
+def test_a_book_counts_once_for_its_gap_whatever_the_reruns(repos):
+    """`add_book_attempt` given the attempt counts it once: a followup run
+    again after a restart before the attempt finished does not count twice."""
+    gap = _gap()
+    a = _attempt(repos, gap, 990001)
+    gaps = GapRepository()
+    assert gaps.add_book_attempt(gap, a) == 1
+    assert gaps.add_book_attempt(gap, a) == 1
+    assert gaps.add_book_attempt(gap) == 2
+
+
 def test_mind_pending_skips_projected_books(repos):
     repos.record_book(990001, "demand", None, None, TODAY, "pending")
     repos.record_book(990002, "demand", None, None, TODAY, "projected")
@@ -213,6 +275,19 @@ def test_unchecked_lists_completed_attempts_not_yet_checked(repos):
     assert a in [x.id for x in repos.unchecked()]
     repos.check_attempt(a, "open", 1, 3)
     assert a not in [x.id for x in repos.unchecked()]
+
+
+def test_a_deferred_check_is_counted_and_deferred_out_leaves_unchecked(repos):
+    gap = _gap()
+    a = _attempt(repos, gap, 990001)
+    repos.finish_attempt(a, "completed")
+    repos.check_attempt(a, "deferred", 0, 3)
+    repos.check_attempt(a, "deferred", 0, 3)
+    [got] = [x for x in repos.unchecked() if x.id == a]
+    assert got.deferrals == 2
+    repos.check_attempt(a, "deferred_out", 0, 3)
+    assert a not in [x.id for x in repos.unchecked()]
+    assert repos.attempt(a).deferrals == 2
 
 
 def test_unchecked_skips_closed_gaps(repos):

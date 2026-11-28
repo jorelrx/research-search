@@ -1,11 +1,16 @@
 from application.growth.choose_book import Choice
 from application.growth.launch_ingest import LaunchIngest
-from domain.growth.books import Candidate
+from domain.growth.books import Attempt, Candidate
+from domain.jobs.job import Job
 
 
 class FakeJobs:
-    def __init__(self):
+    def __init__(self, jobs=()):
         self.enqueued = []
+        self.jobs = {j.id: j for j in jobs}
+
+    def get(self, job_id):
+        return self.jobs.get(job_id)
 
     def enqueue(self, kind, book_id, params):
         self.enqueued.append((kind, book_id, params))
@@ -63,3 +68,28 @@ def test_a_user_launch_annotates_on_ingest():
     launch(jobs, FakeBooks())(choice(), "user", None, "c", [], chain=2)
     assert jobs.enqueued[0][2]["origin"] == "user" and jobs.enqueued[0][2]["annotate"] is True
     assert jobs.enqueued[1][2]["chain"] == 2
+
+
+def lost():
+    return Attempt(4, 11, "demand", id=7, cycle_id="c", ingest_job_id="i7",
+                   followup_job_id="f7")
+
+
+def test_follow_again_queues_the_lost_followup_with_its_params():
+    """The sweep's re-enqueue: the old followup's params (its `chain`), waits from zero."""
+    old = Job("f7", "growth_followup", "cancelled", book_id=11, params={
+        "ingest_job_id": "i7", "attempt_id": 7, "cycle_id": "c", "waits": 2, "chain": 1})
+    jobs, books = FakeJobs([old]), FakeBooks()
+
+    followup_id = launch(jobs, books).follow_again(lost())
+
+    assert jobs.enqueued == [("growth_followup", 11, {
+        "ingest_job_id": "i7", "attempt_id": 7, "cycle_id": "c", "waits": 0, "chain": 1})]
+    assert books.attached == [(7, "", followup_id)] and followup_id == "j1"
+
+
+def test_follow_again_without_the_old_job_rebuilds_the_params_from_the_attempt():
+    jobs, books = FakeJobs(), FakeBooks()
+    launch(jobs, books).follow_again(lost())
+    assert jobs.enqueued == [("growth_followup", 11, {
+        "ingest_job_id": "i7", "attempt_id": 7, "cycle_id": "c", "waits": 0, "chain": 0})]
