@@ -1,0 +1,46 @@
+"""GrowthEventRepository against the throwaway instance (ACERVO_VERSION=0.0.98)."""
+from __future__ import annotations
+
+import psycopg
+import pytest
+
+from domain.growth.diary import GrowthEvent
+from infrastructure.persistence.postgres.connection import connect
+from infrastructure.persistence.postgres.repositories.growth_event_repository import (
+    GrowthEventRepository,
+)
+
+pytestmark = pytest.mark.live
+
+
+def _clean():
+    with connect() as c:
+        c.execute("DELETE FROM growth_event WHERE cycle_job_id LIKE 'test-%'")
+
+
+@pytest.fixture
+def repo(isolated_instance):
+    _clean()
+    yield GrowthEventRepository()
+    _clean()
+
+
+def test_events_round_trip_in_order(repo):
+    assert repo.add("test-j1", [GrowthEvent("gap_opened", gap_id=4),
+                                GrowthEvent("book_chosen", 4, 11, {"reason": "r"})]) == 2
+    rows = repo.for_cycle("test-j1")
+    assert [(r["kind"], r["gap_id"], r["book_id"]) for r in rows] == [
+        ("gap_opened", 4, None), ("book_chosen", 4, 11)]
+    assert rows[1]["data"] == {"reason": "r"}
+    assert rows[0]["id"] < rows[1]["id"] and rows[0]["ts"]
+    assert repo.counts(["test-j1", "test-none"]) == {"test-j1": 2}
+
+
+def test_no_events_write_nothing(repo):
+    assert repo.add("test-j3", []) == 0
+    assert repo.for_cycle("test-j3") == [] and repo.counts([]) == {}
+
+
+def test_an_unknown_kind_is_refused_by_the_vocabulary(repo):
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        repo.add("test-j2", [GrowthEvent("gap_exploded")])

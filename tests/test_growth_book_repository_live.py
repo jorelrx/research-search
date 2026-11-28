@@ -363,6 +363,52 @@ def test_the_ledger_counts_cycles_and_calls_per_role(ledger):
     assert ledger.llm_used("test-none") == 0
 
 
+def test_llm_calls_by_role(ledger):
+    ledger.add_llm_call("test-c2", "judge")
+    ledger.add_llm_call("test-c2", "judge")
+    ledger.add_llm_call("test-c2", "writer")
+    assert ledger.llm_calls("test-c2") == {"judge": 2, "writer": 1}
+    assert ledger.llm_calls("test-none") == {}
+
+
+def test_an_inherited_book_has_no_completed_day_and_never_counts(repos):
+    before = repos.counted_on(TODAY)
+    repos.record_book(990010, "demand", None, None, None, "pending", inherited_from="0.0.97")
+    assert repos.counted_on(TODAY) == before
+    assert (990010, "pending") in repos.mind_pending()
+    with connect() as c:
+        assert c.execute("SELECT inherited_from, completed_day FROM growth_book"
+                         " WHERE book_id = 990010").fetchone() == ("0.0.97", None)
+
+
+def test_the_books_of_a_cycle_carry_their_mind_phase(repos):
+    gap = _gap()
+    first = repos.start_attempt(Attempt(gap, 990011, "demand", cycle_id="test-c1"))
+    second = repos.start_attempt(Attempt(gap, 990012, "citation", cycle_id="test-c1"))
+    repos.start_attempt(Attempt(gap, 990013, "demand", cycle_id="test-other"))
+    repos.record_book(990011, "demand", gap, first, TODAY, "annotated")
+    got = repos.of_cycle("test-c1")
+    assert got == [
+        {"book_id": 990011, "origin": "demand", "gap_id": gap, "attempt_id": first,
+         "attempt_state": "pending", "mind_phase": "annotated"},
+        {"book_id": 990012, "origin": "citation", "gap_id": gap, "attempt_id": second,
+         "attempt_state": "pending", "mind_phase": None}]
+    assert repos.of_cycle("test-none") == []
+
+
+def test_coverage_refusals_are_the_failed_attempts_refused_by_coverage(repos):
+    gap = _gap()
+    refused = _attempt(repos, gap, 990014)
+    repos.finish_attempt(refused, "failed", "coverage 61.5% below 90%. Pass allow_low_coverage")
+    other = _attempt(repos, gap, 990015)
+    repos.finish_attempt(other, "failed", "book 7 has no indexable fragments")
+    still = _attempt(repos, gap, 990016)
+    repos.finish_attempt(still, "completed", "coverage 61.5% below 90%")
+    got = [a for a in repos.coverage_refusals() if a.book_id >= 990000]
+    assert [(a.id, a.book_id, a.state) for a in got] == [(refused, 990014, "failed")]
+    assert got[0].error.startswith("coverage 61.5%")
+
+
 def test_last_invented_round_trips(ledger):
     before = ledger.last_invented()
     try:

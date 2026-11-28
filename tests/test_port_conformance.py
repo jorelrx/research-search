@@ -26,6 +26,7 @@ from domain.documents.ports import (
 )
 from domain.annotation.ports import ConceptLexicon, ConceptVectorIndex
 from domain.evaluation.ports import GoldCorpus
+from domain.growth.ports import GrowthEventStore, ImprovementStore
 from domain.jobs.ports import JobStore
 from domain.retrieval.ports import SearchConfigStore
 from domain.vector_store.ports import BookVectorWriter, VectorInventory, VectorWriter
@@ -40,6 +41,12 @@ from infrastructure.persistence.postgres.repositories.gold_corpus import (
 )
 from infrastructure.persistence.postgres.repositories.ingestion_repository import (
     IngestionStateRepository,
+)
+from infrastructure.persistence.postgres.repositories.growth_event_repository import (
+    GrowthEventRepository,
+)
+from infrastructure.persistence.postgres.repositories.improvement_repository import (
+    ImprovementRepository,
 )
 from infrastructure.persistence.postgres.repositories.job_repository import (
     JobRepository,
@@ -77,6 +84,8 @@ PAIRS = [
     (ConceptVectorIndex, ConceptVectorRepository),
     (GoldCorpus, PostgresGoldCorpus),
     (SearchConfigStore, SearchConfigRepository),
+    (GrowthEventStore, GrowthEventRepository),
+    (ImprovementStore, ImprovementRepository),
 ]
 
 

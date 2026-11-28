@@ -68,3 +68,15 @@ def test_phase_three_settings_round_trip(repo):
     assert (updated.tune_min_net_wins, updated.tune_judge_calls) == (4, 0)
     got = repo.get()
     assert (got.tune_min_net_wins, got.tune_judge_calls) == (4, 0)
+
+
+def test_phase_four_settings_round_trip(repo):
+    before = repo.get()
+    try:
+        updated = repo.update(writer_provider="claude", writer_model="m")
+        assert (updated.writer_provider, updated.writer_model) == ("claude", "m")
+        got = repo.get()
+        assert (got.writer_provider, got.writer_model) == ("claude", "m")
+    finally:
+        repo.update(writer_provider=before.writer_provider, writer_model=before.writer_model)
+    assert repo.get().writer_provider == before.writer_provider

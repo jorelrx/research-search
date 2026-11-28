@@ -158,12 +158,35 @@ class GrowthBookRepository:
                 (day,)).fetchone()[0]
 
     def record_book(self, book_id: int, origin: str, gap_id: int | None,
-                    attempt_id: int | None, completed_day: date, mind_phase: str) -> None:
+                    attempt_id: int | None, completed_day: date | None, mind_phase: str,
+                    inherited_from: str = "") -> None:
+        """An inherited book has no `completed_day`: it never counts against a day."""
         with connect() as connection:
             connection.execute(
                 "INSERT INTO growth_book (book_id, origin, gap_id, attempt_id, completed_day,"
-                " mind_phase) VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (book_id) DO NOTHING",
-                (book_id, origin, gap_id, attempt_id, completed_day, mind_phase))
+                " mind_phase, inherited_from) VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (book_id) DO NOTHING",
+                (book_id, origin, gap_id, attempt_id, completed_day, mind_phase,
+                 inherited_from))
+
+    def of_cycle(self, cycle_id: str) -> list[dict]:
+        with connect() as connection:
+            rows = connection.execute(
+                "SELECT a.book_id, coalesce(b.origin, a.origin), a.gap_id, a.id, a.state,"
+                " b.mind_phase FROM growth_attempt a"
+                " LEFT JOIN growth_book b ON b.attempt_id = a.id"
+                " WHERE a.cycle_id = %s AND a.book_id IS NOT NULL ORDER BY a.id",
+                (cycle_id,)).fetchall()
+        return [{"book_id": r[0], "origin": r[1], "gap_id": r[2], "attempt_id": r[3],
+                 "attempt_state": r[4], "mind_phase": r[5]} for r in rows]
+
+    def coverage_refusals(self) -> list[Attempt]:
+        """Attempts whose ingest the coverage gate refused ("coverage 61.5% below 90%. ...")."""
+        with connect() as connection:
+            rows = connection.execute(
+                f"SELECT {', '.join(_COLUMNS)} FROM growth_attempt"
+                " WHERE state = 'failed' AND error LIKE 'coverage %' ORDER BY id").fetchall()
+        return [_attempt(r) for r in rows]
 
     def mind_pending(self) -> list[tuple[int, str]]:
         with connect() as connection:

@@ -28,6 +28,13 @@ class GrowthLedgerRepository:
                 "SELECT coalesce(sum(calls), 0) FROM growth_llm_call WHERE cycle_id = %s",
                 (cycle_id,)).fetchone()[0])
 
+    def llm_calls(self, cycle_id: str) -> dict[str, int]:
+        with connect() as connection:
+            rows = connection.execute(
+                "SELECT role, calls FROM growth_llm_call WHERE cycle_id = %s",
+                (cycle_id,)).fetchall()
+        return {r[0]: int(r[1]) for r in rows}
+
     def add_llm_call(self, cycle_id: str, role: str) -> None:
         with connect() as connection:
             connection.execute(

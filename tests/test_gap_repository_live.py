@@ -289,3 +289,15 @@ def test_the_config_a_gap_was_rechecked_under_is_kept_and_reset_on_reopen(repos)
     gaps.set_state(g, "stuck")
     assert gaps.reopen(g)
     assert next(s for s in gaps.measured(("open",)) if s.id == g).rechecked_config is None
+
+
+def test_attach_says_whether_it_reopened_a_stuck_gap(repos):
+    log, gaps = repos
+    s1, s2, s3 = _search(log, "a"), _search(log, "b"), _search(log, "c")
+    gap_id = gaps.create(s1, P + "a", [1.0, 0.0])
+    assert gaps.attach(gap_id, s2, [1.0, 0.0], 2) is False
+    gaps.set_state(gap_id, "stuck")
+    assert gaps.attach(gap_id, s3, [1.0, 0.0], 3) is True
+    assert gaps.get(gap_id)["state"] == "open"
+    s4 = _search(log, "d")
+    assert gaps.attach(gap_id, s4, [1.0, 0.0], 4) is False

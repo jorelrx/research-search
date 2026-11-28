@@ -67,7 +67,8 @@ class GapRepository:
                 (gap_id, search_id))
         return gap_id
 
-    def attach(self, gap_id: int, search_id: int, centroid: list[float], size: int) -> None:
+    def attach(self, gap_id: int, search_id: int, centroid: list[float], size: int) -> bool:
+        """True when the question reopened a `stuck` gap."""
         with connect() as connection:
             connection.execute(
                 "INSERT INTO gap_question (gap_id, search_id) VALUES (%s, %s)",
@@ -76,8 +77,9 @@ class GapRepository:
                 "UPDATE gap SET centroid = %s, size = %s, updated_at = now() WHERE id = %s",
                 (centroid, size, gap_id))
             # A bad question landing on a stuck gap reopens it (same SQL as `reopen`).
-            connection.execute(
+            reopened = connection.execute(
                 f"UPDATE gap SET {_REOPEN_SET} WHERE id = %s AND state = 'stuck'", (gap_id,))
+            return reopened.rowcount > 0
 
     def reopen(self, gap_id: int) -> bool:
         with connect() as connection:
