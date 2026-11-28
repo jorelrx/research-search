@@ -162,10 +162,11 @@ def test_the_search_and_judge_resolves_once_per_question() -> None:
 
 def test_the_production_sparse_adapter_can_be_built_without_its_own_floor() -> None:
     from presentation.strategies import build_strategies
+    from infrastructure.config.settings import settings
     [unfloored] = build_strategies(["sparse"], sparse_floor=0.0)
     assert unfloored.min_top_score == 0.0
     [configured] = build_strategies(["sparse"])
-    assert configured._min_top_score is None      # reads the settings, as before
+    assert configured.min_top_score == settings().sparse_min_top_score   # as before
 
 
 def _request(search):
@@ -185,15 +186,33 @@ def test_the_strategy_override_still_wins_over_the_active_config(monkeypatch) ->
     from presentation.api.routers import search as router
     built = []
 
+    def factory(names):
+        built.append(list(names))
+        return _factory(names)
+
+    def never(*args, **kwargs):
+        raise AssertionError("the search's own factory builds the override")
+
+    monkeypatch.setattr(router, "build_strategies", never)
+    base = _search(config=FixedSource(P_LEX, 5), factory=factory)
+    search = router._search_for(_request(base), ["dense"])
+    passages, _, _ = search("q", Filters())
+    assert {p.fragment.path for p in passages} == {"dense-only"}
+    # The active config's k still holds under the override, and the adapters
+    # come from the same factory the configuration's do.
+    assert (search.rrf_k, search.config_version) == (30, 5)
+    assert built == [["lexical"], ["dense"]]
+
+
+def test_without_a_factory_the_override_builds_the_configured_adapters(monkeypatch) -> None:
+    from presentation.api.routers import search as router
+    built = []
+
     def fake_build(names, sparse_floor=None):
         built.append((list(names), sparse_floor))
         return _factory(names)
 
     monkeypatch.setattr(router, "build_strategies", fake_build)
-    search = router._search_for(_request(_search(config=FixedSource(P_LEX, 5))), ["dense"])
-    passages, _, _ = search("q", Filters())
-    assert {p.fragment.path for p in passages} == {"dense-only"}
-    # The active config's k still holds under the override; the adapters are
-    # built without their own floor, as production's are.
-    assert (search.rrf_k, search.config_version) == (30, 5)
-    assert built == [(["dense"], 0.0)]
+    search = router._search_for(_request(_search(factory=None)), ["dense"])
+    assert [s.name for s in search.strategies] == ["dense"]
+    assert built == [(["dense"], None)]

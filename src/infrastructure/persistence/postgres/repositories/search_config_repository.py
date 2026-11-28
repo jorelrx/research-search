@@ -27,13 +27,20 @@ def _active(connection) -> SearchConfig | None:
     return _config(row) if row else None
 
 
+# The search reads the active configuration on its own path (`ActiveSearchConfig`):
+# waiting the pool's default for a connection would hold that search and every
+# one queued behind the refresh. A read that cannot get one within this falls
+# back to the settings instead.
+READ_TIMEOUT = 1.0
+
+
 class SearchConfigRepository:
     def active(self) -> SearchConfig | None:
-        with connect() as connection:
+        with connect(timeout=READ_TIMEOUT) as connection:
             return _active(connection)
 
     def ensure_initial(self, params: SearchParams) -> SearchConfig:
-        with connect() as connection:
+        with connect(timeout=READ_TIMEOUT) as connection:
             connection.execute(_LOCK)
             connection.execute(
                 "INSERT INTO search_config (version, params, origin, active, activated_at) "

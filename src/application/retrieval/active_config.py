@@ -44,20 +44,37 @@ class ActiveSearchConfig:
         cached = self._fresh()
         if cached is not None:
             return cached
-        with self._lock:
+        # One reader refreshes; the others never queue behind it while there
+        # is any value to answer with — an expired one is a TTL late at worst.
+        # Only a reader with nothing cached (first read, or just invalidated)
+        # waits for the refresh.
+        if not self._lock.acquire(blocking=False):
+            stale = self._cached
+            if stale is not None:
+                return stale[0]
+            self._lock.acquire()
+        try:
             cached = self._fresh()             # another thread may have just read it
             if cached is not None:
                 return cached
-            try:
-                cfg = self.store.active()
-                if cfg is None:
-                    cfg = self.store.ensure_initial(self.fallback)
-                value = (cfg.params, cfg.version)
-            except Exception as exc:                              # noqa: BLE001
-                log.warning("search config unavailable, using the settings: %s", exc)
-                value = (self.fallback, None)
+            value = self._read()
             self._cached = (value, self.clock())
             return value
+        finally:
+            self._lock.release()
+
+    def _read(self) -> tuple[SearchParams, int | None]:
+        """The store's active configuration; any failure is the settings.
+        The store bounds its own wait (a connection timeout), so a refresh
+        never holds the lock for long."""
+        try:
+            cfg = self.store.active()
+            if cfg is None:
+                cfg = self.store.ensure_initial(self.fallback)
+            return cfg.params, cfg.version
+        except Exception as exc:                                  # noqa: BLE001
+            log.warning("search config unavailable, using the settings: %s", exc)
+            return self.fallback, None
 
     def invalidate(self) -> None:
         """The next `current()` reads the store again."""

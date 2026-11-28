@@ -24,7 +24,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from application.growth.budget import LlmBudget
-from application.growth.search_and_judge import resolved_search, search_is_broken
+from application.growth.search_and_judge import (ResolvedSearch, resolved_search,
+                                                 search_is_broken)
 from domain.growth.budget import BudgetExhausted
 from domain.growth.gaps import GapSummary, wide_pool
 from domain.growth.ports import GapStore, RelevanceJudge
@@ -131,9 +132,10 @@ class DiagnoseGaps:
         return "missing", {"relevant": [], "questions": judged}
 
 
-def _keys(search: Callable, question: str, filters: Filters, top: int,
+def _keys(search: ResolvedSearch, question: str, filters: Filters, top: int,
           found: dict[tuple[int, str], Passage]) -> list[tuple[int, str]]:
-    """`search` is already resolved: its `strategies` are the ones that ran."""
+    """`search` is already resolved (`resolved_search`): its `strategies` are
+    the ones the call runs, so the 503 rule counts those."""
     passages, _candidates, warnings = search(question, filters, top=top)
     if search_is_broken(passages, warnings, search.strategies):
         raise _BrokenSearch(f"every strategy warned: {'; '.join(warnings)}")

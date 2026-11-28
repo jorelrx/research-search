@@ -44,7 +44,10 @@ def _search_for(request: Request, names: list[str] | None) -> SearchAcervo:
     resolved = get_container(request).search_acervo.resolve()
     if not names:
         return resolved
-    return replace_strategies(resolved, build_strategies(names, sparse_floor=0.0))
+    # The container's factory when the search has one (adapters without their
+    # own floor, the config's applying); else the configured adapters.
+    factory = resolved.strategy_factory or build_strategies
+    return replace_strategies(resolved, factory(names))
 
 
 def replace_strategies(search: SearchAcervo, strategies) -> SearchAcervo:

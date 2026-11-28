@@ -14,6 +14,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Sized
 from dataclasses import dataclass
+from typing import Protocol
 
 from application.growth.budget import LlmBudget
 from application.growth.judge_sample import JudgeSample
@@ -24,7 +25,18 @@ from domain.retrieval.filters import Filters
 from domain.retrieval.passage import Passage
 
 
-def resolved_search(search: Callable) -> Callable:
+class ResolvedSearch(Protocol):
+    """A search with nothing left to resolve: `SearchAcervo.resolve()`'s result,
+    or a test fake. `strategies` are the ones a call runs, which is what the
+    503 rule counts; `config_version` (optional) is what a record carries."""
+
+    strategies: Sized
+
+    def __call__(self, question: str, filters: Filters, top: int | None = None
+                 ) -> tuple[list[Passage], int, list[str]]: ...
+
+
+def resolved_search(search: Callable) -> ResolvedSearch:
     """The search under the active configuration: `search.resolve()` when it
     has one (a `SearchAcervo`), else the object itself (the tests' fakes).
 

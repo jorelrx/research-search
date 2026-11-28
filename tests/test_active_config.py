@@ -2,6 +2,13 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+
+import pytest
+from psycopg_pool import PoolTimeout
 
 from application.retrieval.active_config import ActiveSearchConfig
 from domain.retrieval.search_config import SearchConfig, SearchParams
@@ -101,3 +108,97 @@ def test_a_failing_ensure_initial_also_falls_back(caplog) -> None:
     store = ReadOnly(active=None)
     assert ActiveSearchConfig(store, P1).current() == (P1, None)
     assert any("search config unavailable" in r.message for r in caplog.records)
+
+
+class BlockingStore(FakeStore):
+    """`active()` blocks on `release` from the `block_from`-th call on."""
+
+    def __init__(self, active, block_from: int):
+        super().__init__(active=active)
+        self.block_from = block_from
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def active(self):
+        self.calls.append("active")
+        if len(self.calls) >= self.block_from:
+            self.entered.set()
+            assert self.release.wait(5)
+        return self.active_cfg
+
+
+def test_an_expired_value_answers_while_another_reader_refreshes() -> None:
+    clock = Clock(0.0)
+    store = BlockingStore(CFG2, block_from=2)
+    cfg = ActiveSearchConfig(store, P1, 30, clock)
+    assert cfg.current()[1] == 2
+    store.active_cfg = CFG3
+    clock.t = 30.0                                      # expired
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        refreshing = pool.submit(cfg.current)
+        assert store.entered.wait(5)                    # the refresh holds the lock
+        started = time.perf_counter()
+        assert cfg.current() == (P2, 2)                 # the stale value, at once
+        assert time.perf_counter() - started < 0.5
+        store.release.set()
+        assert refreshing.result(timeout=5) == (P3, 3)
+    assert cfg.current() == (P3, 3) and store.calls == ["active", "active"]
+
+
+def test_a_reader_with_nothing_cached_waits_for_the_refresh() -> None:
+    store = BlockingStore(CFG2, block_from=1)
+    cfg = ActiveSearchConfig(store, P1, 30, Clock(0.0))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(cfg.current)
+        assert store.entered.wait(5)
+        second = pool.submit(cfg.current)
+        time.sleep(0.1)
+        assert not second.done()                        # no value to answer with
+        store.release.set()
+        assert first.result(timeout=5) == second.result(timeout=5) == (P2, 2)
+    assert store.calls == ["active"]
+
+
+class _SlowPool:
+    """A pool with no free connection: waits the asked timeout, then gives up."""
+
+    def __init__(self):
+        self.timeouts = []
+
+    @contextmanager
+    def connection(self, timeout=None):
+        self.timeouts.append(timeout)
+        if timeout is None:
+            raise AssertionError("an unbounded wait for a connection")
+        time.sleep(timeout)
+        raise PoolTimeout(f"couldn't get a connection after {timeout} sec")
+        yield  # pragma: no cover
+
+
+def test_a_pool_with_no_free_connection_falls_back_within_the_bound(monkeypatch,
+                                                                     caplog) -> None:
+    from infrastructure.persistence.postgres import connection
+    from infrastructure.persistence.postgres.repositories.search_config_repository import (
+        READ_TIMEOUT, SearchConfigRepository)
+
+    slow = _SlowPool()
+    monkeypatch.setattr(connection, "pool", lambda: slow)
+    caplog.set_level(logging.WARNING)
+    cfg = ActiveSearchConfig(SearchConfigRepository(), P1)
+    started = time.perf_counter()
+    assert cfg.current() == (P1, None)
+    assert time.perf_counter() - started < READ_TIMEOUT + 0.5
+    assert READ_TIMEOUT == 1.0 and slow.timeouts == [1.0]
+    assert any("search config unavailable" in r.message for r in caplog.records)
+
+
+def test_writing_version_one_is_bounded_too(monkeypatch) -> None:
+    from infrastructure.persistence.postgres import connection
+    from infrastructure.persistence.postgres.repositories.search_config_repository import (
+        SearchConfigRepository)
+
+    slow = _SlowPool()
+    monkeypatch.setattr(connection, "pool", lambda: slow)
+    with pytest.raises(PoolTimeout):
+        SearchConfigRepository().ensure_initial(P1)
+    assert slow.timeouts == [1.0]
