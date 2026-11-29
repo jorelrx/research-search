@@ -18,6 +18,8 @@ IMPROVEMENT_STATUSES = ("open", "accepted", "dismissed", "done")
 MAX_NOTE_CHARS = 2000
 MAX_DRAFT_CHARS = 3000
 MAX_EVIDENCE_QUESTIONS = 20
+# A stuck gap's title carries at most this much of its label (P-f).
+TITLE_LABEL_CHARS = 80
 _SLUG_CHARS = 50
 
 # The files a draft may point at, by the kind of change.
@@ -92,8 +94,10 @@ def from_stuck_gap(gap: dict) -> Improvement:
                       ("id", "book_id", "state", "reason", "outcome", "served", "total", "error")}
                      for a in attempts],
     }
+    # P-f: the label cut at TITLE_LABEL_CHARS; a gap without one is named by its id.
+    label = (gap.get("label") or f"gap {gap['id']}")[:TITLE_LABEL_CHARS]
     return Improvement(kind=gap_kind(gap.get("diagnosis"), attempts),
-                       title=f"Lacuna {gap['id']} sem saída: {gap.get('label', '')}",
+                       title=f"Lacuna {gap['id']} sem saída: {label}",
                        evidence=evidence, gap_id=gap["id"])
 
 

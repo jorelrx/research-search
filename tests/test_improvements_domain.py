@@ -43,6 +43,18 @@ def test_a_stuck_gap_becomes_an_improvement_with_code_built_evidence():
     assert imp.evidence["diagnosis"] == GAP["evidence"]
 
 
+def test_a_stuck_gap_title_cuts_the_label_at_80_characters():
+    imp = from_stuck_gap({**GAP, "label": "x" * 200})
+    assert imp.title == "Lacuna 4 sem saída: " + "x" * 80
+
+
+@pytest.mark.parametrize("label", [None, ""])
+def test_a_stuck_gap_without_a_label_is_named_by_its_id(label):
+    imp = from_stuck_gap({**GAP, "label": label})
+    assert imp.title == "Lacuna 4 sem saída: gap 4"
+    assert "None" not in imp.title
+
+
 def test_a_coverage_refusal_is_a_parsing_improvement_without_a_gap_id():
     a = Attempt(4, 77, "demand", "failed", "fits the gap", (CANDIDATE_77,), ("q",), "j1", id=3,
                 error="coverage 61.5% below 90%. Send ...")
