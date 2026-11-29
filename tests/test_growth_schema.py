@@ -78,6 +78,8 @@ def test_phase_four_schema():
     improvement = _table(sql, "improvement")
     assert "REFERENCES improvement_kind(kind)" in improvement and "REFERENCES improvement_status(status)" in improvement
     assert "improvement_one_per_gap" in sql and "improvement_one_per_book_kind" in sql
+    assert ("ALTER TABLE improvement ADD COLUMN IF NOT EXISTS draft_failures INTEGER"
+            " NOT NULL DEFAULT 0") in sql
     assert "ALTER TABLE growth_book ALTER COLUMN completed_day DROP NOT NULL" in sql
     assert re.search(r"ALTER TABLE growth_book ADD COLUMN IF NOT EXISTS inherited_from TEXT", sql)
 

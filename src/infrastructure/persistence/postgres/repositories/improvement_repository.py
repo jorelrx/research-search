@@ -50,8 +50,14 @@ class ImprovementRepository:
         with connect() as connection:
             rows = connection.execute(
                 f"SELECT {_COLUMNS} FROM improvement WHERE NOT drafted"
-                " ORDER BY created_at, id LIMIT %s", (limit,)).fetchall()
+                " ORDER BY draft_failures, created_at, id LIMIT %s", (limit,)).fetchall()
         return [_improvement(r) for r in rows]
+
+    def add_draft_failure(self, improvement_id: int) -> None:
+        with connect() as connection:
+            connection.execute(
+                "UPDATE improvement SET draft_failures = draft_failures + 1 WHERE id = %s",
+                (improvement_id,))
 
     def set_draft(self, improvement_id: int, diagnosis: str, suggestion: str,
                   prompt_version: str, provider: str, model: str) -> Improvement | None:

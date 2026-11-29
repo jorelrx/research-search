@@ -875,6 +875,8 @@ CREATE TABLE IF NOT EXISTS improvement (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Drafts the writer refused (not quota): `undrafted` serves these rows last.
+ALTER TABLE improvement ADD COLUMN IF NOT EXISTS draft_failures INTEGER NOT NULL DEFAULT 0;
 -- One proposal per gap, one per (book, kind): the cycle writes them idempotently.
 CREATE UNIQUE INDEX IF NOT EXISTS improvement_one_per_gap ON improvement (gap_id) WHERE gap_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS improvement_one_per_book_kind ON improvement (book_id, kind) WHERE book_id IS NOT NULL;

@@ -61,12 +61,14 @@ class FakeBooks:
 
 
 class FakeStore:
-    """In memory; one row per gap and per `(book_id, kind)`, like the table."""
+    """In memory; one row per gap and per `(book_id, kind)`, like the table.
+    `undrafted` orders by `draft_failures`, then age (here, the id)."""
 
     def __init__(self):
         self.rows: dict[int, Improvement] = {}
         self.drafts: list[tuple] = []
         self.limits: list[int] = []
+        self.failures: dict[int, int] = {}
 
     def add(self, imp):
         if imp.gap_id is not None and imp.gap_id in self.gap_ids():
@@ -87,7 +89,12 @@ class FakeStore:
 
     def undrafted(self, limit):
         self.limits.append(limit)
-        return [r for r in sorted(self.rows.values(), key=lambda r: r.id) if not r.drafted][:limit]
+        return [r for r in sorted(self.rows.values(),
+                                  key=lambda r: (self.failures.get(r.id, 0), r.id))
+                if not r.drafted][:limit]
+
+    def add_draft_failure(self, improvement_id):
+        self.failures[improvement_id] = self.failures.get(improvement_id, 0) + 1
 
     def set_draft(self, improvement_id, diagnosis, suggestion, prompt_version, provider, model):
         self.drafts.append((improvement_id, diagnosis, suggestion, prompt_version, provider, model))
@@ -311,16 +318,59 @@ def test_a_cancelled_draft_keeps_the_row_undrafted():
     assert store.rows[row.id].drafted is False and store.drafts == []
 
 
-def test_three_malformed_drafts_in_a_row_stop_as_unavailable():
+def test_three_malformed_drafts_in_a_row_end_the_drafting_quietly(caplog):
+    """Not quota: the stage ends its drafts, counted in `failed` and logged,
+    and nothing rises (the cycle does not fail)."""
     store = FakeStore()
     rows = with_undrafted(store, 4)
     writer = FakeWriter(ValueError("no file"), ValueError("no file"), ValueError("no file"))
     b, _ = budget()
-    with pytest.raises(AnnotatorUnavailable) as info:
-        propose(store=store).draft(writer, b)
+    with caplog.at_level(logging.WARNING):
+        out = propose(store=store).draft(writer, b)
+    assert out == {"drafted": [], "failed": 3}
     assert len(writer.calls) == 3
     assert all(not store.rows[r.id].drafted for r in rows) and store.drafts == []
-    assert info.value.partial == {"drafted": [], "failed": 3}
+    assert store.failures == {rows[0].id: 1, rows[1].id: 1, rows[2].id: 1}
+    assert "3 drafts in a row failed" in caplog.text
+
+
+def test_poisoned_rows_at_the_head_let_the_newer_rows_be_drafted_next_cycle():
+    """Three rows the writer can never draft are the oldest: the first cycle
+    stops on them, the second drafts the newer rows first, and neither fails."""
+
+    class PoisonedWriter(FakeWriter):
+        def draft(self, kind, title, evidence, files):
+            self.calls.append(title)
+            if title in {"t0", "t1", "t2"}:
+                raise ValueError("improvement writer reply is malformed: no file")
+            return "d", SUGGESTION
+
+    store = FakeStore()
+    rows = with_undrafted(store, 5)
+    writer = PoisonedWriter()
+    first = propose(store=store).draft(writer, budget()[0])
+    assert first == {"drafted": [], "failed": 3} and writer.calls == ["t0", "t1", "t2"]
+
+    writer.calls.clear()
+    second = propose(store=store).draft(writer, budget()[0])
+    assert writer.calls == ["t3", "t4", "t0", "t1", "t2"]
+    assert [i.id for i in second["drafted"]] == [rows[3].id, rows[4].id]
+    assert second["failed"] == 3
+    assert store.failures == {rows[0].id: 2, rows[1].id: 2, rows[2].id: 2}
+
+
+def test_a_failure_count_that_cannot_be_stored_never_fails_the_drafts(caplog):
+    class BrokenCount(FakeStore):
+        def add_draft_failure(self, improvement_id):
+            raise RuntimeError("postgres went away")
+
+    store = BrokenCount()
+    first, second = with_undrafted(store, 2)
+    writer = FakeWriter(ValueError("malformed"), ("d", SUGGESTION))
+    with caplog.at_level(logging.WARNING):
+        out = propose(store=store).draft(writer, budget()[0])
+    assert out["failed"] == 1 and [i.id for i in out["drafted"]] == [second.id]
+    assert "postgres went away" in caplog.text
 
 
 def test_one_malformed_draft_is_counted_and_the_next_is_written(caplog):

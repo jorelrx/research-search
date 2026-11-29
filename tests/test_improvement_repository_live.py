@@ -78,3 +78,19 @@ def test_list_is_newest_first_and_filters_by_status(repo):
     assert mine == [b.id, a.id]
     assert [i.id for i in repo.list("dismissed", 500) if i.book_id in (990004, 990005)] == [a.id]
     assert len(repo.list(None, 1)) == 1
+
+
+def test_a_failed_draft_sinks_the_row_behind_the_ones_never_failed(repo):
+    old = repo.add(Improvement("parsing", "F1", {}, book_id=990006))
+    new = repo.add(Improvement("parsing", "F2", {}, book_id=990007))
+    mine = lambda: [i.id for i in repo.undrafted(500) if i.book_id in (990006, 990007)]  # noqa: E731
+    assert mine() == [old.id, new.id]
+    repo.add_draft_failure(old.id)
+    assert mine() == [new.id, old.id]
+    repo.add_draft_failure(new.id)
+    assert mine() == [old.id, new.id]           # one failure each: age decides again
+    repo.add_draft_failure(10**12)              # an unknown id is no error
+    with connect() as c:
+        counts = dict(c.execute("SELECT id, draft_failures FROM improvement WHERE id = ANY(%s)",
+                                ([old.id, new.id],)).fetchall())
+    assert counts == {old.id: 1, new.id: 1}

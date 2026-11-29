@@ -8,7 +8,9 @@ markdown, and the mirror never fails the caller: the table is the record, the
 file only a reading copy.
 
 A row whose draft failed (the writer refused, quota, the budget ran out) stays
-`drafted=false` and is drafted again next cycle. Nothing here opens a stage:
+`drafted=false` and is drafted again next cycle; one the writer refused is
+counted (`draft_failures`) and waits behind the rows that never failed, so a
+few undraftable rows cannot hold the head of the queue for ever. Nothing here opens a stage:
 the cycle that calls it owns the numbering, so drafts report with
 `detail`/`advance` only.
 """
@@ -55,11 +57,14 @@ class ProposeImprovements:
               limit: int = MAX_DRAFTS_PER_CYCLE) -> dict:
         """`{"drafted": [Improvement], "failed": n}`, plus `"budget_exhausted": True`.
 
-        `AnnotatorUnavailable` (quota, or `_MAX_FAILURES_IN_A_ROW` failed
-        drafts in a row) rises with `partial` set to the result so far: the
-        rows drafted before it are already stored and mirrored, the one at
-        hand stays undrafted, so a caller can catch it around this call and
-        still report what was done."""
+        A draft that fails other than by quota (a malformed reply) counts in
+        `failed` and in the row's `draft_failures`, so `undrafted` serves it
+        after the rows that never failed; `_MAX_FAILURES_IN_A_ROW` of them in
+        a row end the drafting quietly (logged), never the cycle. Only
+        `AnnotatorUnavailable` (quota, auth) rises, with `partial` set to the
+        result so far: the rows drafted before it are already stored and
+        mirrored, the one at hand stays undrafted, so a caller can catch it
+        around this call and still report what was done."""
         out: dict = {"drafted": [], "failed": 0}
         streak = 0
         for imp in self.store.undrafted(limit):
@@ -80,11 +85,14 @@ class ProposeImprovements:
             except Exception as exc:                              # noqa: BLE001
                 log.warning("improvement %s: draft failed: %s", imp.id, exc)
                 out["failed"] += 1
+                self._count_failure(imp.id)
                 streak += 1
                 if streak >= _MAX_FAILURES_IN_A_ROW:
-                    raise AnnotatorUnavailable(
-                        f"{_MAX_FAILURES_IN_A_ROW} drafts in a row failed "
-                        f"(last: improvement {imp.id}: {exc})", partial=out) from exc
+                    # Not quota: the rows, not the writer, are the likely
+                    # cause. They sink in `undrafted`; the stage goes on.
+                    log.warning("%d drafts in a row failed (last: improvement %s): "
+                                "drafting ends for this cycle", streak, imp.id)
+                    break
             else:
                 streak = 0
                 row = self.store.set_draft(imp.id, diagnosis, suggestion, writer.prompt_version,
@@ -156,6 +164,14 @@ class ProposeImprovements:
             if row is not None:
                 added.append(row)
         return added
+
+    def _count_failure(self, improvement_id: int) -> None:
+        try:
+            self.store.add_draft_failure(improvement_id)
+        except JobCancelled:
+            raise
+        except Exception as exc:                                  # noqa: BLE001
+            log.warning("improvement %s: draft failure not counted: %s", improvement_id, exc)
 
     def _mirror(self, imp: Improvement) -> None:
         try:
