@@ -4,6 +4,7 @@ network."""
 from __future__ import annotations
 
 import json
+import os
 from collections import Counter
 from pathlib import Path
 
@@ -29,6 +30,22 @@ class _HeldElsewhere:
 
     def release(self) -> None:
         pass
+
+
+def _record_improvements_env(mp: pytest.MonkeyPatch) -> None:
+    """`main` sets GROWTH_IMPROVEMENTS_DIR itself when it is unset, straight
+    in `os.environ`: recorded through `mp` first, so `mp` restores it (a
+    `delenv` of an unset variable records nothing)."""
+    mp.setenv(rehearsal.IMPROVEMENTS_ENV, os.environ.get(rehearsal.IMPROVEMENTS_ENV, "unset"))
+    mp.delenv(rehearsal.IMPROVEMENTS_ENV)
+
+
+@pytest.fixture(autouse=True)
+def improvements_env_restored(monkeypatch):
+    original = os.environ.get(rehearsal.IMPROVEMENTS_ENV)
+    _record_improvements_env(monkeypatch)
+    if original is not None:
+        monkeypatch.setenv(rehearsal.IMPROVEMENTS_ENV, original)
 
 
 @pytest.fixture
@@ -175,6 +192,18 @@ def test_the_writer_drafts_without_a_model() -> None:
     assert diagnosis and suggestion
     assert (writer.prompt_version, writer.provider) == (rehearsal.SCRIPTED, rehearsal.SCRIPTED)
     assert calls["writer"] == 1
+
+
+def test_main_leaves_the_improvements_dir_as_it_found_it(version) -> None:
+    """The default `main` sets does not leak into the tests after this one."""
+    before = os.environ.get(rehearsal.IMPROVEMENTS_ENV)
+    with pytest.MonkeyPatch.context() as mp:
+        _record_improvements_env(mp)
+        mp.setattr(rehearsal, "WorkerLock", _HeldElsewhere)
+        version("0.0.98")
+        assert rehearsal.main([]) == 2
+        assert rehearsal.IMPROVEMENTS_ENV in os.environ
+    assert os.environ.get(rehearsal.IMPROVEMENTS_ENV) == before
 
 
 def test_the_proposals_go_under_the_versions_data_directory_by_default() -> None:
