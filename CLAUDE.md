@@ -2000,12 +2000,18 @@ desenvolvimento, passe `--api http://127.0.0.1:8001`.
 
 **Os testes `live`, `tools/evaluate.py`, `tools/evaluate_annotations.py` e
 `tools/evaluate_themes.py` leem a versão do código, então medem a 1.2.0 por
-padrão** — vazia até ser provisionada e herdada como acima. Para medir a
-produção, exporte `$env:ACERVO_VERSION='1.1.0'` (com `$env:API_PORT='8000'`
-ou `--api http://127.0.0.1:8000` nas ferramentas que falam HTTP), **só
-leitura**: nada que grava roda com essa variável a partir do
-desenvolvimento. `--annotate-gold` usa `127.0.0.1:API_PORT` e se recusa a
-enfileirar numa API de outra versão.
+padrão** — vazia até ser provisionada e herdada como acima. Medir a
+produção (`$env:ACERVO_VERSION='1.1.0'`, com `$env:API_PORT='8000'` ou
+`--api http://127.0.0.1:8000` nas ferramentas que falam HTTP) é **só com
+as ferramentas de leitura** — `tools/evaluate.py`,
+`tools/evaluate_themes.py` e `tools/evaluate_annotations.py` sem
+`--annotate-gold` —, **nunca com o pytest**: `tests/conftest.py` pula todo
+teste `live` quando a versão efetiva é `1.0`, `1.0.1` ou `1.1.0` ("protected
+acervo version; live tests never run against production"), salvo um teste
+marcado também `live_readonly` — marcador reservado a testes que
+comprovadamente só leem, e hoje aplicado a nenhum. `--annotate-gold` grava
+(enfileira jobs): usa `127.0.0.1:API_PORT` e se recusa a enfileirar numa API
+de outra versão.
 
 **A ordem da troca no dia é do usuário:** parar a 1.0.1 da 8000; rodar
 `acervo infra start` com as variáveis da 1.1.0 e subi-la na 8000; depois

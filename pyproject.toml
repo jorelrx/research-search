@@ -47,5 +47,6 @@ addopts = "-m 'not live'"
 pythonpath = ["src", "tools"]
 testpaths = ["tests"]
 markers = [
-    "live: needs the two databases running (acervo infra start)",
+    "live: needs the two databases running (acervo infra start); skipped under a protected acervo version (1.0, 1.0.1, 1.1.0)",
+    "live_readonly: a live test proven to only read; it may also run under a protected version",
 ]

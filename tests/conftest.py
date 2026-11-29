@@ -1,4 +1,5 @@
-"""Shared fixtures. The live tests write to the real database.
+"""Shared fixtures. The live tests write to the real database — never to a
+protected acervo version (`pytest_collection_modifyitems` below skips them).
 
 They do not, however, talk to Gutendex or Project Gutenberg: `no_external_calls`
 below refuses those two hosts for the whole suite. See
@@ -79,6 +80,46 @@ def clean_book():
 
 
 TEST_VERSION = "0.0.98"
+
+# The acervos that serve someone (the legacy one, the forge's, production):
+# no `live` test runs against them, reading or writing.
+PROTECTED_VERSIONS = ("1.0", "1.0.1", "1.1.0")
+PROTECTED_REASON = "protected acervo version; live tests never run against production"
+
+
+def live_guard(markers: set[str], version: str | None) -> str | None:
+    """The skip reason for a test with these marker names under `version`,
+    or `None` to let it run. A `live` test is skipped under a protected
+    version (or one that could not be read) unless it is also
+    `live_readonly`, a marker kept for tests proven to only read."""
+    if "live" not in markers or "live_readonly" in markers:
+        return None
+    if version is None or version in PROTECTED_VERSIONS:
+        return PROTECTED_REASON
+    return None
+
+
+def _effective_version() -> str | None:
+    """The version a test process would serve, read now (not the cached
+    `settings()`): `None` when it cannot be read, which counts as protected."""
+    try:
+        from infrastructure.config.settings import Settings
+
+        return Settings().acervo_version
+    except Exception:                                             # noqa: BLE001
+        return None
+
+
+def pytest_collection_modifyitems(config, items):
+    """Skips every `live` test under a protected acervo version."""
+    live = [item for item in items if item.get_closest_marker("live") is not None]
+    if not live:
+        return
+    version = _effective_version()
+    for item in live:
+        reason = live_guard({mark.name for mark in item.iter_markers()}, version)
+        if reason is not None:
+            item.add_marker(pytest.mark.skip(reason=reason))
 
 
 @pytest.fixture
