@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import logging
 from types import SimpleNamespace
 
 import pytest
@@ -308,6 +309,31 @@ def test_a_gap_detail_includes_its_diary_events(client):
     gaps.gaps[3] = {**GAP, "questions": []}
     body = http.get("/growth/gaps/3").json()
     assert [(e["kind"], e["gap_id"]) for e in body["events"]] == [("gap_reopened", 3)]
+
+
+class BrokenRuns(FakeRuns):
+    def gap_events(self, gap_id):
+        raise RuntimeError("postgres went away")
+
+
+def test_a_reopen_whose_diary_read_fails_still_answers_with_no_events(client, caplog):
+    """The reopen is already committed: an unreadable diary never makes it 500."""
+    http, _s, gaps, _j = client
+    app.state.container.growth_runs = BrokenRuns()
+    gaps.gaps[3] = {**GAP, "state": "stuck", "questions": [], "attempts": []}
+    with caplog.at_level(logging.WARNING):
+        response = http.post("/growth/gaps/3/reopen")
+    assert response.status_code == 200
+    assert response.json()["events"] == [] and gaps.reopened == [3]
+    assert "postgres went away" in caplog.text
+
+
+def test_a_gap_detail_whose_diary_read_fails_has_no_events(client):
+    http, _s, gaps, _j = client
+    app.state.container.growth_runs = BrokenRuns()
+    gaps.gaps[3] = {**GAP, "questions": []}
+    response = http.get("/growth/gaps/3")
+    assert response.status_code == 200 and response.json()["events"] == []
 
 
 def test_gap_ids_beyond_the_column_are_422(client):

@@ -6,6 +6,7 @@ calls a model.
 from __future__ import annotations
 
 import dataclasses
+import logging
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 
@@ -20,10 +21,22 @@ from presentation.api.schemas.growth import (
 )
 from presentation.api.schemas.jobs import JobAccepted
 
+log = logging.getLogger(__name__)
+
 router = APIRouter(tags=["growth"])
 
 # `gap.id` is a BIGINT: beyond it Postgres raises, so the route answers 422.
 GapId = Path(ge=1, le=2**63 - 1)
+
+
+def _gap_events(container, gap_id: int) -> list[dict]:
+    """The gap's diary; a read that fails is a warning and no events, so a
+    reopen already committed never answers 500 because of it."""
+    try:
+        return container.growth_runs.gap_events(gap_id)
+    except Exception as exc:                                      # noqa: BLE001
+        log.warning("gap %s: diary not read: %s", gap_id, exc)
+        return []
 
 
 def _out(gs) -> GrowthSettingsOut:
@@ -72,7 +85,7 @@ def gap(request: Request, gap_id: int = GapId) -> GapDetailOut:
     found = container.gaps.get(gap_id)
     if found is None:
         raise HTTPException(status_code=404, detail=f"gap {gap_id} not found")
-    return GapDetailOut(**found, events=container.growth_runs.gap_events(gap_id))
+    return GapDetailOut(**found, events=_gap_events(container, gap_id))
 
 
 @router.post("/growth/requests", response_model=GrowthRequestOut, status_code=201)
@@ -107,8 +120,7 @@ def reopen_gap(request: Request, gap_id: int = GapId) -> GapDetailOut:
     # Outside any cycle, so the diary keys it by the empty job id.
     container.growth_diary.write(
         "", [GrowthEvent("gap_reopened", gap_id=gap_id, data={"by": "api"})])
-    return GapDetailOut(**gaps.get(gap_id),
-                        events=container.growth_runs.gap_events(gap_id))
+    return GapDetailOut(**gaps.get(gap_id), events=_gap_events(container, gap_id))
 
 
 @router.get("/growth/runs", response_model=GrowthRunListOut)
