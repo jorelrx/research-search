@@ -1537,10 +1537,13 @@ chama modelo; juiz, bibliotecário, inventor e redator só rodam dentro de jobs.
      depois dos reruns (o juiz gasta antes do redator).
   Resultado: `{"rechecked", "closed": [ids], "deferred": [ids], "failed",
   "improvements": {"written": [...], "drafted": [...], "failed"},
-  "budget_exhausted"?, "unavailable"?}`. Rerun com `AnnotatorUnavailable` ou
-  `JobCancelled` sobe; outra falha conta em `failed` e o próximo segue.
-  `AnnotatorUnavailable` na redação termina a etapa com o que foi redigido e
-  `unavailable` (o ciclo grava o diário e o `growth_mind`, depois falha o job).
+  "budget_exhausted"?, "unavailable"?}`. **`AnnotatorUnavailable` num rerun
+  ou na redação termina a etapa com `unavailable`** (V4): o rerun para os
+  reruns, as linhas ainda são escritas e nenhuma redação é tentada; na
+  redação, fica o que foi redigido. O ciclo grava o diário da etapa, o
+  `budget` e o `growth_mind`, depois falha o job (o `AnnotatorUnavailable`
+  carrega o resultado em `partial`). `JobCancelled` sobe; outra falha de
+  rerun conta em `failed` e o próximo segue.
 - **As propostas** (`improvement`, spec 6.9; `domain/growth/improvements.py`).
   Duas fontes, escritas por código, sem LLM: **toda lacuna `stuck`** sem
   proposta ainda (`from_stuck_gap`: evidência = a lacuna, até
@@ -1556,7 +1559,8 @@ chama modelo; juiz, bibliotecário, inventor e redator só rodam dentro de jobs.
   `missing` com alguma tentativa `completed` (o livro entrou e a busca não o
   achou) ⇒ `retrieval`; `missing` sem nenhuma ⇒ `other`; a recusa ⇒ `parsing`.
   **Título por código** (P-f), estável (o nome do arquivo espelho também):
-  `Lacuna <id> sem saída: <rótulo>` ou `Livro <id> recusado: cobertura N%
+  `Lacuna <id> sem saída: <rótulo>` (o rótulo cortado em 80 caracteres,
+  `TITLE_LABEL_CHARS`; sem rótulo, `gap <id>`) ou `Livro <id> recusado: cobertura N%
   abaixo de M%`. `status` (vocabulário `improvement_status`): `open` →
   `accepted`/`dismissed`/`done`, só por `PATCH`; `note` até 2000 caracteres.
 - **O redator `p1`** (`infrastructure/growth/llm_improvement_writer.py`,
@@ -1569,20 +1573,27 @@ chama modelo; juiz, bibliotecário, inventor e redator só rodam dentro de jobs.
   sobre `ALL_FILES`): resposta sem arquivo é malformada e conta como falha. A
   linha grava `prompt_version`, `provider`, `model` e `drafted = true`. **No
   máximo `MAX_DRAFTS_PER_CYCLE = 10` redações por ciclo** (P-h), as linhas
-  mais antigas primeiro. Falha (resposta malformada, orçamento) deixa a linha
-  `drafted = false`, e **ela é redigida num ciclo seguinte**; mesma disciplina
-  de cota do resto (`AnnotatorUnavailable`, nenhum retry, 3 falhas seguidas
-  param). Nada do que o redator escreve é conhecimento do acervo: é texto
-  para uma pessoa ler.
+  mais antigas primeiro — **depois das que nunca falharam** (`undrafted`
+  ordena por `draft_failures, created_at`). Falha (resposta malformada,
+  orçamento) deixa a linha `drafted = false`, e **ela é redigida num ciclo
+  seguinte**. Uma resposta malformada soma 1 em `improvement.draft_failures`
+  (coluna aditiva) e conta em `failed`; 3 seguidas **encerram as redações do
+  ciclo em silêncio** (log, sem exceção): a causa provável são as linhas, não
+  o redator, e elas afundam na fila, então três linhas irredigíveis no topo
+  não falham mais o ciclo todo dia. Só cota/autenticação de verdade
+  (`AnnotatorUnavailable`, nenhum retry) sobe. Nada do que o redator escreve
+  é conhecimento do acervo: é texto para uma pessoa ler.
 - **O espelho em Markdown** (`ImprovementFiles`,
   `infrastructure/growth/improvement_files.py`). Um arquivo por proposta em
   `GROWTH_IMPROVEMENTS_DIR` (padrão `docs/melhorias` na raiz do projeto,
-  `settings().growth_improvements_dir`), nome
+  `settings().growth_improvements_dir`; numa versão descartável `0.0.*` o
+  padrão é `dados/melhorias/<versão>`, fora do git, para que um teste `live`
+  nunca escreva em `docs/melhorias`), nome
   `<AAAA-MM-DD>-v<versão>-<id>-<slug>.md` — **a versão no nome** (desvio do
   spec, que não a tinha) para que a 1.1.0 e a 1.2.0, cujos ids recomeçam por
-  database, nunca escrevam uma por cima da outra. Reescrito (`.tmp` +
-  `os.replace`) sempre que a linha muda (escrita, redação, `PATCH`), nunca
-  apagado. **A tabela é o registro; o arquivo é cópia de leitura:** falha de
+  database, nunca escrevam uma por cima da outra. Reescrito (um temporário
+  próprio por escrita, na mesma pasta, + `os.replace`) sempre que a linha
+  muda (escrita, redação, `PATCH`), nunca apagado. **A tabela é o registro; o arquivo é cópia de leitura:** falha de
   escrita vira log e nunca falha o job nem o `PATCH` (P-i). **Sem commit**: o
   usuário vê os arquivos novos no `git status`. **O ensaio nunca escreve em
   `docs/melhorias`** (P-j): `tools/growth_rehearsal.py` põe
@@ -1600,7 +1611,14 @@ chama modelo; juiz, bibliotecário, inventor e redator só rodam dentro de jobs.
   `improvement_written`, `improvement_drafted`, `budget_exhausted` (com a
   etapa) e `mind_phase` (só quando a fase de um livro **mudou** naquele run).
   **Gravado ao fim de cada etapa** (P-a), não só na sétima — a cota que para o
-  job na etapa 4 não apaga o diário das três primeiras —, pelo `LaunchIngest`
+  job na etapa 4 não apaga o diário das três primeiras —, e também da etapa
+  que a cota ou o cancelamento param no meio: `DiagnoseGaps`, `GroupGaps`,
+  `GrowBooks`, `TuneGaps` e `CloseAndPropose` põem o resultado até ali em
+  `exc.partial` (`application/growth/partial.py::keeps_partial`;
+  `JobCancelled` também declara `partial`), e o `run_stage` do ciclo grava o
+  diário dele antes de relançar. O `growth_followup` faz o mesmo depois que a
+  tentativa terminou (o `ingest_finished` sobrevive à cota na conferência da
+  lacuna). Pelo `LaunchIngest`
   (`book_chosen` + `ingest_launched`), pelo `growth_followup`
   (`ingest_finished`, `gap_closed`/`gap_stuck` por livro) e pelo `growth_mind`
   (que grava as fases que moveu mesmo quando para por cota), todos sob o id
@@ -1643,13 +1661,20 @@ chama modelo; juiz, bibliotecário, inventor e redator só rodam dentro de jobs.
   `completed_day` NULL (P-o: nunca conta no `daily_limit` de hoje),
   `mind_phase` `pending` e `inherited_from = <versão>`, e o `ingest` vai com
   `annotate=false`; **os outros** (à mão, do usuário) são ingeridos
-  normalmente, com a etapa 7. Etapa única `1/1 inherit books`. Resultado:
+  normalmente, com a etapa 7 — **cada livro comum herdado é reanotado pela
+  LLM**, o que gasta cota por horas numa herança grande; `ANNOTATE_ON_INGEST=false`
+  adia essa anotação. Etapa única `1/1 inherit books`. Resultado:
   `{"from", "books", "growth", "plain", "skipped", "enqueued",
   "mind_job_id"?}`. Havendo livro de crescimento, **enfileira sempre um
   `growth_mind` novo depois dos ingests** (P-m, `{"cycle_id": <id do job>,
   "inherited_from": v}`; um já na fila é mais velho que eles e rodaria antes):
   sem isso, numa versão de desenvolvimento com o relógio desligado, os livros
-  herdados ficariam `pending` para sempre. **O estado do crescimento** (lacunas,
+  herdados ficariam `pending` para sempre. **Relançar** (depois de um
+  cancelamento, ou de um `growth_mind` perdido) enfileira um `growth_mind`
+  novo também quando nada mais entra na fila, enquanto um livro de
+  crescimento da fonte ainda está num `ingest` `queued`/`running` aqui ou uma
+  linha de `books.inherited(<versão>)` não está `projected`; com tudo
+  `projected`, nenhum. **O estado do crescimento** (lacunas,
   buscas, configurações da busca, propostas) **nunca é herdado**: a versão
   nova mede o seu. A CLI `acervo infra start --inherit` **não existe** (U5).
 
@@ -1664,7 +1689,9 @@ chama modelo; juiz, bibliotecário, inventor e redator só rodam dentro de jobs.
   aviso, veredito —, a `evidence` do diagnóstico e as tentativas de livro);
   `POST /growth/gaps/{id}/reopen` (200 com o detalhe; 404; 409 fora de
   `stuck`/`closed`). Cada lacuna traz também `tune_attempts`, e o detalhe os
-  `events` do diário dela (até 200, de qualquer ciclo).
+  `events` do diário dela (os 200 **mais recentes**, de qualquer ciclo, em
+  ordem cronológica); se a leitura do diário falhar, `events: []` e um aviso
+  no log — o `reopen`, que já gravou, nunca responde 500 por isso.
 - **Rotas da Fase 4:** `GET /growth/runs?limit=` (1–200, padrão 20) e `GET
   /growth/runs/{job_id}` (404 fora de `growth_cycle`/`inherit_books`);
   `GET /improvements?status=&limit=` (status fora do vocabulário é 422;
