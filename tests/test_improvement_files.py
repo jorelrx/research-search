@@ -53,9 +53,45 @@ def test_a_failed_replace_leaves_no_tmp_file(tmp_path, monkeypatch) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
+def test_each_write_uses_its_own_temp_file_in_the_same_directory(tmp_path, monkeypatch) -> None:
+    """Two writers of the same row (the cycle and a `PATCH`) never share a
+    temp file: a fixed `<name>.tmp` let one rename the other's half-written copy."""
+    import infrastructure.growth.improvement_files as module
+
+    sources: list[Path] = []
+    real_replace = module.os.replace
+
+    def spy(src, dst):
+        sources.append(Path(src))
+        assert Path(src).read_text(encoding="utf-8") == render_markdown(IMP)
+        real_replace(src, dst)
+
+    monkeypatch.setattr(module.os, "replace", spy)
+    stale = tmp_path / (mirror_name(IMP, "1.2.0") + ".tmp")
+    stale.write_text("another writer's half", encoding="utf-8")
+    files = ImprovementFiles(tmp_path, "1.2.0")
+    files.write(IMP)
+    files.write(IMP)
+    assert len(sources) == 2 and sources[0] != sources[1]
+    assert all(src.parent == tmp_path and src != stale for src in sources)
+    assert stale.read_text(encoding="utf-8") == "another writer's half"
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+        [mirror_name(IMP, "1.2.0"), stale.name])
+
+
 def test_the_default_directory_is_docs_melhorias(monkeypatch) -> None:
     monkeypatch.delenv("GROWTH_IMPROVEMENTS_DIR", raising=False)
-    assert Settings().growth_improvements_dir == ROOT / "docs" / "melhorias"
+    for version in ("1.1.0", "1.2.0"):
+        monkeypatch.setenv("ACERVO_VERSION", version)
+        assert Settings().growth_improvements_dir == ROOT / "docs" / "melhorias"
+
+
+def test_a_throwaway_version_mirrors_under_the_data_directory(monkeypatch) -> None:
+    """A `0.0.*` acervo (a live test, a rehearsal) never writes `docs/melhorias`."""
+    monkeypatch.delenv("GROWTH_IMPROVEMENTS_DIR", raising=False)
+    monkeypatch.setenv("ACERVO_VERSION", "0.0.98")
+    s = Settings()
+    assert s.growth_improvements_dir == s.data_dir / "melhorias" / "0.0.98"
 
 
 def test_the_directory_can_be_overridden(monkeypatch, tmp_path) -> None:

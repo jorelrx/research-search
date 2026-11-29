@@ -40,6 +40,8 @@ ROOT = Path(__file__).resolve().parents[3]
 #             shape as 1.1.0.
 ACERVO_VERSION = "1.2.0"
 LEGACY_VERSION = "1.0"
+# Throwaway acervos (`tools/test_instance.py`, the rehearsal) are `0.0.*`.
+THROWAWAY_VERSION_PREFIX = "0.0."
 RERANK_PRECISIONS = ("fp32", "bf16", "int8")
 _VERSION = re.compile(r"\d+\.\d+(?:\.\d+)?")
 
@@ -312,6 +314,10 @@ class Settings:
     def growth_improvements_dir(self) -> Path:
         if self.growth_improvements_dir_override:
             return Path(self.growth_improvements_dir_override)
+        if self.acervo_version.startswith(THROWAWAY_VERSION_PREFIX):
+            # A throwaway acervo (live tests, rehearsals) never writes the
+            # repository's `docs/melhorias`: under `dados/`, gitignored.
+            return self.data_dir / "melhorias" / self.acervo_version
         return ROOT / "docs" / "melhorias"
 
     @property
