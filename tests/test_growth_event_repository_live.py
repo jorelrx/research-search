@@ -55,6 +55,14 @@ def test_events_of_a_gap_span_cycles_and_the_empty_key(repo):
             c.execute("DELETE FROM growth_event WHERE cycle_job_id = '' AND gap_id = 987654")
 
 
+def test_the_events_of_a_gap_past_the_limit_are_the_newest_in_order(repo):
+    repo.add("test-g2", [GrowthEvent("gap_opened", gap_id=987656, data={"n": n})
+                         for n in range(5)])
+    got = repo.for_gap(987656, limit=3)
+    assert [r["data"]["n"] for r in got] == [2, 3, 4]
+    assert [r["id"] for r in got] == sorted(r["id"] for r in got)
+
+
 def test_an_unknown_kind_is_refused_by_the_vocabulary(repo):
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
         repo.add("test-j2", [GrowthEvent("gap_exploded")])

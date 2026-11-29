@@ -182,7 +182,8 @@ class GrowthEventStore(Protocol):
         ...
     def counts(self, cycle_job_ids: list[str]) -> dict[str, int]: ...
     def for_gap(self, gap_id: int, limit: int = 200) -> list[dict]:
-        """The gap's events across cycles, oldest first (same keys as `for_cycle`)."""
+        """The gap's newest `limit` events across cycles, oldest first (same
+        keys as `for_cycle`)."""
         ...
 
 
