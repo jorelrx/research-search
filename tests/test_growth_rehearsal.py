@@ -277,6 +277,13 @@ def test_inherit_refuses_a_real_version(monkeypatch, version, source) -> None:
     assert rehearsal.main(["--inherit", source]) == 2
 
 
+def test_inherit_refuses_an_empty_version(monkeypatch, version, capsys) -> None:
+    monkeypatch.setattr(rehearsal, "WorkerLock", _Untouchable)
+    version("0.0.98")
+    assert rehearsal.main(["--inherit", ""]) == 2
+    assert "refusing --inherit ''" in capsys.readouterr().err
+
+
 def test_inherit_refuses_the_version_it_rehearses(monkeypatch, version) -> None:
     monkeypatch.setattr(rehearsal, "WorkerLock", _Untouchable)
     version("0.0.98")
