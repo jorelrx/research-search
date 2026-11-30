@@ -48,6 +48,12 @@ def test_a_stuck_gap_title_cuts_the_label_at_80_characters():
     assert imp.title == "Lacuna 4 sem saída: " + "x" * 80
 
 
+def test_a_cut_title_never_ends_in_a_space():
+    # Measured 2026-11-30: "…futebol masculino de 2022, no " was the real title.
+    imp = from_stuck_gap({**GAP, "label": "a" * 79 + " no Catar"})
+    assert imp.title == "Lacuna 4 sem saída: " + "a" * 79
+
+
 @pytest.mark.parametrize("label", [None, ""])
 def test_a_stuck_gap_without_a_label_is_named_by_its_id(label):
     imp = from_stuck_gap({**GAP, "label": label})

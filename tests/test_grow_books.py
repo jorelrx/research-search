@@ -360,6 +360,17 @@ def test_a_gap_tuned_only_before_its_last_book_still_awaits_its_tune() -> None:
     assert w.launch.calls == [] and out["awaiting_tune"] == [4]
 
 
+def test_a_librarian_with_no_terms_is_recorded_as_such() -> None:
+    # l1 may answer [] (nothing in the public domain answers the question);
+    # measured 2026-11-30, the attempt read "no candidate for terms: ".
+    w = World(queue=[gap(4, book_attempts=0)], rows={}, librarian_terms=())
+    out = w.grow(GrowthSettings(max_book_attempts=3))
+
+    assert w.books.started == [Attempt(4, None, "demand", "no_candidate",
+                                       "no candidate: the librarian proposed no search terms")]
+    assert out["no_candidate"] == [4]
+
+
 def test_a_gap_without_candidates_below_the_attempt_limit_stays_open() -> None:
     w = World(queue=[gap(4, book_attempts=0)], rows={})
     out = w.grow(GrowthSettings(max_book_attempts=3))

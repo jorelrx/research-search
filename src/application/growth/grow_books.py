@@ -260,8 +260,9 @@ class GrowBooks:
     def _no_candidate(self, gap: GapSummary, origin: str, terms: list[str], out: dict) -> None:
         """D-c: no candidate spends a book attempt, so the gap cannot spin
         forever; at the limit it waits for the tune stage, still open."""
-        self.books.start_attempt(Attempt(gap.id, None, origin, "no_candidate",
-                                         f"no candidate for terms: {', '.join(terms)}"))
+        reason = (f"no candidate for terms: {', '.join(terms)}" if terms
+                  else "no candidate: the librarian proposed no search terms")
+        self.books.start_attempt(Attempt(gap.id, None, origin, "no_candidate", reason))
         self.gaps.add_book_attempt(gap.id)
         out["no_candidate"].append(gap.id)
 

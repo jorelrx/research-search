@@ -95,7 +95,7 @@ def from_stuck_gap(gap: dict) -> Improvement:
                      for a in attempts],
     }
     # P-f: the label cut at TITLE_LABEL_CHARS; a gap without one is named by its id.
-    label = (gap.get("label") or f"gap {gap['id']}")[:TITLE_LABEL_CHARS]
+    label = (gap.get("label") or f"gap {gap['id']}")[:TITLE_LABEL_CHARS].rstrip()
     return Improvement(kind=gap_kind(gap.get("diagnosis"), attempts),
                        title=f"Lacuna {gap['id']} sem saída: {label}",
                        evidence=evidence, gap_id=gap["id"])
