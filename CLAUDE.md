@@ -1741,9 +1741,17 @@ chama modelo; juiz, bibliotecário, inventor e redator só rodam dentro de jobs.
   0.0.97, a herança 0.0.97 → 0.0.98 (`growth: 1, plain: 1, skipped: 0`, e
   `enqueued: 0` ao relançar), uma lacuna sem candidato presa pela etapa 6 e a
   proposta `other` redigida e espelhada em `dados/melhorias/0.0.98`, o diário
-  e os runs. **Os prompts `l1`, `q1`, `j1` e `p1` não foram exercitados**
-  (papéis roteirizados, nenhuma cota gasta); o rerun depois de um ajuste
-  aceito não ocorreu no ensaio (coberto pelos testes).
+  e os runs, com papéis roteirizados. E
+  `docs/medicoes/2026-11-30-crescimento-ponta-a-ponta.txt` — dois ciclos
+  com `j1`, `l1`, `q1`, `p1` e o anotador reais e o Gutendex real na 0.0.98:
+  uma lacuna fechada por um livro escolhido pelo `l1` (Pascal), uma presa e
+  redigida pelo `p1`, quedas reais do Gutendex e do gutenberg.org sem
+  estado permanente, e a herança 1.1.0 → 0.0.97 com cancelamento e
+  relançamento. **Anotar um livro de crescimento grande não tem teto** (o
+  Pascal: 604 fragmentos elegíveis, horas de cota, fora do orçamento do
+  ciclo). Não exercitados de verdade: um ajuste aceito e o rerun depois
+  dele (cobertos pelos testes), e as etapas 2–4 do `growth_mind` com o
+  livro novo.
 - **Ensaio:** `tools/growth_rehearsal.py [--request "..."] [--unanswerable
   "..."] [--daily-limit N] [--judge-sample N] [--max-book-attempts N] [--seed
   ID] [--tune] [--inherit VERSÃO]` recusa (saída 2, sem abrir conexão) versão

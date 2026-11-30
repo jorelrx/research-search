@@ -1,0 +1,100 @@
+Crescimento autônomo — ponta a ponta com LLM e Gutendex reais (2026-11-29/30)
+==========================================================================
+
+Onde: instância descartável 0.0.98, servida por um acervo-api deste branch
+na porta 8098 (ANNOTATE_ON_INGEST=false), e a 0.0.97 na 8097 para a
+herança. A 1.1.0 de produção (8000) só foi lida pela herança; a 1.2.0 não
+foi tocada. Provider: codex, gpt-6.2-sol. Diferente dos ensaios das Fases 2
+a 4, nenhum papel foi roteirizado: j1, l1, q1, p1 e o anotador a3 rodaram
+de verdade, e o Gutendex e o gutenberg.org foram consultados de verdade.
+
+Semente: os 6 livros do gabarito (11, 1656, 2680, 22622, 55752, 34901),
+ingeridos sem anotação (~32 min no total).
+Ajustes: max_llm_calls 40, judge_sample 6, daily_limit 1,
+max_book_attempts 1, invent_every 1, invent_count 2, diagnose_questions 2,
+tune_judge_calls 5.
+Tráfego: 5 buscas `api` (Sócrates, Marco Aurélio, duas sobre Cícero, Mill);
+aviso `useless` na de Cícero; pedido do usuário "Epicteto, o Enchiridion…".
+
+Ciclo 1 (dfe9c41dbec7, 1829 s; orçamento 17/40: judge 13, librarian 4,
+inventor 1)
+- 1/7: 147 perguntas da fila herdada importadas pela busca real.
+- 2/7: 6 julgadas pelo j1 (3 served, 3 partial).
+- 3/7: 4 lacunas novas (97–100).
+- 4/7: 97 e 98 `missing`; 99 e 100 `misranked`.
+- 5/7: o Gutendex respondeu 503 em todos os termos das lacunas 96
+  (Epicteto) e 97 (Cícero): nenhuma tentativa gasta, as duas esperaram o
+  ciclo seguinte (grow.failed = 2). A lacuna 98 ("liberté humaine nature et
+  responsabilité Pascal", da fila) recebeu Pascal's Pensées (18269, 1008
+  fragmentos), escolhido pelo l1 entre os candidatos. Ingest completed; o
+  growth_followup reconferiu com o j1 e a lacuna FECHOU pelo livro
+  (gap_closed by=book).
+- Inventor q1: 2 perguntas, as 2 `unserved`, 2 lacunas `invented`.
+- 6/7: 28 candidatas, captura e replay reais, ganho líquido 0, rejeitada
+  (versão 2 gravada inativa, "net wins 0 < 3").
+- 7/7: nada a propor.
+- growth_mind: anotou 178 de 604 fragmentos elegíveis do Pascal (691
+  afirmações, 624 conceitos, 3 citações rejeitadas — 99,6% ancoradas) e
+  foi CANCELADO à mão para não gastar horas de cota; o livro ficou
+  `pending` (retoma pela identidade da anotação).
+
+Ciclo 2 (9608fed54885, 642 s; orçamento 23/40: judge 19, librarian 2,
+inventor 1, writer 1)
+- Pedido novo sem resposta no domínio público: "Placar e artilheiros da
+  final da Copa do Mundo de futebol masculino de 2022, no Catar" (lacuna
+  103). O l1 respondeu lista de termos vazia (o prompt permite):
+  `no_candidate`, tentativa gasta; o ajuste da etapa 6 rodou depois dela,
+  a lacuna foi reconferida sob a ativa e ficou `stuck` (by=tune); a etapa 7
+  escreveu a proposta 34 (`other`) e o p1 a redigiu citando
+  src/infrastructure/growth/llm_librarian.py e
+  src/application/growth/choose_book.py. Espelho em
+  dados/melhorias/0.0.98/2026-11-30-v0.0.98-34-lacuna-103-sem-saida-….md.
+- Lacuna 96: candidato único The Enchiridion (45109, sem chamar o modelo).
+  O gutenberg.org devolveu 503 nos três formatos: ingest failed com
+  "HTML unavailable", tentativa `error` (transitória), livro não queimado,
+  lacuna de volta à fila.
+- Lacuna 97 (Cícero): sem vaga — o Pascal já ocupava o daily_limit do dia.
+- 6/7: 5 juízos, 28 candidatas, ganho 0, rejeitada (versão 3 inativa).
+- O growth_mind voltou ao Pascal e foi cancelado de novo.
+
+Herança 1.1.0 → 0.0.97
+- Recusas: a própria versão 422, "9.9.9" 404, "abc" 422.
+- Primeira execução: books 29, plain 29, growth 0, enqueued 29 (nenhum
+  growth_mind: a 1.1.0 nunca cresceu).
+- Dois ingests completaram (11, 84); 26 cancelados na fila.
+- Relançamento: skipped 3 (os dois completos e o que estava rodando),
+  enqueued 26 — nada duplicado. Os 26 cancelados de novo (o que rodava, 12,
+  terminou antes); 0.0.97 desmontada com 3 livros.
+
+Achados e consertos (commits deste dia)
+- 31d3c7d, test_search_log_repository_live contava as buscas `api` que
+  test_api_live deixa na mesma instância, e com a fila real importada o
+  limit=10 de to_judge as empurrava para fora; agora só olha as próprias
+  linhas e pede 10 000. test_mind_derivable_live falhava (PoolTimeout) sem
+  o database da 1.2.0; agora pula, como test_graph_derivable_live.
+- 00b6417, a tentativa sem termos dizia "no candidate for terms: " — o p1
+  leu isso como termos perdidos. Agora: "no candidate: the librarian
+  proposed no search terms". O título da proposta, cortado em 80
+  caracteres, terminava em espaço; agora não.
+
+Custo e limites do que foi medido
+- A anotação de um livro de crescimento não tem teto: o Pascal tem 604
+  fragmentos elegíveis e o a3 anotou 178 antes do cancelamento — horas de
+  cota para um livro só, fora do orçamento do ciclo (como a spec decidiu).
+  Um livro grande escolhido pelo bibliotecário custa isso a cada vez.
+- Não exercitado: um ajuste aceito (ganho 0 nos dois ciclos), portanto o
+  rerun da etapa 7 depois de um aceite; resolução, relação e projeção do
+  growth_mind com o livro novo (cancelado na anotação); o bibliotecário
+  escolhendo entre vários candidatos com o choose (só a lista do Pascal
+  passou pelo choose); citações (nenhum livro anotado com `quoted`).
+- O Gutendex/gutenberg.org ficaram fora do ar durante parte do teste: a
+  regra "queda nunca grava estado permanente" foi exercitada de verdade.
+
+Testes live na 0.0.98 populada: 204 passed, 8 skipped, 7 failed, 3 errors
+antes dos consertos; depois deles, os do search_log e da herança passam
+(18/18). O que sobra depende de dados que esta instância não tem (os 7
+livros anotados do gabarito, o livro 57628) ou do ambiente
+(test_versioned_provisioning_live roda `docker compose up` a partir da
+worktree e colide com os contêineres do checkout principal; um teste de
+conceitos esbarra num "Permission denied" do Qdrant ao apagar coleção).
+Suíte offline: 2101 passed.
