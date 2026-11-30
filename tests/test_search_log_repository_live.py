@@ -43,6 +43,12 @@ def _since():
     return datetime.now(timezone.utc) - timedelta(days=1)
 
 
+def _ours(records):
+    """Only this module's rows: other live tests search through the real
+    API and leave their own `api` rows in the same instance."""
+    return [r for r in records if r.question.startswith(P)]
+
+
 def test_a_record_round_trips_with_its_hits(repo):
     sid = repo.record(SearchRecord(P + "O que é ética?", {"top": 8},
                                    [Hit(1, 2680, "2.1.p3", 0.03, "Meditations")], 120, 200))
@@ -57,7 +63,7 @@ def test_to_judge_takes_one_search_per_question(repo):
     for _ in range(3):
         repo.record(_rec("Por que procrastino?"))
     repo.record(_rec("outra"))
-    got = repo.to_judge(10, "j1", _since())
+    got = _ours(repo.to_judge(10, "j1", _since()))
     assert len(got) == 2
 
 
@@ -72,7 +78,7 @@ def test_to_judge_puts_the_backlog_first_and_skips_judged_and_answered(repo):
     j0 = repo.record(_rec("judged j0"))
     _judge(repo, j0, "served", pv="j0")
     twin = repo.record(_rec("judged j1"))  # same question, judged through another search
-    got = [r.id for r in repo.to_judge(10, "j1", _since())]
+    got = [r.id for r in _ours(repo.to_judge(10, "j1", _since()))]
     assert got[0] == old
     assert set(got) == {old, api, j0}
     assert fb not in got and j1 not in got and twin not in got

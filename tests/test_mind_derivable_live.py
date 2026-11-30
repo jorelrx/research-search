@@ -87,10 +87,13 @@ def test_projection_is_derivable(stack) -> None:
 
     wipe = stack
     s = settings()
-    with connect() as connection:
-        ids = [r[0] for r in connection.execute(
-            "SELECT book_id FROM claim GROUP BY book_id"
-            " ORDER BY count(*) DESC, book_id LIMIT 2").fetchall()]
+    try:
+        with connect() as connection:
+            ids = [r[0] for r in connection.execute(
+                "SELECT book_id FROM claim GROUP BY book_id"
+                " ORDER BY count(*) DESC, book_id LIMIT 2").fetchall()]
+    except Exception as error:                                     # noqa: BLE001
+        pytest.skip(f"no Postgres for {_DATA_VERSION}: {error}")
     if len(ids) < 2:
         pytest.skip(f"fewer than two annotated books in {_DATA_VERSION}")
 
