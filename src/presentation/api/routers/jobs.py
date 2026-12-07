@@ -76,6 +76,36 @@ def cancel_job(request: Request, job_id: str, response: Response) -> dict:
     return {"job_id": job_id, "state": job.state, "cancel_requested": True}
 
 
+_RESUMABLE = (JobState.FAILED, JobState.CANCELLED)
+
+
+@router.post("/jobs/{job_id}/resume", status_code=202)
+def resume_job(request: Request, job_id: str) -> dict:
+    """A failed or cancelled job back in the queue — the same id, kind,
+    book and params. The work resumes from what was written, as after a
+    restart (`requeue_running`): annotation skips what is annotated, the
+    relation skips judged pairs, `growth_mind` goes on from each book's
+    phase. For `growth_cycle` and `tune_search` the id keys the LLM budget,
+    so the resumed run spends only what is left. `reindex` and
+    `graph_rebuild` wipe before rebuilding: for them it is a redo.
+
+    It keeps its place by the original `created_at`, ahead of jobs queued
+    after it. Any other state is 409, also when a concurrent call resumed it
+    first."""
+    store = _store(request)
+    job = store.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"no job {job_id!r}")
+    if job.state not in _RESUMABLE or store.resume(job_id) is None:
+        current = store.get(job_id)
+        state = current.state if current is not None else job.state
+        raise HTTPException(
+            status_code=409,
+            detail=f"job {job_id} is {state}; only failed or cancelled jobs resume")
+    return {"job_id": job_id, "state": JobState.QUEUED,
+            "events": f"/jobs/{job_id}/events"}
+
+
 def _stream_job_events(job_id: str, store, registry):
     """One frame per state change, until the job reaches a terminal state.
 

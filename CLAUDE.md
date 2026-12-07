@@ -502,6 +502,20 @@ loop só percebe no próximo fragmento). `DELETE` num job **queued** o encerra n
 hora, sem flag (200, `state: cancelled`, nada chegou a rodar); num job já
 `JobState.TERMINAL` é 409 — não há mais o que parar.
 
+**Retomar** (`POST /jobs/{id}/resume`, `JobRepository.resume`): um job
+`failed` ou `cancelled` volta a `queued` **com o mesmo id** e os mesmos
+`kind`/`book_id`/`params` — o mesmo caminho do `requeue_running`, e seguro
+pelo mesmo motivo (o trabalho é retomável). Uma instrução só, condicionada ao
+estado no `WHERE`: dois cliques retomam uma vez, o segundo é 409. Zera
+`cancel_requested` (senão `advance()` pararia o job de novo no primeiro
+fragmento), limpa `error`/`result`/`started_at`/`finished_at` e acrescenta a
+`notes` `resumed after: <erro>` ou `resumed after cancel`. O retomado guarda
+o lugar da `created_at` original na FIFO. No `growth_cycle`/`tune_search` o
+id é a chave do orçamento, então o saldo continua; o número do ciclo é fixado
+por `cycle_id` (`growth_cycle_number`). `reindex` e `graph_rebuild` apagam
+antes de reconstruir: neles, retomar é refazer. O painel tem o botão
+**Retomar job…** (ou **Refazer job…**) no detalhe de um job parado.
+
 ## O grafo derivado (Neo4j)
 
 O terceiro banco, **Neo4j 5.26 Community**, guarda só o que dá para recomputar:

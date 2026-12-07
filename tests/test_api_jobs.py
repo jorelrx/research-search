@@ -20,6 +20,8 @@ class FakeStore:
         self.filters: dict = {}
         self.cancelled: list[str] = []
         self.finished: list[tuple] = []
+        self.resumed: list[str] = []
+        self.lose_resume_race = False
 
     def get(self, job_id):
         return self.jobs.get(job_id)
@@ -38,6 +40,17 @@ class FakeStore:
     def finish(self, job_id, state, result=None, error=""):
         self.finished.append((job_id, state, error))
         self.jobs[job_id].state = state
+
+    def resume(self, job_id):
+        job = self.jobs.get(job_id)
+        if self.lose_resume_race:
+            job.state = JobState.QUEUED            # another click got there first
+            return None
+        if job is None or job.state not in (JobState.FAILED, JobState.CANCELLED):
+            return None
+        self.resumed.append(job_id)
+        job.state = JobState.QUEUED
+        return job
 
 
 def _job(job_id="j1", state=JobState.RUNNING) -> Job:
@@ -162,3 +175,49 @@ def test_an_unknown_state_is_422_rather_than_an_empty_list(
 def test_an_unknown_kind_is_422(client, monkeypatch) -> None:
     _install(monkeypatch, FakeStore([_job("j1")]))
     assert client.get("/jobs", params={"kind": "ingestion"}).status_code == 422
+
+
+def test_resume_requeues_a_failed_job(client, monkeypatch) -> None:
+    store = FakeStore([_job("j1", state=JobState.FAILED)])
+    _install(monkeypatch, store)
+    response = client.post("/jobs/j1/resume")
+    assert response.status_code == 202
+    assert response.json() == {"job_id": "j1", "state": "queued",
+                               "events": "/jobs/j1/events"}
+    assert store.resumed == ["j1"]
+
+
+def test_resume_accepts_a_cancelled_job(client, monkeypatch) -> None:
+    store = FakeStore([_job("j1", state=JobState.CANCELLED)])
+    _install(monkeypatch, store)
+    assert client.post("/jobs/j1/resume").status_code == 202
+    assert store.resumed == ["j1"]
+
+
+@pytest.mark.parametrize("state", [JobState.QUEUED, JobState.RUNNING,
+                                   JobState.COMPLETED])
+def test_resume_refuses_live_and_completed_jobs(client, monkeypatch, state) -> None:
+    store = FakeStore([_job("j1", state=state)])
+    _install(monkeypatch, store)
+    response = client.post("/jobs/j1/resume")
+    assert response.status_code == 409
+    assert state in response.json()["detail"]
+    assert store.resumed == []
+
+
+def test_resume_unknown_job_is_404(client, monkeypatch) -> None:
+    store = FakeStore()
+    _install(monkeypatch, store)
+    assert client.post("/jobs/nope/resume").status_code == 404
+    assert store.resumed == []
+
+
+def test_resume_lost_race_is_409(client, monkeypatch) -> None:
+    """Read as failed, but another click resumed it in between: the second
+    caller is told the job is queued, not handed a second 202."""
+    store = FakeStore([_job("j1", state=JobState.FAILED)])
+    store.lose_resume_race = True
+    _install(monkeypatch, store)
+    response = client.post("/jobs/j1/resume")
+    assert response.status_code == 409
+    assert "queued" in response.json()["detail"]

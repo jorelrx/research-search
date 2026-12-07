@@ -159,6 +159,7 @@ PATCH    /improvements/{improvement_id}
 GET      /jobs
 GET      /jobs/{job_id}
 DELETE   /jobs/{job_id}
+POST     /jobs/{job_id}/resume
 GET      /jobs/{job_id}/events
 GET      /search
 GET      /search/config
@@ -1192,7 +1193,7 @@ ilegível 503. O resultado: `{"from", "books", "growth", "plain", "skipped",
 "enqueued", "mind_job_id"?}`; relançar enfileira só o que falta (`enqueued:
 0` quando nada falta).
 
-## Jobs (`GET`/`DELETE /jobs...`)
+## Jobs (`GET`/`DELETE`/`POST /jobs...`)
 
 ### `GET /jobs?limit=<N>` — histórico, mais recentes primeiro
 
@@ -1257,6 +1258,32 @@ curl -s -X DELETE localhost:8000/jobs/6dd235ed20a5
 ```
 
 Job inexistente → `404`.
+
+### `POST /jobs/{job_id}/resume` — retomar um job parado
+
+Um job `failed` (a cota do Codex acabou, por exemplo) ou `cancelled` volta à
+fila **com o mesmo id**, o mesmo `kind`, o mesmo livro e os mesmos `params`, e
+continua de onde parou: o trabalho de todo job é retomável (a anotação pula o
+que já anotou, a relação pula os pares julgados, o `growth_mind` segue da fase
+de cada livro, o ingest pula o livro `completed`). No `growth_cycle` e no
+`tune_search` o id é a chave do orçamento de LLM: o retomado gasta só o que
+sobrou, e o ciclo mantém o seu número. `reindex` e `graph_rebuild` apagam antes
+de reconstruir — para eles, retomar é refazer.
+
+```bash
+curl -s -X POST localhost:8000/jobs/f167907783a2/resume
+```
+
+```json
+{"job_id":"f167907783a2","state":"queued","events":"/jobs/f167907783a2/events"}
+```
+
+`error`, `result`, `started_at` e `finished_at` são limpos, `cancel_requested`
+volta a `false`, e `notes` ganha `resumed after: <erro anterior>` (ou `resumed
+after cancel`). O job guarda o lugar da `created_at` original na fila, à frente
+dos que entraram depois. Outro estado → `409` (também quando outra chamada o
+retomou primeiro); job inexistente → `404`. O painel tem o botão **Retomar
+job…** no detalhe do job.
 
 ### `GET /jobs/{job_id}/events` — a mesma coisa, em streaming (SSE)
 
