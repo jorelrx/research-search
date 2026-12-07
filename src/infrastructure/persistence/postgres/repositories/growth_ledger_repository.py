@@ -12,6 +12,29 @@ class GrowthLedgerRepository:
                 "UPDATE growth_state SET cycles = cycles + 1 WHERE id = 1 RETURNING cycles"
             ).fetchone()[0]
 
+    def cycle_number(self, cycle_id: str) -> int:
+        """The number this cycle job already has, or the next one, recorded.
+
+        One transaction: the counter only moves for a `cycle_id` never seen.
+        Two callers racing on the same new id both move it, and the loser
+        reads the winner's row — a skipped number, never two numbers for one
+        cycle."""
+        with connect() as connection:
+            row = connection.execute(
+                "SELECT number FROM growth_cycle_number WHERE cycle_id = %s",
+                (cycle_id,)).fetchone()
+            if row:
+                return row[0]
+            number = connection.execute(
+                "UPDATE growth_state SET cycles = cycles + 1 WHERE id = 1 RETURNING cycles"
+            ).fetchone()[0]
+            connection.execute(
+                "INSERT INTO growth_cycle_number (cycle_id, number) VALUES (%s, %s) "
+                "ON CONFLICT (cycle_id) DO NOTHING", (cycle_id, number))
+            return connection.execute(
+                "SELECT number FROM growth_cycle_number WHERE cycle_id = %s",
+                (cycle_id,)).fetchone()[0]
+
     def last_invented(self) -> int:
         with connect() as connection:
             return connection.execute(

@@ -1296,7 +1296,10 @@ chama modelo; juiz, bibliotecário, inventor e redator só rodam dentro de jobs.
   role, calls)`, `role ∈ judge|librarian|inventor|writer` (vocabulário
   `llm_role`; `writer` é o redator de propostas da Fase 4) — o ciclo e os followups
   que ele enfileirou (que chamam juiz e bibliotecário depois do ciclo
-  terminar) gastam do mesmo, e um restart não o zera. Ordem de consumo: o juiz
+  terminar) gastam do mesmo, e um restart não o zera. O número do ciclo também
+é fixado pelo id do job (`GrowthLedger.cycle_number`, tabela
+`growth_cycle_number`): um ciclo retomado por `POST /jobs/{id}/resume`
+continua com o seu número e o saldo do seu orçamento. Ordem de consumo: o juiz
   da amostra primeiro, depois diagnóstico (até a reserva `GROW_RESERVE`),
   bibliotecário, inventor, o juízo do ajuste e, por último, na etapa 7, os
   reruns (juiz) e o redator.
@@ -2103,7 +2106,7 @@ acervo.
 
 Postgres schema and column names are **English**, and so are the enumerated data
 values. `schema_version` is now `'5.0'` and
-`infrastructure/persistence/postgres/schema.sql` declares **82 tables**: 51 of
+`infrastructure/persistence/postgres/schema.sql` declares **83 tables**: 52 of
 data and 31 of vocabulary (a Fase 3 da mente e as Fases 1 a 4 do crescimento
 acrescentaram as que a lista abaixo ainda não nomeia: `concept_merge`,
 `concept_link`, `concept_judgement`, `relation_run`, `relation_pair`,
@@ -2117,7 +2120,8 @@ acrescentaram as que a lista abaixo ainda não nomeia: `concept_merge`,
 `growth_author_skip`, `growth_state`, `growth_llm_call`; as 2 da Fase 3 do
 crescimento: `search_config_origin` — vocabulário — e `search_config`; e as
 5 da Fase 4: `growth_event_kind`, `improvement_kind`, `improvement_status` —
-vocabulário — `growth_event` e `improvement`). A
+vocabulário — `growth_event` e `improvement`; e `growth_cycle_number`, o
+número de cada ciclo por id do job, para um ciclo retomado manter o seu). A
 Fase 2 também
 acrescenta colunas, por `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`: em `gap`
 (`origin`, `diagnosis`, `evidence`, `book_attempts`, `diagnosed_at`,

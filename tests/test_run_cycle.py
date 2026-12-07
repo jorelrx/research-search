@@ -177,10 +177,16 @@ class FakeLedger:
     def __init__(self, cycles=6, used=None):
         self.cycles = cycles
         self.used = used or {}
+        self.numbers: dict[str, int] = {}
 
     def next_cycle(self):
         self.cycles += 1
         return self.cycles
+
+    def cycle_number(self, cycle_id):
+        if cycle_id not in self.numbers:
+            self.numbers[cycle_id] = self.next_cycle()
+        return self.numbers[cycle_id]
 
     def llm_used(self, cycle_id):
         return self.used.get(cycle_id, 0)
@@ -332,6 +338,16 @@ def test_a_cycle_without_a_job_keys_its_budget_by_the_cycle_number():
     assert result["cycle"] == 42
 
 
+def test_resumed_cycle_keeps_its_number():
+    """A resumed job runs the cycle again under the same id: it keeps its
+    number (and so the inventor's cadence) instead of taking the next one."""
+    cycle, _ = _cycle(ledger=FakeLedger(cycles=6))
+    first = cycle(cycle_id="job-a")
+    second = cycle(cycle_id="job-a")
+    assert first["cycle"] == second["cycle"] == 7
+    assert cycle(cycle_id="job-b")["cycle"] == 8
+
+
 def test_the_grow_stage_gets_the_roles_built_from_the_settings_and_the_cycle_number():
     gs = GrowthSettings(librarian_provider="lm-studio", inventor_model="x")
     cycle, _ = _cycle(gs, ledger=FakeLedger(cycles=2))
@@ -410,6 +426,9 @@ def test_the_reserve_left_by_the_diagnosis_serves_a_user_gap():
             self.calls: dict[str, int] = {}
 
         def next_cycle(self):
+            return 7
+
+        def cycle_number(self, cycle_id):
             return 7
 
         def llm_used(self, cycle_id):

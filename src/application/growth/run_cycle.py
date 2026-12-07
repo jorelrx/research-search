@@ -82,7 +82,9 @@ class RunGrowthCycle:
 
     def __call__(self, cycle_id: str = "") -> dict:
         gs = self.settings.get()
-        number = self.ledger.next_cycle()
+        # A resumed job (same id) keeps the number its first run got.
+        number = (self.ledger.cycle_number(cycle_id) if cycle_id
+                  else self.ledger.next_cycle())
         budget = LlmBudget(self.ledger, cycle_id or f"cycle-{number}", gs.max_llm_calls)
         judge = self.judge_factory(gs)
         import_backlog = replace(self.import_backlog, progress=self.progress)

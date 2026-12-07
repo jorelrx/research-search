@@ -781,6 +781,16 @@ CREATE TABLE IF NOT EXISTS growth_state (
 );
 INSERT INTO growth_state (id) VALUES (1) ON CONFLICT DO NOTHING;
 
+-- The number each growth_cycle job got, by job id: a job resumed after a
+-- failure (POST /jobs/{id}/resume) runs the cycle again and must keep its
+-- number, not take the next one (which would also move the inventor's
+-- cadence). Cycles from before this table have no row and need none.
+CREATE TABLE IF NOT EXISTS growth_cycle_number (
+  cycle_id    TEXT PRIMARY KEY,
+  number      INTEGER NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS growth_llm_call (
   cycle_id  TEXT NOT NULL,
   role      TEXT NOT NULL REFERENCES llm_role(role),
