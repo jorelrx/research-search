@@ -98,4 +98,8 @@ class JobWorker:
                 **(result or {}),
                 "took_seconds": round(time.monotonic() - started, 1),
             })
+        # Streams decide "finished" from Postgres, so the live snapshot has
+        # no reader left; kept, it would replay this run's stage and counts
+        # to whoever follows the job once it is resumed.
+        self.registry.drop(job.id)
         return True

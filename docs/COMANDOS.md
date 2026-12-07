@@ -1268,7 +1268,17 @@ que já anotou, a relação pula os pares julgados, o `growth_mind` segue da fas
 de cada livro, o ingest pula o livro `completed`). No `growth_cycle` e no
 `tune_search` o id é a chave do orçamento de LLM: o retomado gasta só o que
 sobrou, e o ciclo mantém o seu número. `reindex` e `graph_rebuild` apagam antes
-de reconstruir — para eles, retomar é refazer.
+de reconstruir — para eles, retomar é refazer. O mesmo vale para um job lançado
+para refazer tudo: `annotate`/`relate` com `force` (retomar **paga de novo a
+LLM** por tudo — para continuar, lance o pedido de novo sem `force`), `ingest`
+com `reingest`, `backfill` com `all`. Um ciclo retomado roda as sete etapas de
+novo (cada uma pula o que já fez), e o diário dele ganha os eventos da segunda
+passada.
+
+Um `ingest` de crescimento (com `attempt_id` nos `params`) só é retomado
+enquanto a tentativa está `pending`: depois que o `growth_followup` dele a
+encerrou, retomar traria o livro sem `growth_book` (sem mente, sem gabarito,
+sem conferência da lacuna) — **409**, e o próximo ciclo relança a lacuna.
 
 ```bash
 curl -s -X POST localhost:8000/jobs/f167907783a2/resume

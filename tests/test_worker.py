@@ -121,3 +121,16 @@ def test_a_resumed_job_keeps_its_notes_through_the_run() -> None:
     JobWorker(store, JobRegistry(), {"ingest": handler}).run_once()
     assert store.notes == ["resumed after: Codex quota unavailable; 429",
                            "book 2680"]
+
+
+def test_a_finished_job_leaves_no_live_snapshot_behind() -> None:
+    """A job resumed later must not replay its previous run's stage and
+    counts to a new stream before the new run publishes anything."""
+    def handler(job, progress):
+        progress.plan(["1/1 annotate"])
+        progress.begin_stage("1/1 annotate", total=3)
+        raise RuntimeError("Codex quota unavailable; 429")
+
+    registry = JobRegistry()
+    JobWorker(FakeStore([_job()]), registry, {"ingest": handler}).run_once()
+    assert registry.snapshot("j1") is None

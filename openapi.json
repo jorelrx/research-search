@@ -5286,6 +5286,13 @@
             ],
             "title": "Book Id"
           },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params",
+            "description": "What the job was launched with (`force`, `reingest`, `paths`, `attempt_id`…).",
+            "default": {}
+          },
           "stages": {
             "items": {
               "type": "string"

@@ -221,3 +221,46 @@ def test_resume_lost_race_is_409(client, monkeypatch) -> None:
     response = client.post("/jobs/j1/resume")
     assert response.status_code == 409
     assert "queued" in response.json()["detail"]
+
+
+def _growth_ingest(state=JobState.FAILED) -> Job:
+    return Job(id="g1", kind="ingest", state=state, book_id=46333,
+               params={"origin": "demand", "annotate": False, "gap_id": 3,
+                       "attempt_id": 6})
+
+
+def test_resume_refuses_a_growth_ingest_its_followup_already_settled(
+        client, monkeypatch) -> None:
+    """The followup ran after the failed ingest and ended the attempt: a
+    resumed ingest would bring the book in with no growth_book row, so no
+    mind, no gold and no check for its gap. The next cycle relaunches it."""
+    from presentation.api.routers import jobs
+    store = FakeStore([_growth_ingest()])
+    _install(monkeypatch, store)
+    monkeypatch.setattr(jobs, "_attempt_state", lambda request, attempt_id: "error")
+    response = client.post("/jobs/g1/resume")
+    assert response.status_code == 409
+    assert "attempt 6" in response.json()["detail"]
+    assert store.resumed == []
+
+
+def test_resume_accepts_a_growth_ingest_whose_attempt_is_still_pending(
+        client, monkeypatch) -> None:
+    """Its followup is still queued behind it: the resumed ingest keeps its
+    place ahead of it, and the followup reads how it ended."""
+    from presentation.api.routers import jobs
+    store = FakeStore([_growth_ingest()])
+    _install(monkeypatch, store)
+    monkeypatch.setattr(jobs, "_attempt_state", lambda request, attempt_id: "pending")
+    assert client.post("/jobs/g1/resume").status_code == 202
+    assert store.resumed == ["g1"]
+
+
+def test_a_job_reports_the_params_it_was_launched_with(client, monkeypatch) -> None:
+    """The painel reads `force`/`reingest`/`all` to warn that resuming such a
+    job redoes it from the start."""
+    job = _job("j1", state=JobState.FAILED)
+    job.kind, job.params = "annotate", {"force": True, "paths": ["2.1.p3"]}
+    _install(monkeypatch, FakeStore([job]))
+    assert client.get("/jobs/j1").json()["params"] == {"force": True,
+                                                       "paths": ["2.1.p3"]}

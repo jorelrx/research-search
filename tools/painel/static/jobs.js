@@ -9,6 +9,7 @@ import {
 const LIVE_FIELDS = ["stages", "stage", "stage_index", "done", "total", "detail", "notes"];
 const RESUMABLE = new Set(["failed", "cancelled"]);
 const REDO_KINDS = new Set(["reindex", "graph_rebuild"]);
+const LLM_KINDS = new Set(["annotate", "relate"]);
 
 function kindLabel(job) {
   return JOB_KINDS[job.kind] || job.kind;
@@ -297,14 +298,23 @@ export function renderJob(root, [jobId]) {
   // before rebuilding, so for them it is a redo, and the button says so.
   function resumeButton() {
     if (!job || !RESUMABLE.has(job.state) || readOnly()) return null;
-    const redo = REDO_KINDS.has(job.kind);
+    // A job launched to redo everything (`force`, `reingest`, `all`) redoes
+    // it again when resumed: say so, and say when that is LLM work paid twice.
+    const params = job.params || {};
+    const forced = Boolean(params.force || params.reingest || params.all);
+    const paid = Boolean(params.force) && LLM_KINDS.has(job.kind);
+    const redo = REDO_KINDS.has(job.kind) || forced;
     return h("button", { type: "button", class: "secundario", dataset: { focusKey: "resume" }, onclick: async () => {
       const result = await confirmedMutation({
         method: "POST", path: `/jobs/${jobId}/resume`,
         title: `${redo ? "Refazer" : "Retomar"} o job ${jobId}?`,
-        message: redo
-          ? "Este job apaga antes de reconstruir: refaz do início, com o mesmo id."
-          : "Volta à fila com o mesmo id e continua de onde parou: o que já foi gravado não é refeito.",
+        message: paid
+          ? "Este job foi lançado com force: retomá-lo refaz do início e paga de novo a LLM por tudo o que a execução anterior já fez. Para continuar de onde parou, lance o mesmo pedido sem force."
+          : forced
+            ? "Este job foi lançado para refazer tudo (reingest/all): retomá-lo refaz do início, com o mesmo id."
+            : redo
+              ? "Este job apaga antes de reconstruir: refaz do início, com o mesmo id."
+              : "Volta à fila com o mesmo id e continua de onde parou: o que já foi gravado não é refeito.",
         ok: redo ? "Refazer o job" : "Retomar o job",
       });
       if (result?.ok) {
@@ -313,7 +323,12 @@ export function renderJob(root, [jobId]) {
         mode = "conectando";
         lastFrame = null;
         await poll();
-        if (alive && !source) connect();
+        if (!alive || TERMINAL.has(job.state)) return;
+        // As on first load: frames carry no `state`, and a standby process
+        // sends only heartbeats, so the slow poll keeps the state honest.
+        clearInterval(pollTimer);
+        pollTimer = setInterval(poll, 5000);
+        if (!source) connect();
       }
     } }, redo ? "Refazer job…" : "Retomar job…");
   }

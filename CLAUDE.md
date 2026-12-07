@@ -513,8 +513,14 @@ fragmento), limpa `error`/`result`/`started_at`/`finished_at` e acrescenta a
 o lugar da `created_at` original na FIFO. No `growth_cycle`/`tune_search` o
 id é a chave do orçamento, então o saldo continua; o número do ciclo é fixado
 por `cycle_id` (`growth_cycle_number`). `reindex` e `graph_rebuild` apagam
-antes de reconstruir: neles, retomar é refazer. O painel tem o botão
-**Retomar job…** (ou **Refazer job…**) no detalhe de um job parado.
+antes de reconstruir: neles, retomar é refazer — e também num job lançado com
+`force` (`annotate`/`relate`: a LLM é paga de novo), `reingest` ou `all`; o
+painel diz **Refazer job…** e avisa. Um `ingest` de crescimento cuja
+tentativa o `growth_followup` já encerrou é 409 (retomá-lo traria o livro
+sem `growth_book`). O worker esquece o snapshot vivo do `JobRegistry` ao
+terminar um job, para que um retomado não reapresente a etapa da execução
+anterior, e o `JobProgress` começa das `notes` do job. O painel tem o botão
+**Retomar job…** no detalhe de um job parado.
 
 ## O grafo derivado (Neo4j)
 

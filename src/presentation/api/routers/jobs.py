@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from sse_starlette.sse import EventSourceResponse
 
 from domain.jobs.job import TERMINAL_STATES, Job, JobKind, JobState
-from presentation.api.deps import get_jobs, get_registry
+from presentation.api.deps import get_container, get_jobs, get_registry
 from presentation.api.schemas.jobs import JobListOut, JobOut
 
 router = APIRouter(tags=["jobs"])
@@ -79,6 +79,30 @@ def cancel_job(request: Request, job_id: str, response: Response) -> dict:
 _RESUMABLE = (JobState.FAILED, JobState.CANCELLED)
 
 
+def _attempt_state(request: Request, attempt_id: int) -> str | None:
+    attempt = get_container(request).growth_books.attempt(attempt_id)
+    return attempt.state if attempt is not None else None
+
+
+def _settled_growth_ingest(request: Request, job: Job) -> str | None:
+    """Why a growth ingest may not be resumed, or None.
+
+    Its `growth_followup` runs right behind it (FIFO) and ends the attempt.
+    Once it has, a resumed ingest would bring the book in with no
+    `growth_book` row — no mind, no growth gold, no check of its gap — and
+    nothing would ever follow it again. While the attempt is still
+    `pending` (the followup still queued), the resumed ingest keeps its
+    place ahead of the followup, which then reads how it ended."""
+    attempt_id = job.params.get("attempt_id") if job.kind == JobKind.INGEST else None
+    if attempt_id is None:
+        return None
+    state = _attempt_state(request, int(attempt_id))
+    if state == "pending":
+        return None
+    return (f"growth ingest: its followup already settled attempt {attempt_id} "
+            f"({state}); the next growth cycle relaunches the gap")
+
+
 @router.post("/jobs/{job_id}/resume", status_code=202)
 def resume_job(request: Request, job_id: str) -> dict:
     """A failed or cancelled job back in the queue — the same id, kind,
@@ -96,6 +120,10 @@ def resume_job(request: Request, job_id: str) -> dict:
     job = store.get(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail=f"no job {job_id!r}")
+    if job.state in _RESUMABLE:
+        refusal = _settled_growth_ingest(request, job)
+        if refusal is not None:
+            raise HTTPException(status_code=409, detail=refusal)
     if job.state not in _RESUMABLE or store.resume(job_id) is None:
         current = store.get(job_id)
         state = current.state if current is not None else job.state
