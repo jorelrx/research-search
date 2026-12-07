@@ -7,6 +7,8 @@ import {
 } from "./lib.js";
 
 const LIVE_FIELDS = ["stages", "stage", "stage_index", "done", "total", "detail", "notes"];
+const RESUMABLE = new Set(["failed", "cancelled"]);
+const REDO_KINDS = new Set(["reindex", "graph_rebuild"]);
 
 function kindLabel(job) {
   return JOB_KINDS[job.kind] || job.kind;
@@ -290,6 +292,32 @@ export function renderJob(root, [jobId]) {
     } }, "Cancelar job…");
   }
 
+  // A stopped job goes back in the queue with its own id and resumes from
+  // what it wrote (POST /jobs/{id}/resume). reindex and graph_rebuild wipe
+  // before rebuilding, so for them it is a redo, and the button says so.
+  function resumeButton() {
+    if (!job || !RESUMABLE.has(job.state) || readOnly()) return null;
+    const redo = REDO_KINDS.has(job.kind);
+    return h("button", { type: "button", class: "secundario", dataset: { focusKey: "resume" }, onclick: async () => {
+      const result = await confirmedMutation({
+        method: "POST", path: `/jobs/${jobId}/resume`,
+        title: `${redo ? "Refazer" : "Retomar"} o job ${jobId}?`,
+        message: redo
+          ? "Este job apaga antes de reconstruir: refaz do início, com o mesmo id."
+          : "Volta à fila com o mesmo id e continua de onde parou: o que já foi gravado não é refeito.",
+        ok: redo ? "Refazer o job" : "Retomar o job",
+      });
+      if (result?.ok) {
+        toast("Job de volta à fila.", "bom");
+        // The terminal state closed the stream: follow the job again.
+        mode = "conectando";
+        lastFrame = null;
+        await poll();
+        if (alive && !source) connect();
+      }
+    } }, redo ? "Refazer job…" : "Retomar job…");
+  }
+
   // SSE frames can arrive many times a second: coalesce redraws into one
   // per animation frame, and keep open <details> and focus across them.
   let scheduled = false;
@@ -311,7 +339,7 @@ export function renderJob(root, [jobId]) {
           h("p", { class: "cabeca-sub" }, stateBadge(job.state),
             job.state === "queued" && queuePosition ? ` · ${queuePosition}º da fila` : "",
             ms !== null ? [` · ${job.finished_at ? "levou" : "há"} `, h("span", { class: "tempo-decorrido num" }, fmtDuration(ms))] : "")),
-        cancelButton()),
+        cancelButton(), resumeButton()),
       liveLine(),
       h("section", { class: "bloco" }, h("h2", {}, "Etapas"), stageTrack(job)),
       job.error ? h("section", { class: "bloco" }, h("h2", {}, "Erro"), h("pre", { class: "erro-bloco" }, job.error)) : null,
