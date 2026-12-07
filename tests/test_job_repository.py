@@ -112,3 +112,60 @@ def test_list_jobs_without_filters_still_returns_everything(
         repository: JobRepository) -> None:
     job_id = repository.enqueue(kind="test", book_id=1, params={})
     assert job_id in {job.id for job in repository.list_jobs()}
+
+
+def _stopped(repository: JobRepository, state: str, error: str = "") -> str:
+    """A job that ran and stopped, without claiming from the shared queue."""
+    job_id = repository.enqueue(kind="test", book_id=2680, params={"force": False})
+    _force_state(job_id, JobState.RUNNING)
+    repository.finish(job_id, state, error=error)
+    return job_id
+
+
+def test_resume_puts_a_failed_job_back_in_the_queue(
+        repository: JobRepository) -> None:
+    job_id = _stopped(repository, JobState.FAILED,
+                      error="Codex quota unavailable; 429")
+    job = repository.resume(job_id)
+    assert job is not None
+    assert job.id == job_id and job.state == JobState.QUEUED
+    assert job.params == {"force": False} and job.book_id == 2680
+    assert job.error == "" and job.result is None
+    assert job.started_at is None and job.finished_at is None
+    assert job.notes[-1] == "resumed after: Codex quota unavailable; 429"
+
+
+def test_resume_notes_a_failure_with_no_error_text(
+        repository: JobRepository) -> None:
+    job = repository.resume(_stopped(repository, JobState.FAILED))
+    assert job.notes[-1] == "resumed after: (no error recorded)"
+
+
+def test_resume_clears_the_cancel_flag(repository: JobRepository) -> None:
+    """A job cancelled while running keeps `cancel_requested`; left up, the
+    resumed run would stop again at its first fragment."""
+    job_id = repository.enqueue(kind="test", book_id=2680, params={})
+    _force_state(job_id, JobState.RUNNING)
+    repository.request_cancel(job_id)
+    repository.finish(job_id, JobState.CANCELLED, error="cancelled")
+    job = repository.resume(job_id)
+    assert job.cancel_requested is False
+    assert repository.cancel_requested(job_id) is False
+    assert job.notes[-1] == "resumed after cancel"
+
+
+def test_resume_twice_queues_once(repository: JobRepository) -> None:
+    job_id = _stopped(repository, JobState.FAILED, error="x")
+    assert repository.resume(job_id) is not None
+    assert repository.resume(job_id) is None
+    notes = repository.get(job_id).notes
+    assert sum(1 for note in notes if note.startswith("resumed")) == 1
+
+
+def test_resume_refuses_other_states(repository: JobRepository) -> None:
+    queued = repository.enqueue(kind="test", book_id=1, params={})
+    assert repository.resume(queued) is None
+    assert repository.get(queued).notes == []
+    completed = _stopped(repository, JobState.COMPLETED)
+    assert repository.resume(completed) is None
+    assert repository.resume("no-such-job") is None
