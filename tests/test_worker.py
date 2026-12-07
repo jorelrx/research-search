@@ -98,3 +98,26 @@ def test_recover_requeues_whatever_a_restart_orphaned() -> None:
     store = FakeStore()
     assert JobWorker(store, JobRegistry(), {}).recover() == 2
     assert store.requeued == 1
+
+
+def test_a_resumed_job_keeps_its_notes_through_the_run() -> None:
+    class Recording(FakeStore):
+        def __init__(self, jobs):
+            super().__init__(jobs)
+            self.notes: list = []
+
+        def update(self, job_id, **fields) -> None:
+            if "notes" in fields:
+                self.notes = fields["notes"]
+
+    job = _job()
+    job.notes = ["resumed after: Codex quota unavailable; 429"]
+
+    def handler(job, progress):
+        progress.note("book 2680")
+        return {}
+
+    store = Recording([job])
+    JobWorker(store, JobRegistry(), {"ingest": handler}).run_once()
+    assert store.notes == ["resumed after: Codex quota unavailable; 429",
+                           "book 2680"]

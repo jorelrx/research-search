@@ -78,7 +78,7 @@ class JobWorker:
         if job is None:
             return False
 
-        progress = JobProgress(job.id, self.store, self.registry)
+        progress = JobProgress(job.id, self.store, self.registry, notes=job.notes)
         handler = self.handlers.get(job.kind)
         if handler is None:
             self.store.finish(job.id, JobState.FAILED,
