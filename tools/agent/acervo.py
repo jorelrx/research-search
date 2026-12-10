@@ -2,8 +2,8 @@
 
 Grown from `agent_client.py` (commit d0888a2), kept on stdlib so the agent's
 only third-party dependency is the LLM SDK. `base` is a parameter rather than
-a module constant because the test acervo answers on 8000 while the main one
-answers on 8000.
+a module constant because two acervos answer: production (1.1.1) on 8000, the
+default, and development (1.2.0) on 8001.
 """
 from __future__ import annotations
 

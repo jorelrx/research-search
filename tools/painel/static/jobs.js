@@ -7,6 +7,9 @@ import {
 } from "./lib.js";
 
 const LIVE_FIELDS = ["stages", "stage", "stage_index", "done", "total", "detail", "notes"];
+const RESUMABLE = new Set(["failed", "cancelled", "quota_exhausted"]);
+const REDO_KINDS = new Set(["reindex", "graph_rebuild"]);
+const LLM_KINDS = new Set(["annotate", "relate"]);
 
 function kindLabel(job) {
   return JOB_KINDS[job.kind] || job.kind;
@@ -78,6 +81,7 @@ export function renderJobs(root, _args, params) {
 
   let alive = true;
   let controller = null;
+  let drawn = null;   // the jobs the table shows, to skip identical redraws
   async function draw() {
     controller?.abort();
     controller = new AbortController();
@@ -87,8 +91,14 @@ export function renderJobs(root, _args, params) {
     } catch { return; }
     const books = await booksById();
     if (!alive) return;
-    if (!result.ok) { clear(table, errorBox(result, "GET /jobs")); clear(live); return; }
+    if (!result.ok) { drawn = null; clear(table, errorBox(result, "GET /jobs")); clear(live); return; }
     const jobs = result.data.jobs;
+    // Rebuilding the table every 2 s swallows a click whose press and release
+    // straddle the rebuild: leave it alone when nothing changed.
+    const signature = JSON.stringify(jobs);
+    stamp.textContent = `Atualizado às ${new Date().toLocaleTimeString("pt-BR")}.`;
+    if (signature === drawn) return;
+    drawn = signature;
     const running = jobs.filter((j) => j.state === "running");
     clear(live, running.map(liveCard));
     if (!jobs.length) {
@@ -100,24 +110,33 @@ export function renderJobs(root, _args, params) {
         h("p", { class: "contagem" }, Object.entries(counts).map(([s, n]) => h("span", {}, stateBadge(s), ` ${fmtInt(n)}`))),
         h("div", { class: "tabela-rolavel" }, h("table", { class: "tabela" },
           h("thead", {}, h("tr", {}, ["Estado", "Tipo", "Livro", "Fragmentos", "Etapa", "Criado", "Duração", "Job"].map((c) => h("th", { scope: "col" }, c)))),
-          h("tbody", {}, jobs.map((job) => h("tr", { class: `linha-${job.state}` },
+          h("tbody", {}, jobs.map((job) => h("tr", { class: `linha-${job.state} linha-clicavel`, onclick: openJob(job.id) },
             h("td", {}, stateBadge(job.state), job.cancel_requested && !TERMINAL.has(job.state) ? h("span", { class: "nota-curta" }, " cancelando") : null),
-            h("td", {}, kindLabel(job)),
+            h("td", {}, h("a", { href: `#/jobs/${job.id}` }, kindLabel(job))),
             h("td", {}, bookCell(job.book_id, books)),
             h("td", { class: "num" }, fragmentCell(job.book_id, books)),
             h("td", { class: "etapa-celula" }, job.state === "running"
               ? [h("span", {}, job.stage || "começando"), progressBar(job.done, job.total, { label: job.stage })]
-              : job.state === "failed" ? h("span", { class: "erro-curto", title: job.error }, job.error || job.stage)
+              : job.state === "failed" || job.state === "quota_exhausted" ? h("span", { class: "erro-curto", title: job.error }, job.error || job.stage)
               : job.stage || "—"),
             h("td", { class: "num" }, fmtDate(job.created_at)),
             h("td", { class: "num" }, fmtDuration(elapsed(job))),
             h("td", {}, h("a", { href: `#/jobs/${job.id}`, class: "id" }, job.id))))))));
     }
-    stamp.textContent = `Atualizado às ${new Date().toLocaleTimeString("pt-BR")}.`;
   }
   draw();
   const timer = setInterval(draw, 2000);
   return () => { alive = false; clearInterval(timer); controller?.abort(); };
+}
+
+// The whole row opens the job: its id sits in the last column, often scrolled
+// out of view. A click on a link inside the row (the book) keeps its own
+// target, and a click that ends a text selection selects instead.
+function openJob(id) {
+  return (event) => {
+    if (event.target.closest("a, button") || String(window.getSelection())) return;
+    location.hash = `#/jobs/${id}`;
+  };
 }
 
 function liveCard(job) {
@@ -145,16 +164,17 @@ export function stageStates(job) {
     if (i > current) return { label, status: job.state === "running" || job.state === "queued" ? "pendente" : "nao-alcancada" };
     if (job.state === "failed") return { label, status: "falhou" };
     if (job.state === "cancelled") return { label, status: "cancelada" };
+    if (job.state === "quota_exhausted") return { label, status: "cota" };
     return { label, status: "atual" };
   });
 }
 
 const STAGE_WORD = {
   feita: "concluída", atual: "em andamento", pendente: "pendente",
-  falhou: "falhou aqui", cancelada: "cancelada aqui", "nao-alcancada": "não alcançada",
+  falhou: "falhou aqui", cancelada: "cancelada aqui", cota: "parou por cota aqui", "nao-alcancada": "não alcançada",
 };
 
-function stageTrack(job) {
+export function stageTrack(job) {
   const rows = stageStates(job);
   if (!rows.length) {
     return h("p", { class: "vazio" }, job.state === "queued"
@@ -169,7 +189,7 @@ function stageTrack(job) {
         h("p", { class: "trilha-contagem num" }, job.total ? `${fmtInt(job.done)} de ${fmtInt(job.total)} · ${Math.floor((job.done / job.total) * 100)}%` : job.done ? `${fmtInt(job.done)} feitos` : "sem total ainda"),
         progressBar(job.done, job.total, { label: row.label }),
         job.detail ? h("p", { class: "saida" }, job.detail) : null,
-      ] : row.status === "falhou" && job.error ? h("p", { class: "erro-curto" }, job.error) : null))));
+      ] : (row.status === "falhou" || row.status === "cota") && job.error ? h("p", { class: "erro-curto" }, job.error) : null))));
 }
 
 function resultView(result) {
@@ -290,6 +310,46 @@ export function renderJob(root, [jobId]) {
     } }, "Cancelar job…");
   }
 
+  // A stopped job goes back in the queue with its own id and resumes from
+  // what it wrote (POST /jobs/{id}/resume). reindex and graph_rebuild wipe
+  // before rebuilding, so for them it is a redo, and the button says so.
+  function resumeButton() {
+    if (!job || !RESUMABLE.has(job.state) || readOnly()) return null;
+    // A job launched to redo everything (`force`, `reingest`, `all`) redoes
+    // it again when resumed: say so, and say when that is LLM work paid twice.
+    const params = job.params || {};
+    const forced = Boolean(params.force || params.reingest || params.all);
+    const paid = Boolean(params.force) && LLM_KINDS.has(job.kind);
+    const redo = REDO_KINDS.has(job.kind) || forced;
+    return h("button", { type: "button", class: "secundario", dataset: { focusKey: "resume" }, onclick: async () => {
+      const result = await confirmedMutation({
+        method: "POST", path: `/jobs/${jobId}/resume`,
+        title: `${redo ? "Refazer" : "Retomar"} o job ${jobId}?`,
+        message: paid
+          ? "Este job foi lançado com force: retomá-lo refaz do início e paga de novo a LLM por tudo o que a execução anterior já fez. Para continuar de onde parou, lance o mesmo pedido sem force."
+          : forced
+            ? "Este job foi lançado para refazer tudo (reingest/all): retomá-lo refaz do início, com o mesmo id."
+            : redo
+              ? "Este job apaga antes de reconstruir: refaz do início, com o mesmo id."
+              : "Volta à fila com o mesmo id e continua de onde parou: o que já foi gravado não é refeito.",
+        ok: redo ? "Refazer o job" : "Retomar o job",
+      });
+      if (result?.ok) {
+        toast("Job de volta à fila.", "bom");
+        // The terminal state closed the stream: follow the job again.
+        mode = "conectando";
+        lastFrame = null;
+        await poll();
+        if (!alive || TERMINAL.has(job.state)) return;
+        // As on first load: frames carry no `state`, and a standby process
+        // sends only heartbeats, so the slow poll keeps the state honest.
+        clearInterval(pollTimer);
+        pollTimer = setInterval(poll, 5000);
+        if (!source) connect();
+      }
+    } }, redo ? "Refazer job…" : "Retomar job…");
+  }
+
   // SSE frames can arrive many times a second: coalesce redraws into one
   // per animation frame, and keep open <details> and focus across them.
   let scheduled = false;
@@ -311,10 +371,12 @@ export function renderJob(root, [jobId]) {
           h("p", { class: "cabeca-sub" }, stateBadge(job.state),
             job.state === "queued" && queuePosition ? ` · ${queuePosition}º da fila` : "",
             ms !== null ? [` · ${job.finished_at ? "levou" : "há"} `, h("span", { class: "tempo-decorrido num" }, fmtDuration(ms))] : "")),
-        cancelButton()),
+        cancelButton(), resumeButton()),
       liveLine(),
       h("section", { class: "bloco" }, h("h2", {}, "Etapas"), stageTrack(job)),
-      job.error ? h("section", { class: "bloco" }, h("h2", {}, "Erro"), h("pre", { class: "erro-bloco" }, job.error)) : null,
+      job.state === "quota_exhausted" && job.result?.quota_resets_at
+        ? h("p", { class: "nota-curta" }, `Parado por cota: renova em ${job.result.quota_resets_at}. Retome o job depois disso.`) : null,
+      job.error ? h("section", { class: "bloco" }, h("h2", {}, job.state === "quota_exhausted" ? "Parado por cota" : "Erro"), h("pre", { class: "erro-bloco" }, job.error)) : null,
       job.result ? h("section", { class: "bloco" }, h("h2", {}, "Resultado"), resultView(job.result)) : null,
       job.notes?.length ? h("section", { class: "bloco" }, h("h2", {}, "Notas"),
         h("ul", { class: "notas" }, job.notes.map((n) => h("li", {}, n)))) : null,

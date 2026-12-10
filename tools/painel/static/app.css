@@ -222,6 +222,8 @@ p { margin: 0; }
 .estado-failed .estado-ponto { background: var(--bad); border-radius: 1px; }
 .estado-cancelled { color: var(--warn); }
 .estado-cancelled .estado-ponto { background: var(--warn); border-radius: 1px; }
+.estado-quota_exhausted { color: var(--warn); font-weight: 700; }
+.estado-quota_exhausted .estado-ponto { background: var(--warn); border-radius: 1px; }
 
 /* -- progress --------------------------------------------------------------- */
 
@@ -269,8 +271,10 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .tabela th { text-align: left; font-weight: 700; color: var(--ink-2); padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--rule); white-space: nowrap; background: var(--sunken); }
 .tabela td { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .tabela tbody tr:last-child td { border-bottom: 0; }
+.tabela tbody tr.linha-clicavel { cursor: pointer; }
+.tabela tbody tr.linha-clicavel:hover td { background: var(--sunken); }
 .tabela .num { text-align: right; white-space: nowrap; }
-.linha-completed td, .linha-cancelled td { color: var(--ink-2); }
+.linha-completed td, .linha-cancelled td, .linha-quota_exhausted td { color: var(--ink-2); }
 .linha-running td { background: color-mix(in srgb, var(--live-soft) 40%, transparent); }
 .linha-failed td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
 .etapa-celula { min-width: 11rem; }
@@ -305,6 +309,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .trilha-falhou .trilha-marca::after { content: "!"; }
 .trilha-cancelada .trilha-marca { border-color: var(--warn); color: var(--warn); }
 .trilha-cancelada .trilha-marca::after { content: "–"; }
+.trilha-cota .trilha-marca { border-color: var(--warn); color: var(--warn); }
+.trilha-cota .trilha-marca::after { content: "–"; }
 .trilha-nao-alcancada .trilha-rotulo { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--rule); }
 .trilha-corpo { padding-top: 0.15rem; min-width: 0; }
 .trilha-rotulo { color: var(--ink-2); }
@@ -321,8 +327,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .notas { margin: 0; padding-left: 1.2rem; color: var(--ink-2); }
 .notas li { margin-bottom: 0.2rem; }
 .erro-bloco { background: var(--bad-soft); color: var(--bad); padding: 0.75rem 1rem; border-radius: var(--radius-m); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
-.bruto { margin-top: 0.75rem; }
-.bruto summary { cursor: pointer; color: var(--ink-2); font-size: var(--step--1); }
+.bruto, .recolhivel { margin-top: 0.75rem; }
+.bruto summary, .recolhivel summary { cursor: pointer; color: var(--ink-2); font-size: var(--step--1); }
 .bruto pre { background: var(--sunken); padding: 0.75rem; border-radius: var(--radius-s); overflow: auto; max-height: 28rem; font-size: 0.8rem; }
 
 /* -- notices ---------------------------------------------------------------- */
@@ -432,6 +438,29 @@ article.leitura { background: var(--surface); border: 1px solid var(--rule); bor
 .toasts { position: fixed; right: 1rem; bottom: 1rem; display: grid; gap: 0.5rem; z-index: 20; max-width: min(26rem, calc(100vw - 2rem)); }
 .toast { background: var(--ink); color: var(--surface); padding: 0.7rem 1rem; border-radius: var(--radius-m); box-shadow: 0 6px 20px color-mix(in srgb, var(--ink) 25%, transparent); }
 .toast-ruim { background: var(--bad); color: #fff; }
+
+/* -- gaps and process ---------------------------------------------------------- */
+
+.acoes-linha { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; margin-bottom: 0.75rem; }
+.acoes-linha p { margin: 0; }
+.analise-resumo h3, .analise-estagio h3 { margin: 0.75rem 0 0.35rem; font-size: var(--step-0); }
+/* The book's Processo tab: a sub-heading clears the note or bar above it. */
+.processo-sub { margin: 1.5rem 0 0.5rem; }
+.lista-ids { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin: 0 0 0.75rem; }
+.tabela .caminho-mente, .tabela tr.caminho-mente > * { background: var(--sunken); }
+.tabela td.caminho-serve { font-weight: 700; color: var(--live); }
+.tabela-analise th[scope="row"] { text-align: left; font-weight: 400; color: var(--ink); background: var(--surface); min-width: 14rem; max-width: 26rem; white-space: normal; }
+.tabela-analise .pergunta-celula { display: flex; flex-direction: column; gap: 0.3rem; }
+.tabela-analise tbody th { border-bottom: 1px solid var(--rule); }
+.tabela-analise tbody tr:last-child th { border-bottom: 0; }
+.causas { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.mente-ajudou { background: var(--live-soft); color: var(--ink); padding: 0.5rem 0.75rem; border-radius: var(--radius-s); margin: 0.5rem 0; }
+.analise-lado { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
+.analise-lado.analise-2, .analise-lado.analise-3 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 34rem), 1fr)); }
+.diario { margin: 0; padding-left: 1.2rem; color: var(--ink-2); }
+.diario li { margin-bottom: 0.3rem; overflow-wrap: anywhere; }
+.diario-dados { color: var(--ink-3); font-size: 0.8rem; }
+.trilha-curta li { padding-bottom: 0.6rem; }
 
 /* -- narrow ------------------------------------------------------------------ */
 

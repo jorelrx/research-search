@@ -44,6 +44,11 @@ def test_concepts_collection_follows_the_version() -> None:
     assert _with(acervo_version="1.0").concepts_collection == "concepts"
 
 
+def test_claims_collection_follows_the_version() -> None:
+    assert _with(acervo_version="0.0.98").claims_collection == "claims_v0_0_98"
+    assert _with(acervo_version="1.0").claims_collection == "claims"
+
+
 def test_the_maintenance_dsn_points_at_the_postgres_database() -> None:
     s = _with(acervo_version="1.0.2",
               postgres_base_dsn="postgresql://u:p@db.local:5433/acervo")
@@ -54,7 +59,7 @@ def test_the_maintenance_dsn_points_at_the_postgres_database() -> None:
 def test_without_the_variable_the_code_s_own_version_is_used(monkeypatch) -> None:
     monkeypatch.delenv("ACERVO_VERSION", raising=False)
 
-    assert Settings().acervo_version == config.ACERVO_VERSION == "1.1.0"
+    assert Settings().acervo_version == config.ACERVO_VERSION == "1.2.0"
 
 
 def test_the_variable_selects_the_version(monkeypatch) -> None:

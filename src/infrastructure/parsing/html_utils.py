@@ -34,6 +34,25 @@ def extract_html_from_zip(content: bytes) -> str:
         return raw.decode("utf-8", errors="replace")
 
 
+def decode_html(raw: bytes) -> str:
+    """An HTML file's bytes by the charset the file itself declares.
+
+    A static mirror sends `Content-Type: text/html` with no charset, and
+    `requests` then reads the body as ISO-8859-1: a UTF-8 book comes out as
+    mojibake that still passes the coverage gate. Without a declaration, UTF-8
+    if the bytes are valid UTF-8, else Windows-1252 (the old files)."""
+    m = re.search(rb'charset=["\']?\s*([\w\-]+)', raw[:4096], re.I)
+    if m:
+        try:
+            return raw.decode(m.group(1).decode("ascii", "ignore"), errors="replace")
+        except LookupError:
+            pass
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace")
+
+
 # ===========================================================================
 # Cleanup and file metadata
 # ===========================================================================

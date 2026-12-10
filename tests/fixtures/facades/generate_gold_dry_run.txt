@@ -1,0 +1,9 @@
+  ph-1-sentence-number-3-speaks    phrase           Sentence number 3 speaks of Wordxd beside the quiet harbour today
+  ph-1-the-tide-turned-slowly      phrase           The tide turned slowly near Wordyj this evening
+  ph-1-sentence-number-16-speaks   phrase           Sentence number 16 speaks of Wordxq beside the quiet harbour today
+  rt-1-wordxk                      rare_term        Wordxk
+  rt-1-wordye                      rare_term        Wordye
+  rt-1-wordyy                      rare_term        Wordyy
+
+6 added, 1 already present (dry run, nothing written)
+exit 0

@@ -2,6 +2,8 @@
 wants title, author and a citable path, not a nested object graph."""
 from __future__ import annotations
 
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 from presentation.api.schemas.concepts import ClaimOut
@@ -16,6 +18,9 @@ class BookSummary(BaseModel):
     fragments: int | None = None
     stage: str = ""
     dense: str = Field(default="", description="ok, DEAD, or n/total sampled.")
+    mind_phase: str | None = Field(
+        default=None, description="pending, annotated, related or projected; null "
+                                  "when the book has no mind row.")
 
 
 class BookListOut(BaseModel):
@@ -150,3 +155,49 @@ class ParseOut(BaseModel):
     coverage: float
     warnings: list[str] = []
     divisions: list[DivisionOut] = []
+
+
+class ProcessIngestionOut(BaseModel):
+    job_id: str
+    state: str
+    stages: list[str] = []
+    stage: str = ""
+    error: str = ""
+    finished_at: datetime | None = None
+
+
+class ProcessMindOut(BaseModel):
+    phase: str
+    updated_at: datetime | None = None
+
+
+class ProcessAnnotationOut(BaseModel):
+    eligible: int = Field(description="Fragments `AnnotateBook` would annotate.")
+    ok: int
+    error: int
+    pending: int = Field(description="Eligible and not annotated `ok` under the "
+                                     "current prompt version.")
+
+
+class ProcessRelationsOut(BaseModel):
+    pairs: int
+    ok: int
+    failed: int
+
+
+class ProcessAnalysisOut(BaseModel):
+    gap_id: int
+    analysis_id: int
+    stage: str
+    created_at: datetime
+
+
+class BookProcessOut(BaseModel):
+    book_id: int
+    ingestion: ProcessIngestionOut | None = Field(
+        None, description="The newest `ingest` job of the book.")
+    mind: ProcessMindOut | None = None
+    annotation: ProcessAnnotationOut
+    relations: ProcessRelationsOut
+    analyses: list[ProcessAnalysisOut] = Field(
+        description="Gap analyses whose books include this one.")

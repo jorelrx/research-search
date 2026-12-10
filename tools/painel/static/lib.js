@@ -174,13 +174,17 @@ export function elapsed(job, now = Date.now()) {
 
 export const JOB_STATES = {
   queued: "na fila", running: "rodando", completed: "concluído",
-  failed: "falhou", cancelled: "cancelado",
+  failed: "falhou", cancelled: "cancelado", quota_exhausted: "parado por cota",
 };
-export const TERMINAL = new Set(["completed", "failed", "cancelled"]);
+export const TERMINAL = new Set(["completed", "failed", "cancelled", "quota_exhausted"]);
 export const JOB_KINDS = {
   ingest: "Ingestão", reindex: "Reindexação", backfill: "Vetores de catálogo",
   link: "Ligação no grafo", graph_rebuild: "Recriação do grafo",
   annotate: "Anotação", annotate_backfill: "Anotação do acervo",
+  gap_analysis: "Análise das lacunas",
+};
+export const MIND_PHASES = {
+  pending: "pendente", annotated: "anotado", related: "relacionado", projected: "projetado",
 };
 
 export function badge(text, tone = "neutro", title) {

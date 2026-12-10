@@ -1,0 +1,79 @@
+
+==============================================================================
+OVERALL
+==============================================================================
+config               top-1   top-3  recall@8     MRR
+dense                100%   100%     100%   1.000
+sparse                 0%     0%       0%   0.000
+lexical               17%    17%      17%   0.167
+dense+sparse         100%   100%     100%   1.000
+dense+lexical         17%    17%      67%   0.232
+sparse+lexical        17%    17%      17%   0.167
+all (no floor)        17%    17%      17%   0.167
+all                   17%    17%      50%   0.211
+all sparse w=.5       17%    17%      50%   0.211
+all sparse w=.3       17%    17%      50%   0.211
+
+==============================================================================
+TOP-1 BY QUERY KIND
+==============================================================================
+config                     phrase      rare_term  spelling_drif  thematic_nati
+dense                         2/2            2/2            1/1            1/1
+sparse                        0/2            0/2            0/1            0/1
+lexical                       1/2            0/2            0/1            0/1
+dense+sparse                  2/2            2/2            1/1            1/1
+dense+lexical                 1/2            0/2            0/1            0/1
+sparse+lexical                1/2            0/2            0/1            0/1
+all (no floor)                1/2            0/2            0/1            0/1
+all                           1/2            0/2            0/1            0/1
+all sparse w=.5               1/2            0/2            0/1            0/1
+all sparse w=.3               1/2            0/2            0/1            0/1
+
+==============================================================================
+DEGRADATION — a hit that a SMALLER configuration had and this one lost
+==============================================================================
+             dense -> dense+lexical    q1                   #1 -> not found [rare_term]
+             dense -> dense+lexical    q2                   #1 -> not found [thematic_native]
+             dense -> dense+lexical    q3                   #1 -> #8 [phrase]
+             dense -> dense+lexical    q4                   #1 -> #8 [spelling_drift]
+             dense -> dense+lexical    q5                   #1 -> #7 [rare_term]
+             dense -> all (no floor)   q1                   #1 -> not found [rare_term]
+             dense -> all (no floor)   q2                   #1 -> not found [thematic_native]
+             dense -> all (no floor)   q3                   #1 -> not found [phrase]
+             dense -> all (no floor)   q4                   #1 -> not found [spelling_drift]
+             dense -> all (no floor)   q5                   #1 -> not found [rare_term]
+      dense+sparse -> all (no floor)   q1                   #1 -> not found [rare_term]
+      dense+sparse -> all (no floor)   q2                   #1 -> not found [thematic_native]
+      dense+sparse -> all (no floor)   q3                   #1 -> not found [phrase]
+      dense+sparse -> all (no floor)   q4                   #1 -> not found [spelling_drift]
+      dense+sparse -> all (no floor)   q5                   #1 -> not found [rare_term]
+             dense -> all              q1                   #1 -> not found [rare_term]
+             dense -> all              q2                   #1 -> not found [thematic_native]
+             dense -> all              q3                   #1 -> #8 [phrase]
+             dense -> all              q4                   #1 -> not found [spelling_drift]
+             dense -> all              q5                   #1 -> #7 [rare_term]
+      dense+sparse -> all              q1                   #1 -> not found [rare_term]
+      dense+sparse -> all              q2                   #1 -> not found [thematic_native]
+      dense+sparse -> all              q3                   #1 -> #8 [phrase]
+      dense+sparse -> all              q4                   #1 -> not found [spelling_drift]
+      dense+sparse -> all              q5                   #1 -> #7 [rare_term]
+             dense -> all sparse w=.5  q1                   #1 -> not found [rare_term]
+             dense -> all sparse w=.5  q2                   #1 -> not found [thematic_native]
+             dense -> all sparse w=.5  q3                   #1 -> #8 [phrase]
+             dense -> all sparse w=.5  q4                   #1 -> not found [spelling_drift]
+             dense -> all sparse w=.5  q5                   #1 -> #7 [rare_term]
+      dense+sparse -> all sparse w=.5  q1                   #1 -> not found [rare_term]
+      dense+sparse -> all sparse w=.5  q2                   #1 -> not found [thematic_native]
+      dense+sparse -> all sparse w=.5  q3                   #1 -> #8 [phrase]
+      dense+sparse -> all sparse w=.5  q4                   #1 -> not found [spelling_drift]
+      dense+sparse -> all sparse w=.5  q5                   #1 -> #7 [rare_term]
+             dense -> all sparse w=.3  q1                   #1 -> not found [rare_term]
+             dense -> all sparse w=.3  q2                   #1 -> not found [thematic_native]
+             dense -> all sparse w=.3  q3                   #1 -> #8 [phrase]
+             dense -> all sparse w=.3  q4                   #1 -> not found [spelling_drift]
+             dense -> all sparse w=.3  q5                   #1 -> #7 [rare_term]
+      dense+sparse -> all sparse w=.3  q1                   #1 -> not found [rare_term]
+      dense+sparse -> all sparse w=.3  q2                   #1 -> not found [thematic_native]
+      dense+sparse -> all sparse w=.3  q3                   #1 -> #8 [phrase]
+      dense+sparse -> all sparse w=.3  q4                   #1 -> not found [spelling_drift]
+      dense+sparse -> all sparse w=.3  q5                   #1 -> #7 [rare_term]

@@ -107,6 +107,38 @@ class JobRepository:
                 (state, json.dumps(result) if result is not None else None,
                  error, job_id))
 
+    def resume(self, job_id: str) -> Job | None:
+        """A failed, cancelled or quota-stopped job back in the queue, same id and params.
+
+        Safe for the same reason as `requeue_running`: the work resumes from
+        what was written. The state test sits in the WHERE, so a second click
+        finds nothing to resume. The note is built from the row *before* the
+        update (SET reads the old values). The cancel flag goes down: left up,
+        `JobProgress.advance` would stop the resumed run at once."""
+        with connect() as connection:
+            row = connection.execute(
+                f"""
+                UPDATE job
+                   SET state = %(queued)s, cancel_requested = false,
+                       error = '', result = NULL,
+                       started_at = NULL, finished_at = NULL,
+                       notes = notes || jsonb_build_array(
+                           CASE WHEN state = %(cancelled)s
+                                THEN 'resumed after cancel'
+                                WHEN state = %(quota)s
+                                THEN 'resumed after quota'
+                                ELSE 'resumed after: '
+                                     || coalesce(nullif(error, ''),
+                                                 '(no error recorded)')
+                           END)
+                 WHERE id = %(id)s AND state IN (%(failed)s, %(cancelled)s, %(quota)s)
+                RETURNING {_COLUMNS}
+                """,
+                {"queued": JobState.QUEUED, "failed": JobState.FAILED,
+                 "cancelled": JobState.CANCELLED, "quota": JobState.QUOTA_EXHAUSTED,
+                 "id": job_id}).fetchone()
+        return _row_to_job(row) if row else None
+
     def request_cancel(self, job_id: str) -> None:
         """Only raises the flag. A running job stops when `JobProgress.advance`
         next reads it; a queued one is finished outright by the caller."""

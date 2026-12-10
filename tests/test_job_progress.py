@@ -110,3 +110,16 @@ def test_subscribers_receive_every_change() -> None:
     listener = registry.subscribe("j1")
     progress.note("hello")
     assert listener.get_nowait()["notes"] == ["hello"]
+
+
+def test_notes_start_from_the_ones_the_job_already_has() -> None:
+    """A resumed job carries `resumed after: …` in its notes; the run that
+    follows appends to them instead of writing its own list over them."""
+    store, registry = FakeStore(), JobRegistry()
+    progress = JobProgress("j1", store, registry, throttle_seconds=0.0,
+                           notes=["resumed after: quota"])
+    progress.note("annotated 12 fragments")
+    assert registry.snapshot("j1")["notes"] == ["resumed after: quota",
+                                                "annotated 12 fragments"]
+    assert store.updates[-1]["notes"] == ["resumed after: quota",
+                                          "annotated 12 fragments"]

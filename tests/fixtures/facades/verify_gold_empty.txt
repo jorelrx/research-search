@@ -1,0 +1,3 @@
+usage: verify_gold.py [-h] [--books BOOKS] [--quiet]
+verify_gold.py: error: gold directory contains no questions: <tmp>
+exit 2

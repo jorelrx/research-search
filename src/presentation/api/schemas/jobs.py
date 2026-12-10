@@ -11,6 +11,9 @@ class JobOut(BaseModel):
     kind: str
     state: str
     book_id: int | None = None
+    params: dict = Field(
+        default={}, description="What the job was launched with (`force`, "
+                                "`reingest`, `paths`, `attempt_id`…).")
     stages: list[str] = Field(
         default=[], description="Every stage this run will go through, "
                                 "announced before the first one opens.")

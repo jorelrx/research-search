@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 
 from domain.retrieval.ports import Reranker  # noqa: F401  (documents the contract)
 from infrastructure.config.settings import Settings, settings
@@ -66,6 +67,11 @@ class BgeReranker:
         self._model = None
         self._tokenizer = None
         self.progress = progress or NullProgress()
+        # One instance serves the search requests (`rerank=true`) and the
+        # `gap_analysis` worker: loading and scoring are serialised here, as
+        # in `BgeM3`, so the model is loaded once and never run by two
+        # threads at a time. Reentrant: `score` loads under the same lock.
+        self._lock = threading.RLock()
 
     @property
     def loaded(self) -> bool:
@@ -78,6 +84,10 @@ class BgeReranker:
                       self.sort_by_length])
 
     def _load_model(self):
+        with self._lock:
+            return self._load_unlocked()
+
+    def _load_unlocked(self):
         if self._model is None:
             import torch
             from transformers import AutoModelForSequenceClassification, AutoTokenizer
@@ -108,7 +118,11 @@ class BgeReranker:
     def score(self, question: str, texts: list[str]) -> list[float]:
         if not texts:
             return []
-        model = self._load_model()
+        with self._lock:
+            return self._score(question, texts)
+
+    def _score(self, question: str, texts: list[str]) -> list[float]:
+        model = self._load_unlocked()
         torch = self._torch
         order = list(range(len(texts)))
         if self.sort_by_length:

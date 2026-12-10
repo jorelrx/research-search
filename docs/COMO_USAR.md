@@ -49,6 +49,7 @@ starting the containers…
   postgres: ready
   qdrant: ready
 applying the Postgres schema…
+search config: version 1 active (env)
 creating the Qdrant collections…
   created: fragments, books
 infrastructure ready.
@@ -64,6 +65,10 @@ O que cada linha significa:
 - `applying the Postgres schema…` — roda
   `src/infrastructure/persistence/postgres/schema.sql` (`CREATE TABLE IF NOT EXISTS
   …`), então é seguro rodar de novo.
+- `search config: version 1 active (env)` — a configuração da busca
+  (estratégias, pesos, `rrf_k`, piso do esparso) que estava no ambiente,
+  gravada como versão 1 de `search_config` na primeira subida; depois a linha
+  só diz qual versão está ativa (ver seção 15).
 - `creating the Qdrant collections…` / `created: …` — cria as coleções
   `fragments` (janelas de texto) e `books` (um vetor de catálogo por livro) se
   ainda não existirem. Numa segunda execução aparece `created: none (already
@@ -273,7 +278,8 @@ para o ponto no livro no site do Project Gutenberg.
 
 Flags úteis: `book`/`author` (repetíveis), `language`, `role`, `voice`
 filtram por metadado; `strategy=dense,sparse,lexical` troca o conjunto de
-estratégias só para esta chamada; `top` muda quantas passagens vêm;
+estratégias só para esta chamada (pesos e `rrf_k` continuam os da
+configuração ativa, seção 15); `top` muda quantas passagens vêm;
 `explain=true` inclui o score bruto de cada estratégia por passagem;
 `neighbours=true` inclui os fragmentos vizinhos; `notes=true` inclui as notas
 citadas nas três primeiras passagens; `rerank=true` reordena com o
@@ -374,8 +380,14 @@ confirmação explícita `"APAGAR"` justamente por isso).
 ## 11. O painel no navegador
 
 `tools/painel/` é um painel local sobre a API: saúde, jobs ao vivo (ingestão e
-todos os outros tipos), catálogo, busca e os jobs que alteram o acervo. Só
-biblioteca padrão do Python, nada a instalar:
+todos os outros tipos; um job parado por cota aparece como "parado por cota",
+com a hora da volta quando o provedor a deu, e **Retomar job…**), catálogo
+(com a coluna **Mente**, a fase de `book_mind`, e a aba **Processo** de cada
+livro: as etapas da ingestão, a mente com as contagens da anotação e as
+análises que tocam o livro), **Lacunas** (a lista com o resumo da análise
+diária e **Rodar análise agora**; o detalhe com perguntas, tentativas, a
+tabela pergunta × caminho de cada fase lado a lado e o diário), busca e os
+jobs que alteram o acervo. Só biblioteca padrão do Python, nada a instalar:
 
 ```bash
 .venv/Scripts/python.exe tools/painel/serve.py            # http://127.0.0.1:8090/
@@ -422,3 +434,208 @@ livro, ou o pensador citado por nome —, livro a livro. `debate` lista as
 relações entre afirmações de autores diferentes (`agrees`, `opposes`,
 `refines`, `answers`), cada uma com a frase literal de cada lado. Um conceito
 fundido em outro responde 308 para o sobrevivente; `curl -L` segue.
+
+## 13. O crescimento: medir as buscas
+
+Toda busca recebe um `search_id`. Diga se ela serviu, e deixe o ciclo diário
+agrupar as ruins em lacunas do acervo:
+
+```bash
+curl -s "localhost:8001/search?q=o+que+e+coragem"
+curl -s -X POST localhost:8001/search/42/feedback \
+  -H "content-type: application/json" -d '{"verdict": "useless"}'
+curl -s -X PATCH localhost:8001/growth/settings \
+  -H "content-type: application/json" -d '{"enabled": true, "daily_at": "03:00"}'
+curl -s -X POST localhost:8001/growth/run
+curl -s "localhost:8001/growth/gaps?state=open"
+curl -s localhost:8001/growth/gaps/1
+```
+
+O ciclo vem desligado (`enabled` falso); `POST /growth/run` roda um agora e
+devolve um job para acompanhar em `GET /jobs/{id}`. O juiz usa a LLM
+configurada e gasta cota: `judge_sample` limita quantas buscas por ciclo.
+
+## 14. O crescimento: trazer livros
+
+Com as lacunas medidas, o mesmo ciclo diagnostica cada uma (o acervo não tem a
+resposta, ou tem e a busca a enterrou) e, para as que faltam, um bibliotecário
+LLM escolhe um livro no Gutendex. O ciclo só enfileira: um `ingest` e, logo
+atrás, um `growth_followup` que confere se a lacuna fechou; no fim, um
+`growth_mind` anota e relaciona os livros novos. Acompanhe tudo em
+`GET /jobs`:
+
+```bash
+curl -s -X PATCH localhost:8001/growth/settings \
+  -H "content-type: application/json" \
+  -d '{"daily_limit": 1, "max_book_attempts": 3, "max_llm_calls": 80,
+       "diagnose_questions": 3, "invent_every": 3, "invent_count": 5}'
+curl -s -X POST localhost:8001/growth/run
+curl -s "localhost:8001/jobs?kind=growth_followup&limit=5"
+curl -s "localhost:8001/growth/gaps?state=diagnosed"
+curl -s "localhost:8001/growth/gaps?state=stuck"
+```
+
+Para pedir um livro você mesmo — ele passa na frente de todas as lacunas, não
+conta no `daily_limit` e já é anotado no ingest:
+
+```bash
+curl -s -X POST localhost:8001/growth/requests \
+  -H "content-type: application/json" \
+  -d '{"description": "Alice e a toca do coelho", "run_now": true}'
+```
+
+Uma lacuna que esgotou `max_book_attempts` sem fechar espera um ajuste da
+busca (seção 15) e só então, ainda aberta, vira `stuck`; uma
+`stuck` ou `closed` volta à fila com:
+
+```bash
+curl -s -X POST localhost:8001/growth/gaps/7/reopen
+```
+
+O bibliotecário e o inventor de perguntas têm provider e modelo próprios
+(`librarian_provider`/`librarian_model`, `inventor_provider`/`inventor_model`;
+vazio herda `RESEARCH_LLM_PROVIDER`). Juiz, bibliotecário, inventor e o
+redator de propostas (seção 16) gastam do
+mesmo `max_llm_calls` por ciclo; esgotado, o ciclo pula as etapas seguintes —
+menos o ajuste e as propostas, que rodam sem chamar modelo — e termina
+`completed` com a nota `budget exhausted`.
+
+Para ver o laço inteiro sem gastar cota nem tocar a rede, numa instância
+descartável:
+
+```powershell
+$env:ACERVO_VERSION='0.0.98'; $env:API_PORT='8098'; $env:PYTHONPATH='src;tools'
+python tools/test_instance.py up
+python tools/growth_rehearsal.py --request "Alice e a toca do coelho" --daily-limit 1
+```
+
+## 15. O crescimento: ajustar a busca
+
+Estratégias, pesos da fusão, `rrf_k`, piso do esparso e `rerank_candidates`
+não vêm mais do `.env`: moram em `search_config`, versionados. O `acervo infra
+start` grava as settings como versão 1 (`search config: version 1 active
+(env)`); depois disso, mudar o `.env` não muda a busca. Veja a ativa e as
+versões:
+
+```bash
+curl -s localhost:8001/search/config
+```
+
+A etapa `6/7 tune` do ciclo — ou um ajuste agora, à mão — mede a ativa contra
+as configurações vizinhas (cada peso ±0,2, `rrf_k` 30/60/90, os subconjuntos
+das estratégias) no gabarito, nas perguntas das lacunas e nas buscas que
+serviram, julga só a melhor e a aceita se ganhar `tune_min_net_wins`
+perguntas sem piorar o gabarito nem perder pergunta de lacuna fechada:
+
+```bash
+curl -s -X PATCH localhost:8001/growth/settings \
+  -H "content-type: application/json" -d '{"tune_min_net_wins": 3, "tune_judge_calls": 15}'
+curl -s -X POST localhost:8001/search/config/tune
+```
+
+Aceita ou não, a candidata fica gravada como uma versão nova (origem
+`growth`), com o que foi medido em `measures`. Para criar uma versão à mão (por
+exemplo, pôr o `sparse` de volta, que a grade nunca acrescenta) e para voltar
+a uma anterior:
+
+```bash
+curl -s -X POST localhost:8001/search/config \
+  -H "content-type: application/json" \
+  -d '{"strategies": ["dense", "sparse", "lexical"], "activate": false}'
+curl -s -X POST localhost:8001/search/config/1/activate
+```
+
+`?strategy=` numa busca continua trocando só a lista daquela busca. Para medir
+uma versão gravada com o harness:
+
+```bash
+python tools/evaluate.py --config active
+python tools/evaluate.py --config 3
+```
+
+Os livros trazidos pelo crescimento ganham gabarito literal gerado em
+`dados/gold/<versão>/books/` (fora do git), que `tools/evaluate.py` lê junto
+com `tests/gold/books/`. No ensaio, `--tune` acrescenta um ajuste manual
+depois do ciclo:
+
+```powershell
+python tools/growth_rehearsal.py --request "Alice e a toca do coelho" --daily-limit 1 --tune
+```
+
+## 16. O crescimento: propostas e diário
+
+A última etapa do ciclo, `7/7 close and propose`, roda sempre. Se a etapa 6
+aceitou uma configuração nova, ela reconfere sob a nova as lacunas que o
+ajuste cobriu e fecha as que passam. Depois escreve uma **proposta de
+melhoria** para cada lacuna que ficou `stuck` e para cada livro que o
+crescimento tentou e a cobertura recusou — coisas que o laço não conserta
+sozinho. Um redator LLM (`p1`) escreve o diagnóstico e a sugestão em
+português, sempre citando um arquivo do código; sem orçamento, a proposta
+fica `drafted: false` e é redigida num ciclo seguinte. Leia e decida:
+
+```bash
+curl -s "localhost:8001/improvements?status=open"
+curl -s localhost:8001/improvements/3
+curl -s -X PATCH localhost:8001/improvements/3 \
+  -H "content-type: application/json" \
+  -d '{"status": "accepted", "note": "vale tentar"}'
+```
+
+`status`: `open`, `accepted`, `dismissed` ou `done`; nada é apagado. Cada
+proposta tem uma cópia em Markdown em `docs/melhorias/`
+(`<data>-v<versão>-<id>-<slug>.md`, outra pasta com `GROWTH_IMPROVEMENTS_DIR`),
+reescrita a cada mudança e **nunca commitada pelo sistema**: os arquivos
+novos aparecem no `git status`. O redator tem provider e modelo próprios e
+gasta do mesmo `max_llm_calls` do ciclo, por último:
+
+```bash
+curl -s -X PATCH localhost:8001/growth/settings \
+  -H "content-type: application/json" -d '{"writer_provider": "", "writer_model": ""}'
+```
+
+Cada ciclo deixa um **diário**: lacunas abertas, diagnosticadas, fechadas e
+presas, livros escolhidos (com o motivo do bibliotecário), ingests, ajustes
+aceitos ou rejeitados, propostas escritas e redigidas, fases da mente:
+
+```bash
+curl -s "localhost:8001/growth/runs?limit=5"
+curl -s localhost:8001/growth/runs/<job_id>
+curl -s localhost:8001/growth/gaps/7          # os eventos daquela lacuna
+```
+
+`GET /growth/runs/{job_id}` traz também as chamadas de LLM por papel e a fase
+da mente de cada livro que o ciclo lançou.
+
+## 17. Uma versão nova herdando os livros de outra
+
+Uma versão nova do acervo nasce vazia. Para enchê-la com os livros de outra
+sem tocar nesta (a origem só é lida, por uma conexão só-leitura), peça a
+herança à API da versão nova:
+
+```bash
+curl -s -X POST localhost:8001/admin/inherit \
+  -H "content-type: application/json" -d '{"from": "1.1.0"}'
+curl -s localhost:8001/growth/runs/<job_id>    # os livros herdados e o diário
+```
+
+O job `inherit_books` enfileira um `ingest` por livro que a origem tem e esta
+não. Os livros que o crescimento trouxe lá continuam livros de crescimento
+aqui (não contam no `daily_limit` de hoje; um `growth_mind` no fim completa a
+mente deles); os outros são ingeridos como qualquer livro. Lacunas, buscas,
+configurações da busca e propostas **não** vêm junto: a versão nova mede as
+suas. Relançar só enfileira o que ainda falta.
+
+Para ver as duas coisas sem gastar cota nem tocar a rede, em duas instâncias
+descartáveis (o ensaio escreve as propostas em `dados/melhorias/<versão>`,
+nunca em `docs/melhorias`, e o `down` as apaga):
+
+```powershell
+$env:API_PORT='8098'; $env:PYTHONPATH='src;tools'
+$env:ACERVO_VERSION='0.0.97'; python tools/test_instance.py up
+python tools/growth_rehearsal.py --daily-limit 1
+$env:ACERVO_VERSION='0.0.98'; python tools/test_instance.py up
+python tools/growth_rehearsal.py --inherit 0.0.97
+python tools/growth_rehearsal.py --unanswerable "Tratado de astrolábios do século XVI" --max-book-attempts 1 --daily-limit 1
+python tools/test_instance.py down
+$env:ACERVO_VERSION='0.0.97'; python tools/test_instance.py down
+```

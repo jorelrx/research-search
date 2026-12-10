@@ -25,7 +25,14 @@ from domain.documents.ports import (
     NoteReader,
 )
 from domain.annotation.ports import ConceptLexicon, ConceptVectorIndex
+from domain.evaluation.ports import GoldCorpus
+from domain.growth.ports import (
+    GrowthEventStore, ImprovementMirror, ImprovementStore, ImprovementWriter, InheritSource,
+)
+from infrastructure.growth.improvement_files import ImprovementFiles
+from infrastructure.growth.llm_improvement_writer import LLMImprovementWriter
 from domain.jobs.ports import JobStore
+from domain.retrieval.ports import SearchConfigStore
 from domain.vector_store.ports import BookVectorWriter, VectorInventory, VectorWriter
 from infrastructure.persistence.postgres.repositories.book_repository import (
     BookRepository,
@@ -33,11 +40,26 @@ from infrastructure.persistence.postgres.repositories.book_repository import (
 from infrastructure.persistence.postgres.repositories.fragment_repository import (
     FragmentRepository,
 )
+from infrastructure.persistence.postgres.repositories.gold_corpus import (
+    PostgresGoldCorpus,
+)
 from infrastructure.persistence.postgres.repositories.ingestion_repository import (
     IngestionStateRepository,
 )
+from infrastructure.persistence.postgres.repositories.growth_event_repository import (
+    GrowthEventRepository,
+)
+from infrastructure.persistence.postgres.repositories.improvement_repository import (
+    ImprovementRepository,
+)
+from infrastructure.persistence.postgres.repositories.inherit_source import (
+    PostgresInheritSource,
+)
 from infrastructure.persistence.postgres.repositories.job_repository import (
     JobRepository,
+)
+from infrastructure.persistence.postgres.repositories.search_config_repository import (
+    SearchConfigRepository,
 )
 from infrastructure.persistence.postgres.repositories.note_repository import (
     NoteRepository,
@@ -67,6 +89,13 @@ PAIRS = [
     (BookMetadataReader, BookRepository),
     (ConceptLexicon, ConceptReader),
     (ConceptVectorIndex, ConceptVectorRepository),
+    (GoldCorpus, PostgresGoldCorpus),
+    (SearchConfigStore, SearchConfigRepository),
+    (GrowthEventStore, GrowthEventRepository),
+    (ImprovementStore, ImprovementRepository),
+    (ImprovementWriter, LLMImprovementWriter),
+    (ImprovementMirror, ImprovementFiles),
+    (InheritSource, PostgresInheritSource),
 ]
 
 

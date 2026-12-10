@@ -1,0 +1,57 @@
+Crescimento, Fase 1 (a medida) - ciclo de ponta a ponta
+2026-11-28, instancia descartavel ACERVO_VERSION=0.0.98, porta 8098
+
+AMBIENTE
+  - API subida do worktree (feat/crescimento-fase-1), nao do checkout principal:
+      $env:ACERVO_VERSION='0.0.98'; $env:API_PORT='8098'; $env:PYTHONPATH='src;tools'
+      python -c "from presentation.api.main import serve; serve()"
+  - Instancia criada antes com `python tools/test_instance.py up` (mesmas variaveis).
+  - dados/unanswered_questions.txt (145 linhas) e dados/respostas_ruins.jsonl
+    (84 linhas) copiados do checkout principal para o worktree (so leitura).
+  - GET /health: embedder loaded, worker running, colecoes vazias.
+  - A instancia NAO tem livros: toda busca volta sem passagem. O juiz LLM, por
+    regra, julga essas buscas `unserved` sem chamar modelo (provider `rule`).
+    Portanto o juiz LLM (prompt j1) NAO foi exercitado nesta medicao; so a
+    regra, o registro, o aviso do cliente, a fila herdada e o agrupamento.
+
+PASSOS
+  1. GET /search?q=teste
+       -> search_id=50, passages=0
+  2. POST /search/50/feedback {"verdict":"useless"}
+       -> 200 {"search_id":50,"verdict":"useless"}
+  3. PATCH /growth/settings {"judge_sample":2}   (provedor mantido no padrao)
+       -> 200 {"enabled":false,"daily_at":"03:00","judge_sample":2,
+               "gap_merge_score":0.8,"max_llm_calls":80,
+               "judge_provider":"","judge_model":""}
+  4. POST /growth/run
+       -> 202 {"job_id":"8342551c2e3d","state":"queued",...}
+     GET /jobs/8342551c2e3d, poll de 3 s ate estado terminal:
+       state completed, etapas "1/3 import backlog", "2/3 judge sample",
+       "3/3 group gaps"; ~39 s de relogio do cliente (took_seconds 37.0),
+       dos quais a maior parte e a fila herdada passando pela busca real.
+       result:
+         {"backlog": {"imported": 146, "skipped": 0},
+          "judge":   {"judged": 2, "failed": 0, "served": 0, "partial": 0,
+                      "unserved": 2},
+          "gaps":    {"created": 2, "assigned": 1},
+          "took_seconds": 37.0}
+  5. GET /growth/gaps
+       -> 2 lacunas `open`: id 4 (size 2, label "liberte humaine nature et
+          responsabilite Pascal") e id 3 (size 1, label "teste": a busca do
+          passo 2, marcada `useless`). Os ids comecam em 3 porque a instancia
+          ja tinha linhas de rodadas de teste anteriores (search_id 50).
+
+LEITURA
+  - 146 buscas importadas (145 + 84 linhas, deduplicadas). Das 3 consideradas
+    ruins neste ciclo (a do passo 2 pelo aviso do cliente; as 2 julgadas pela
+    amostra `judge_sample=2`), saíram 2 lacunas, uma delas com 2 perguntas
+    (junta por cosseno >= gap_merge_score 0,80, ainda a calibrar).
+  - As outras 144 buscas importadas ficaram fora da amostra de 2 e, sem aviso,
+    nao sao "ruins" ate serem julgadas: o juiz anda `judge_sample` por ciclo.
+  - Falta medir, com livros e cota: o juiz j1 de verdade, a taxa de acordo com
+    avisos humanos e a calibragem de gap_merge_score.
+
+ENCERRAMENTO
+  - Processo da API encerrado pelo PID que foi lancado (8148); nenhuma outra
+    acervo-api foi tocada. `python -m pytest -q`: 1344 passed, 137 deselected.
+    openapi.json regenerado: sem diferenca.

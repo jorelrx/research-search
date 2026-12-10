@@ -26,83 +26,13 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tools"))
 
 import gold                                             # noqa: E402
-import gold_candidates                                  # noqa: E402
 import gold_file                                        # noqa: E402
 import verify_gold                                      # noqa: E402
-from domain.chunking.fragment import Fragment           # noqa: E402
+from application.evaluation.generate_gold import (      # noqa: E402,F401
+    DEFAULTS, STOPWORD_RATIO, _MAX_LOOKUPS, generate, unique_to,
+)
 
-# Below this share of surviving lexemes a phrase is one the search's lexical
-# half can barely see. Measured against the hand-written set: the stopword
-# questions sit at 0.13-0.33 and the plain ones at 0.44-0.57.
-STOPWORD_RATIO = 0.35
-
-# How many corpus lookups to spend before giving up on a kind. Each is a full
-# sequential scan over the book's indexable fragments — `books_containing`
-# wraps the needle in `lower(translate(...))`, so the trigram index on the bare
-# `text` column cannot cover it. The cap keeps a book with poor candidates from
-# paying for that scan once per candidate in the whole text.
-_MAX_LOOKUPS = 60
-
-DEFAULTS = {"phrase": 4, "phrase_stopword": 3, "rare_term": 3}
-
-
-def _unique_to(corpus: verify_gold.Corpus, book_id: int, text: str) -> bool:
-    """The whole correctness argument, in one comparison.
-
-    Empty would be the verifier's `literal not found`; more than one would be
-    its `literal occurs in N books`, and an ambiguous literal measures luck
-    rather than retrieval.
-    """
-    return corpus.books_containing(text) == {book_id}
-
-
-def generate(book_id: int, corpus: verify_gold.Corpus, fragments: list[Fragment],
-             wanted: dict[str, int]) -> list[dict]:
-    """The gold entries for one book, in file order: phrases then terms."""
-    usable = gold_candidates.usable(fragments)
-    config = next((f.fts_config for f in usable), "simple")
-
-    sentences = gold_candidates.sentence_candidates(fragments)
-    phrase_pool: list[str] = []
-    stopword_pool: list[str] = []
-    # Evaluate every spread sample rather than stopping once a quota fills:
-    # `phrase` sentences (higher lexeme ratio) tend to qualify sooner than
-    # `phrase_stopword` ones, so breaking early left `phrase` filled entirely
-    # from whatever fraction of the book was scanned first. Both pools are
-    # built from the full spread, then each is spread again below to pick the
-    # final count — spreading twice is what actually spreads the output.
-    for sentence in gold_candidates.spread(sentences, _MAX_LOOKUPS):
-        ratio = corpus.lexeme_count(sentence, config) / len(sentence.split())
-        pool = stopword_pool if ratio <= STOPWORD_RATIO else phrase_pool
-        if _unique_to(corpus, book_id, sentence):
-            pool.append(sentence)
-
-    phrases = gold_candidates.spread(phrase_pool, wanted.get("phrase", 0))
-    stopword_phrases = gold_candidates.spread(
-        stopword_pool, wanted.get("phrase_stopword", 0))
-
-    # `term_candidates` sorts by (count, term): rarity first, alphabetically
-    # within a tie. Hundreds of terms in a real book share count == 1, so a
-    # plain prefix walk that breaks at quota only ever reaches the
-    # alphabetically-first hapaxes — the same clustering the phrase/stopword
-    # pools above avoid by spreading rather than consuming. The rarity-ordered
-    # budget prefix stays (spreading the *whole* term list would trade rarity
-    # for coverage), but which of those _MAX_LOOKUPS terms gets tried, and
-    # which of the survivors is kept, are both spread instead of walked.
-    term_pool: list[str] = []
-    for term in gold_candidates.spread(
-            gold_candidates.term_candidates(fragments)[:_MAX_LOOKUPS], _MAX_LOOKUPS):
-        if _unique_to(corpus, book_id, term):
-            term_pool.append(term)
-    terms = gold_candidates.spread(term_pool, wanted.get("rare_term", 0))
-
-    return (
-        [gold_file.entry("phrase", text, book_id) for text in phrases]
-        + [gold_file.entry("phrase_stopword", text, book_id)
-           for text in stopword_phrases]
-        + [gold_file.entry("rare_term", text, book_id) for text in terms]
-    )
-
+_unique_to = unique_to  # the name the tests and older callers know
 
 def _book_row(book_id: int) -> tuple[str, str]:
     """(title, language) for a book, from the acervo's own table."""

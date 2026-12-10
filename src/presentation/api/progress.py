@@ -20,7 +20,11 @@ class JobProgress:
     """Implements shared.contracts.progress.ProgressReporter."""
 
     def __init__(self, job_id: str, store, registry,
-                 throttle_seconds: float = 1.0) -> None:
+                 throttle_seconds: float = 1.0,
+                 notes: list[str] | None = None) -> None:
+        """`notes` are the ones the job already has — `resumed after: …` on a
+        resumed job — so the run appends to them rather than writing over
+        them."""
         self.job_id = job_id
         self.store = store
         self.registry = registry
@@ -28,7 +32,7 @@ class JobProgress:
         self._last_write = 0.0
         self._state: dict = {
             "job_id": job_id, "stages": [], "stage": "", "stage_index": None,
-            "done": 0, "total": None, "detail": "", "notes": [],
+            "done": 0, "total": None, "detail": "", "notes": list(notes or []),
         }
 
     # -- ProgressReporter -------------------------------------------------

@@ -1,0 +1,210 @@
+Análise das lacunas, mente para todo livro, parada por cota — ensaio na 0.0.98
+==============================================================================
+
+Data: 2026-12-10. Branch feat/mente-de-conhecimento (o código do plano
+docs/superpowers/plans/2026-12-10-analise-de-lacunas-e-mente-completa.md,
+sem commit). Uma instância descartável só: 0.0.98, recriada (down + up) antes
+do ensaio e **deixada de pé** no fim para a conferência do painel. Nada tocou
+a 1.1.1, a 1.1.0 nem a 1.2.0, nem as portas 8000/8001 (o ensaio não serve
+HTTP; API_PORT=8098 só por disciplina).
+
+O QUE FOI REAL E O QUE NÃO FOI
+------------------------------
+- **Roteirizados** (`tools/growth_rehearsal.py`): o juiz (do ciclo, do
+  `growth_followup`, do `tune_search` e do `gap_analysis`), o bibliotecário,
+  o inventor, o redator; o **modelo** do anotador (`ScriptedAnnotator`: o
+  `AnnotateBook` real roda e grava, por fragmento elegível, um conceito e uma
+  afirmação que citam as 12 primeiras palavras, versão de prompt `a3`,
+  provider `scripted`); resolver conceitos, relacionar e projetar são
+  gravadores. A guarda de hosts recusou Gutendex, Gutenberg e os providers
+  LLM; os livros vieram de `.cache_gutendex/`. Nenhuma cota gasta.
+- O juiz roteirizado diz `relevant` para **toda** passagem de livro de
+  `growth_book`. Por isso os números de "quem serve" abaixo dizem do papel
+  roteirizado, não da qualidade da busca: com três livros no acervo, todo
+  caminho que devolve uma passagem do livro de crescimento "serve".
+- **Reais:** BGE-M3 (busca, captura, codificação das afirmações), o
+  cross-encoder (int8, CPU) nos caminhos `active+rerank12`/`active+rerank40`,
+  Qdrant (`fragments`, `books`, `concepts`, `claims` da versão), Postgres, os
+  ingests, o `AnnotateBook` (portão de âncora inclusive), `SyncClaimVectors`,
+  as estratégias `concept` e `claim`, o `SearchAcervo` no replay, o worker
+  real (`JobWorker`, estados `quota_exhausted`, `JobRepository.resume`), e as
+  rotas `GET /growth/gaps/{id}/analysis` e `GET /growth/analysis` chamadas no
+  processo.
+
+COMANDOS
+--------
+  export ACERVO_VERSION=0.0.98 API_PORT=8098 PYTHONPATH='src;tools'
+  python tools/test_instance.py up
+  python -m pytest -q -m live tests/test_job_repository.py \
+      tests/test_growth_book_repository_live.py tests/test_book_process_live.py \
+      tests/test_claim_vector_repository_live.py tests/test_gap_analysis_repository_live.py \
+      tests/test_concepts_isolated_live.py tests/test_growth_settings_repository_live.py
+                                                                  # 83 passed
+  python tools/test_instance.py down && python tools/test_instance.py up
+  python tools/growth_rehearsal.py --request "Alice e a toca do coelho" --daily-limit 1 --second-day
+                                                                  # passada 1, saída 0
+  python tools/growth_rehearsal.py --quota-at judge               # passada 2, saída 0
+  python tools/growth_rehearsal.py --quota-at annotate --seed 45109
+                                                                  # passada 3, saída 0
+  (sem down: a instância fica de pé)
+
+`up`: "created: fragments_v0_0_98, books_v0_0_98, concepts_v0_0_98,
+claims_v0_0_98" — a coleção `claims` nasce no provisionamento.
+
+PASSADA 1 — um ciclo, a análise depois da ingestão, a mente, o dia seguinte
+---------------------------------------------------------------------------
+Com `--second-day` o juiz da conferência do `growth_followup` fica fora do
+ar (erro comum): as duas conferências saem `deferred` e as lacunas com livro
+continuam abertas para serem analisadas (sem isso o juiz roteirizado as
+fecharia antes).
+
+Jobs, na ordem da fila (todos `completed`):
+  ingest 1656 (semente, Apology)       34 fragmentos, 137,9 s
+  growth_cycle (ciclo 1)               70,2 s; backlog 149 importadas, juiz 20
+                                       (20 unserved), 13 lacunas novas (2..14,
+                                       todas `missing`), grow lança 11 e 11634;
+                                       budget 42/80; analysis_job_id e
+                                       mind_job_id no resultado
+  ingest 11 (usuário, etapa 7)         92 fragmentos, 238,1 s; anotação
+                                       85/85, 85 afirmações, anchor_rate 1,0
+  growth_followup                      check deferred (juiz fora), 0,5 s
+  ingest 11634 (demanda, sem etapa 7)  Human Nature in Politics, 176
+                                       fragmentos, 587,4 s
+  growth_followup                      gabarito 10 perguntas, check deferred
+  gap_analysis (dia 1)                 711,6 s; 14 lacunas, 21 perguntas;
+                                       juiz 23/40; claim_sync 85 adicionadas
+  growth_mind (dia 1)                  1,7 s; 11: annotated -> related ->
+                                       projected; 11634 e 1656: pending ->
+                                       annotated (172 e 34 fragmentos)
+  growth_mind (dia 2)                  0,1 s; 11634 e 1656 -> related ->
+                                       projected
+  gap_analysis (dia 2)                 121,6 s; analysed [1, 2], skipped 12;
+                                       juiz 3/40; claim_sync 206 adicionadas
+
+A ordem nova do `growth_mind` aparece como desenhada: o livro do usuário,
+anotado na ingestão, é terminado no primeiro run; os anotados no primeiro
+run só chegam a `projected` no segundo.
+
+book_mind no fim: 11, 1656, 11634 — todos `projected`.
+Afirmações: 291 no Postgres (3 livros), 291 pontos em claims_v0_0_98.
+
+A sincronização dos vetores de afirmação (etapa 1/3):
+  dia 1: {"added": 85, "removed": 0, "total": 85} em 4,5 s
+  dia 2: {"added": 206, "removed": 0, "total": 291} em 8,5 s
+  passada 2, sem nada novo: 0,4 s e 0,0 s
+  19–24 afirmações/s (85 em 4,5 s, 206 em 8,5 s) com textos de 12 palavras
+  (o `text_pt` roteirizado). O `text_pt` real é mais longo; extrapolar para
+  as 56 669 afirmações da 1.1.1 daria 40–50 min ou mais, **mas isso não foi
+  medido** (ver abaixo).
+
+GET /books/{id}/process, contagens da anotação (versão a3, min_words 40),
+conferidas contra a regra do AnnotateBook sobre `fragments.for_book`:
+  11:    eligible 85,  ok 85,  error 0, pending 0  (a regra: 85, confere)
+  1656:  eligible 34,  ok 34,  error 0, pending 0  (34, confere)
+  11634: eligible 172, ok 172, error 0, pending 0  (172, confere)
+  relations: 0 pares nos três (a relação é gravador).
+  `error` > 0 não ocorreu (nenhum lote falhou).
+
+As análises por lacuna (GET /growth/gaps/{id}/analysis):
+  lacuna 1 ("Alice e a toca do coelho", livro 11):
+    after_ingest (livro `annotated`) e after_mind (livro `projected`), lado a
+    lado; nas duas, rank 1 em dense, sparse, active, active+rerank12,
+    active+rerank40, claim, active+concept, active+claim; concept e lexical
+    "—"; causa `lexical_empty`.
+  lacuna 2 (3 perguntas, livro 11634):
+    after_ingest (livro `pending`) e after_mind (`projected`), iguais à 1.
+  lacunas 3..14: `baseline`, uma análise cada.
+  lacuna 12: active/dense 6, claim e sparse 1.
+  lacuna 13, segunda pergunta: dense, active e rerank12 "—" no top-8,
+    rerank40 1, claim 1 — causas `dense_deep`, `rerank_rescues`.
+
+Tempo por caminho no dia 1 (21 perguntas, ms; média / mediana / máximo):
+  active+rerank40   24 646 / 24 843 / 27 630
+  active+rerank12    8 504 /  8 377 / 12 672
+  active, active+claim, active+concept, dense, lexical, sparse, concept,
+  claim: 6–17 ms de média (máximo 33)
+  Os dois reranks somam ~696 s dos 711,6 s da análise (~98%; ~34 s por
+  pergunta com tudo).
+
+GET /growth/analysis no fim da passada 1: 14 lacunas, `mind_helped: []`,
+`unserved: []`, causas {"lexical_empty": 21, "dense_deep": 1,
+"rerank_rescues": 1}; por caminho, 14 servidas por todos menos `concept` e
+`lexical` (0). `last_run` = o `run_summary` do dia 2 (2 lacunas).
+
+Leituras:
+- `lexical` voltou vazio nas 21 perguntas. Aqui isso diz pouco: as
+  perguntas da fila são francesas e portuguesas e os livros ingleses. A
+  causa aparece no relatório como deveria.
+- `concept` nunca serve: o ensaio não resolve conceitos (gravador), então a
+  coleção `concepts_v0_0_98` fica vazia e a camada de vetor não acha nada; as
+  camadas de rótulo e alias não casam com perguntas inteiras. Nada aqui
+  mede B1.
+- `mind_helped` vazio: com o juiz roteirizado, os caminhos sem mente já
+  servem tudo. A pergunta "a mente ajudou?" não tem resposta neste ensaio.
+
+PASSADA 2 — `--quota-at judge`
+------------------------------
+  growth_cycle 54baaa5ef76d -> quota_exhausted, error "scripted: the judge
+    quota is spent", resultado parcial {"cycle": 2, "backlog": {...
+    already_imported}, "note": "quota exhausted", "budget": {"used": 1,
+    "limit": 80}, "analysis_job_id", "mind_job_id", "quota_resets_at":
+    "2026-12-10T16:37:50+00:00"} — os dois seguidores enfileirados.
+    (`used: 1`: o orçamento é gasto antes da chamada que deu 429, como
+    sempre foi.)
+  gap_analysis (seguidor)  completed, skipped 14 (marcas iguais), juiz 0
+  growth_mind (seguidor)   completed, nada pendente
+  resume: `JobRepository.resume` -> queued, nota "resumed after quota"
+  growth_cycle 54baaa5ef76d (mesmo id, ciclo 2) -> completed, 82,5 s: juiz
+    20, 19 lacunas novas (15..33), todas `misranked` no diagnóstico; o passo
+    0 reconferiu as tentativas adiadas da passada 1 e fechou as lacunas 1 e 2
+    (`grow.closed: [1, 2]`); o ajuste mediu 28 candidatas e rejeitou
+    (net_wins 0); budget 43/80; seguidores de novo enfileirados
+  gap_analysis             completed, 706,5 s: 19 analisadas, 12 puladas
+                           (as 1 e 2 estão `closed`: fora), juiz 20/40
+  growth_mind              completed
+  "final job states": todos `completed`, o ciclo com ['resumed after quota'].
+
+PASSADA 3 — `--quota-at annotate --seed 45109`
+----------------------------------------------
+A semente nova (The Enchiridion) entra fora do crescimento, sem etapa 7:
+`book_mind` `pending`, o livro que o `growth_mind` precisa para anotar.
+  ingest 45109             27 fragmentos, 108,4 s
+  growth_cycle (ciclo 3)   completed, 71,8 s; 20 lacunas novas (34..53);
+                           limite diário já gasto (11634 conta hoje), nenhum
+                           livro; inventor 1 pergunta; ajuste rejeitado;
+                           budget 43/80
+  gap_analysis             completed, 711,7 s: 20 analisadas, 31 puladas,
+                           juiz 20/40, claim_sync nada novo
+  growth_mind 98ef981e850e -> quota_exhausted no primeiro lote do 45109,
+                           error "scripted: the annotate quota is spent",
+                           resultado parcial {"books": [45109], "moved":
+                           {... vazio}, ..., "quota_resets_at":
+                           "2026-12-10T17:06:25+00:00"}
+  resume -> queued, "resumed after quota"
+  growth_mind 98ef981e850e (mesmo id) -> completed, 0,3 s: 45109 pending ->
+                           annotated (25/25 elegíveis ok)
+`book_mind` no fim: 11, 1656, 11634 `projected`; 45109 `annotated` (o
+próximo `growth_mind` o termina). Afirmações: 316 no Postgres, 291 pontos —
+as 25 do 45109 entram na próxima sincronização (a do próximo
+`gap_analysis`), que não rodou: a instância fica assim para o painel.
+
+NÃO EXERCITADO
+--------------
+- **O juiz `j1` real** e qualquer outro papel LLM real: todos roteirizados.
+- **Um 429 real do Codex**: a hora de volta (`quota_resets_at`) veio do
+  papel roteirizado; o parse dos cabeçalhos/corpo do 429 só tem testes
+  unitários (tests/test_llm_quota.py).
+- **A mente de um livro real**: anotação com o `a3` de verdade, resolução de
+  conceitos, relação e projeção (gravadores). Por isso o caminho `concept`
+  nunca achou nada, e `claim` mediu afirmações roteirizadas (a citação
+  literal, não uma paráfrase).
+- **A sincronização das 56 669 afirmações da 1.1.1**: não medida. O número
+  acima (19–24/s) é de textos curtos roteirizados.
+- **`tools/evaluate.py --mind`** no gabarito: não rodado (o gabarito à mão
+  pede os livros 11, 1656, 2680, 22622, 55752, 34901, e as afirmações reais
+  deles).
+- **`mind_helped`** com dados que o separem dos outros caminhos, e
+  `budget_exhausted` da análise (o orçamento de 40 nunca acabou: 23, 3, 20).
+- `relations` > 0 em `GET /books/{id}/process` e `error` > 0 na anotação.
+- A janela de tempo do `growth_mind` (`time_box`) num run real: os runs
+  aqui levam segundos (só testes unitários).

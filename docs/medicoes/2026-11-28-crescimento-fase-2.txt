@@ -1,0 +1,167 @@
+Crescimento, Fase 2 (o livro) - ensaio de ponta a ponta
+2026-11-28, instância descartável ACERVO_VERSION=0.0.98, sem API (o ensaio é o worker)
+
+O QUE NÃO FOI EXERCITADO
+  - Os prompts l1 (bibliotecário), q1 (inventor) e j1 (juiz) NÃO foram
+    exercitados: os três papéis são roteirizados por tools/growth_rehearsal.py,
+    porque o ensaio não pode gastar cota da assinatura. O que foi medido é o
+    encanamento: as cinco etapas, o orçamento por papel, o par ingest +
+    growth_followup na fila FIFO, o fechamento, o growth_mind e o limite
+    diário. A qualidade das escolhas, dos termos e dos vereditos fica para uma
+    medição com cota.
+  - Anotação, resolução de conceitos, relações e projeção são gravadores que
+    devolvem {"annotated": 1, "failed": 0}: só a ordem e as fases
+    (growth_book.mind_phase) foram exercitadas, não o trabalho delas.
+  - O Gutendex não foi tocado: o buscador é o CachedFinder (só as 21 linhas de
+    .cache_gutendex/<id>.json com <id>-h.html ao lado), e o processo recusa os
+    hosts gutendex.com, gutenberg.org, chatgpt.com, openai.com e anthropic.com
+    nas chamadas feitas por `requests` (a guarda remenda HTTPAdapter.send; uma
+    chamada por urllib ou outro cliente HTTP passaria por ela).
+    O único acesso externo foi o do huggingface_hub conferindo o BGE-M3 já em
+    cache (aviso "unauthenticated requests to the HF Hub" no stderr).
+
+PAPÉIS ROTEIRIZADOS (tools/growth_rehearsal.py)
+  - juiz: `relevant` para passagem de livro de growth_book, `irrelevant` para
+    as outras; a busca é `served` com alguma `relevant`, `unserved` sem.
+    Na primeira passada não há livro de crescimento: tudo `unserved`.
+  - bibliotecário: o termo é o título do livro em cache com mais palavras
+    (>= 3 letras) em comum com as perguntas; empate pelo HTML menor; cada
+    livro uma vez por execução e nunca um já no acervo. Escolhe o primeiro
+    candidato.
+  - inventor: uma pergunta fixa, "What did the ancient Stoics teach about
+    mastering anger?".
+
+AMBIENTE
+  $env:ACERVO_VERSION='0.0.98'; $env:API_PORT='8098'; $env:PYTHONPATH='src;tools'
+  python tools/test_instance.py up
+    -> up: acervo 0.0.98 (acervo_v0_0_98)
+  Estado antes: 0 livros, 0 buscas, 0 lacunas, 0 jobs; growth_state.cycles = 2
+  (de testes live anteriores; por isso o primeiro ciclo do ensaio é o 3 e o
+  inventor roda nele: 3 - last_invented 0 >= invent_every 3). Nenhum processo
+  segurava o worker lock da 0.0.98; nada nas portas 8001/8098. A 8000 (1.0.1,
+  forge) não foi tocada.
+  Ajustes: os padrões, mais daily_limit=1 (pelo --daily-limit).
+  dados/unanswered_questions.txt (146 linhas) e dados/respostas_ruins.jsonl
+  (84 linhas) do worktree como fila herdada.
+
+EXECUÇÃO 1
+  python tools/growth_rehearsal.py --request "Alice e a toca do coelho" --daily-limit 1
+
+  O --seed padrão (1656, Apology) ingere um livro FORA do crescimento antes de
+  tudo: sem livro toda busca volta vazia e é julgada `unserved` por regra, sem
+  chegar ao juiz (foi o que limitou a medição da Fase 1).
+
+  Jobs, na ordem em que o worker os rodou (7):
+  [ingest] completed  book=1656  params {"annotate": false}
+    34 fragmentos, 165 vetores, annotation "deferred", 177 s
+  request: gap 36 (origin user, diagnosed/missing) para 'Alice e a toca do coelho'
+  [growth_cycle] completed  id=151e14eb5eff  params {"manual": true, "request": 36}  69 s
+    backlog  {"imported": 145, "skipped": 0, "failed": 0}
+    judge    {"judged": 20, "failed": 0, "served": 0, "partial": 0, "unserved": 20}
+    gaps     {"created": 13, "assigned": 7}
+    diagnose {"diagnosed": 13, "missing": 13, "misranked": 0, "failed": 0}
+    grow     {"rechecked": 0, "launched": [11, 7514], "no_candidate": [],
+              "stuck": [], "failed": 0, "citation": null,
+              "invented": {"invented": 1, "unserved": 1, "created": 1,
+                           "assigned": 0, "broken": 0, "failed": 0}}
+    budget   {"limit": 80, "used": 44}
+    mind_job_id "04e1c4a4ee7f"
+  [ingest] completed  book=11  params {"gap_id": 36, "origin": "user",
+                                       "annotate": true, "attempt_id": 15}
+    92 fragmentos, 269 vetores, 59 ecos, annotation {"annotated": 1, "failed": 0}, 222 s
+  [growth_followup] completed  book=11
+    {"attempt": 15, "ingest": "completed", "skipped": false,
+     "check": {"outcome": "closed", "served": 1, "total": 1, "judged": 1}}
+  [ingest] completed  book=7514  params {"gap_id": 37, "origin": "growth",
+                                         "annotate": false, "attempt_id": 16}
+    47 fragmentos, 170 vetores, 353 ecos, annotation "deferred", 137 s
+  [growth_followup] completed  book=7514
+    {"attempt": 16, "ingest": "completed", "skipped": false,
+     "check": {"outcome": "closed", "served": 2, "total": 3, "judged": 2}}
+  [growth_mind] completed
+    {"books": [11, 7514], "annotated": [11, 7514], "related": [11, 7514],
+     "projected": [11, 7514], "failed": {}}
+
+  Depois:
+  growth_book
+    book 11:   origin=user   gap=36 completed_day=2026-11-28 mind_phase=projected  conta hoje: não
+    book 7514: origin=demand gap=37 completed_day=2026-11-28 mind_phase=projected  conta hoje: sim
+  growth_attempt
+    15 gap=36 book=11   user   completed checked closed served 1/1
+    16 gap=37 book=7514 demand completed checked closed served 2/3
+  gap: 36 (user) closed; 37 (demand, 3 perguntas, a de maior prioridade:
+    "liberté humaine nature et responsabilité Pascal") closed; 38-49 (demand)
+    diagnosed/missing; 50 (invented) open.
+  growth_llm_call (cycle 151e14eb5eff): judge 44, librarian 2, inventor 1 = 47
+    (o ciclo terminou com used 44; os dois followups gastaram 3 juízos a mais,
+    do mesmo orçamento, chaveado pelo id do job do ciclo).
+  Chamadas roteirizadas no processo: judge 44, librarian 2, inventor 1 —
+    iguais ao livro-razão, papel a papel. Gravadores: "annotate on ingest" 1
+    (o livro 11, etapa 7 do pedido do usuário), annotate 1 (só o 7514: o 11
+    já chegou `annotated`), resolve_concepts 1, relate 2, project_mind 1.
+  search_log: backlog 145, request 1, invented 1, rerun 3 (todas 200).
+
+  Leitura:
+  - As cinco etapas rodaram; a fila herdada foi julgada pelo juiz
+    roteirizado (20 da amostra), agrupada em 13 lacunas, e as 13
+    diagnosticadas `missing` (o juiz não via livro de crescimento no pool
+    largo, só o 1656).
+  - Um ingest com annotate=true para o pedido do usuário (livro 11, origem
+    user, anotado no próprio ingest) e um com annotate=false para a lacuna
+    missing de maior prioridade (7514, "A Guide to Stoicism", annotation
+    "deferred"). O usuário não ocupou a vaga: daily_limit=1 deixou entrar o
+    7514 também.
+  - FIFO: cada followup rodou depois do seu ingest; o growth_mind, enfileirado
+    pelo ciclo como último ato, rodou depois dos dois pares.
+  - O livro do usuário saiu de `annotated` direto para resolve/relate/project;
+    o de crescimento andou pending -> annotated -> related -> projected.
+  - A lacuna do pedido fechou (1/1 served na re-execução). A 37 fechou com
+    2/3: o laço parou na maioria, sem re-executar a terceira pergunta.
+  - A citação não rodou (um livro contado foi lançado; e não há afirmações
+    `quoted` no acervo). O inventor rodou pela cadência; a pergunta fixa foi
+    buscada (origin invented), julgada `unserved` e virou a lacuna 50
+    (origin invented).
+
+EXECUÇÃO 2 (mesmo dia, segundo --daily-limit 1, com outro pedido)
+  python tools/growth_rehearsal.py --request "Through the Looking-Glass, a continuação de Alice" --daily-limit 1
+
+  Jobs (4):
+  request: gap 51 (user) para 'Through the Looking-Glass, a continuação de Alice'
+  [growth_cycle] completed  id=791dce415ee6  28 s
+    backlog  {"imported": 0, "skipped": 0, "already_imported": true}
+    judge    {"judged": 20, "failed": 0, "served": 0, "partial": 0, "unserved": 20}
+    gaps     {"created": 19, "assigned": 1}
+    diagnose {"diagnosed": 20, "missing": 0, "misranked": 20, "failed": 0}
+    grow     {"rechecked": 0, "launched": [12], "no_candidate": [], "stuck": [],
+              "failed": 0, "citation": null, "invented": null}
+    budget   {"limit": 80, "used": 41}
+  [ingest] completed  book=12  params {"gap_id": 51, "origin": "user",
+                                       "annotate": true, "attempt_id": 17}
+    110 fragmentos, 301 vetores, 837 ecos, 249 s
+  [growth_followup] completed  book=12  check closed 1/1
+  [growth_mind] completed  {"books": [12], "projected": [12], "failed": {}}
+
+  growth_book: + book 12 origin=user, não conta; continua 1 livro contado hoje (7514).
+  growth_llm_call (cycle 791dce415ee6): judge 41, librarian 1.
+  search_log: backlog 145, request 2, invented 1, rerun 4.
+
+  Leitura:
+  - Nenhum ingest fora do pedido: vagas = daily_limit 1 - 1 contado hoje
+    (7514) - 0 pendentes = 0. As 12 lacunas missing da execução 1 ficaram na
+    fila sem chamar o bibliotecário (nenhuma vaga); só o pedido do usuário,
+    que não ocupa vaga, foi lançado.
+  - A amostra julgou as 20 buscas herdadas seguintes (os hits delas foram
+    gravados na importação, quando só havia o 1656: `unserved`).
+  - As 20 lacunas novas saíram `misranked`: o pool largo do diagnóstico agora
+    tem passagens dos livros 11 e 7514, e o juiz roteirizado diz `relevant`
+    para toda passagem de livro de crescimento. É um artefato do roteiro, não
+    uma medida do diagnóstico; mostra só que o caminho misranked fica fora da
+    fila de livros (diagnosed, sem tentativa).
+  - O inventor não rodou (ciclo 4 - last_invented 3 < invent_every 3); a
+    lacuna 50 (invented) foi diagnosticada nesta execução.
+
+ENCERRAMENTO
+  - A instância 0.0.98 ficou de pé, com os livros 1656, 11, 7514 e 12 e as
+    lacunas acima. Nenhuma outra versão nem porta foi tocada.
+  - python -m pytest -q: 1562 passed, 165 deselected. openapi.json
+    regenerado: sem diferença (as rotas da Fase 2 já estavam nele).

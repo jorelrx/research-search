@@ -16,13 +16,14 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 
 from application.retrieval.search_acervo import SearchAcervo
 from domain.retrieval.filters import Filters
 from presentation.api.deps import get_container, get_reranker
 from presentation.api.schemas.concepts import ClaimOut
-from presentation.api.schemas.search import PassageOut, SearchOut
+from domain.growth.records import Feedback
+from presentation.api.schemas.search import FeedbackIn, FeedbackOut, PassageOut, SearchOut
 from presentation.strategies import KNOWN, build_strategies, parse_strategy_names
 from shared.utils.text import truncate_words
 
@@ -30,17 +31,23 @@ router = APIRouter(tags=["search"])
 
 
 def _search_for(request: Request, names: list[str] | None) -> SearchAcervo:
-    """The wired SearchAcervo, with the requested strategies swapped in.
+    """The wired SearchAcervo under the active search configuration, with the
+    requested strategies swapped in.
 
-    Everything expensive is shared: the embedding model, the hydrator and the
-    neighbourhood come from the container built once at startup. Only the
-    strategy list is per-request, and building it is cheap — the adapters hold
+    Resolved first, so the strategies the 503 rule counts are the ones that
+    run, and `?strategy=` replaces only the list: the active weights, k and
+    sparse floor still hold. Everything expensive is shared: the embedding
+    model, the hydrator and the neighbourhood come from the container built
+    once at startup. Building the strategy list is cheap — the adapters hold
     no state beyond a collection name.
     """
-    base = get_container(request).search_acervo
+    resolved = get_container(request).search_acervo.resolve()
     if not names:
-        return base
-    return replace_strategies(base, build_strategies(names))
+        return resolved
+    # The container's factory when the search has one (adapters without their
+    # own floor, the config's applying); else the configured adapters.
+    factory = resolved.strategy_factory or build_strategies
+    return replace_strategies(resolved, factory(names))
 
 
 def replace_strategies(search: SearchAcervo, strategies) -> SearchAcervo:
@@ -90,24 +97,55 @@ def search(
 
     # Every strategy warned and nothing came back: this is a broken acervo, not
     # an unanswered question, so it must not be logged as one either.
+    # `getattr` rather than `get_container` directly: a test that fakes
+    # `_search_for` and never runs the lifespan has no container to log to,
+    # and the search must still answer without one.
+    container = getattr(request.app.state, "container", None)
+    params = {"strategy": names, "book": list(book), "author": list(author),
+              "language": language, "role": role, "voice": voice,
+              "top": top, "rerank": rerank}
+    config_version = getattr(search_acervo, "config_version", None)
+
     if not passages and len(warnings) >= len(search_acervo.strategies) and warnings:
         response.status_code = 503
+        search_id = _record(container, q, params, passages, took_ms, 503, config_version)
         return SearchOut(question=q, took_ms=took_ms, candidates=candidates,
-                         warnings=warnings, passages=[])
+                         warnings=warnings, passages=[], search_id=search_id)
 
-    if not passages:
-        # `getattr` rather than `get_container` directly: a test that fakes
-        # `_search_for` and never runs the lifespan has no container to log
-        # to, and "nothing matched" must still answer 200 without one.
-        container = getattr(request.app.state, "container", None)
-        if container is not None:
-            container.log_unanswered(q)
+    if not passages and container is not None:
+        container.log_unanswered(q)
+    search_id = _record(container, q, params, passages, took_ms, 200, config_version)
 
     out = [_to_out(passage, excerpt, explain, neighbours, notes) for passage in passages]
     if claims and out:
         warnings = list(warnings) + _attach_claims(request, out)
     return SearchOut(question=q, took_ms=took_ms, candidates=candidates,
-                     warnings=warnings, passages=out)
+                     warnings=warnings, passages=out, search_id=search_id)
+
+
+def _record(container, q, params, passages, took_ms, status,
+            config_version: int | None = None) -> int | None:
+    """Log the search; never raises, so a broken log cannot break `/search`."""
+    if container is None:
+        return None
+    try:
+        return container.record_search(q, params, passages, took_ms, status,
+                                       config_version=config_version)
+    except Exception:                                             # noqa: BLE001
+        return None
+
+
+@router.post("/search/{search_id}/feedback", response_model=FeedbackOut)
+def search_feedback(body: FeedbackIn, request: Request,
+                    # A BIGSERIAL: outside it Postgres would answer 500, not 404.
+                    search_id: int = Path(ge=1, le=2**63 - 1)) -> FeedbackOut:
+    """Tell the acervo whether a logged search served its question."""
+    log = get_container(request).search_log
+    if log.get(search_id) is None:
+        raise HTTPException(status_code=404, detail="search not found")
+    log.add_feedback(Feedback(search_id, body.verdict, body.reason,
+                             tuple((p.book_id, p.path) for p in body.passages)))
+    return FeedbackOut(search_id=search_id, verdict=body.verdict)
 
 
 def _attach_claims(request: Request, passages: list[PassageOut]) -> list[str]:

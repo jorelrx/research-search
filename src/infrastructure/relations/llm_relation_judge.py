@@ -17,6 +17,7 @@ from domain.relations.drafts import (
 )
 from infrastructure.llm.base import (
     ChatModel, LLMAuthError, LLMError, LLMUsageLimitError, Message,
+    unavailable,
 )
 from shared.exceptions import AnnotatorUnavailable
 
@@ -150,7 +151,7 @@ class LLMRelationJudge:
         try:
             completion = self._resolve().complete(messages, schema=RELATION_SCHEMA)
         except (LLMUsageLimitError, LLMAuthError) as exc:
-            raise AnnotatorUnavailable(str(exc)) from exc
+            raise unavailable(exc, "relate") from exc
         asked = {p.key for p in pairs}
         try:
             data = json.loads(completion.text)

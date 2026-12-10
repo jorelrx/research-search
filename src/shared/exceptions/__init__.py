@@ -33,7 +33,12 @@ class JobCancelled(AcervoError):
     through the use cases: every stage of `IngestBook` closes under
     `except BaseException` and re-raises, so this propagates cleanly and leaves
     no stage half-open.
+
+    `partial`, when a stage of the growth cycle sets it on the way up, is
+    that stage's result so far (as on `AnnotatorUnavailable`).
     """
+
+    partial: dict | None = None
 
 
 class AnnotatorUnavailable(AcervoError):
@@ -41,4 +46,31 @@ class AnnotatorUnavailable(AcervoError):
 
     No session, quota exhausted, or failing several batches in a row. The book
     stays searchable; annotation stays pending and resumes from what was saved.
+
+    `partial`, when set, is the result a loop had produced before it stopped
+    (what is already stored), so a caller that catches this around the loop
+    can still report what was done. `None`: nothing to report.
     """
+
+    def __init__(self, *args: object, partial: dict | None = None) -> None:
+        super().__init__(*args)
+        self.partial = partial
+
+
+class QuotaExhausted(AnnotatorUnavailable):
+    """The provider's subscription quota is spent: the one stop that is
+    nothing but waiting. A job that ends on it finishes `quota_exhausted`, not
+    `failed`, and resumes later from what was saved.
+
+    Raised only where a provider's usage-limit error is converted; an expired
+    login, a bad provider setting and the "N in a row" stops stay a plain
+    `AnnotatorUnavailable`. `role` names who was calling (`annotate`, `judge`,
+    `librarian`, ...), and `resets_at` the moment the provider said the quota
+    comes back, when it said one (ISO-8601, else empty).
+    """
+
+    def __init__(self, *args: object, partial: dict | None = None, role: str = "",
+                 resets_at: str = "") -> None:
+        super().__init__(*args, partial=partial)
+        self.role = role
+        self.resets_at = resets_at

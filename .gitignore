@@ -19,3 +19,4 @@ dist/
 # tools/snapshot.py parses them offline. The query cache beside them is not:
 # opaque hash-named files that churn on every refresh.
 .cache_gutendex/queries/
+.cache_gutendex/catalog/

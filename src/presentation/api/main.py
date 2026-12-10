@@ -24,10 +24,12 @@ from infrastructure.persistence.postgres.repositories.job_repository import (
 )
 from infrastructure.persistence.postgres.worker_lock import WorkerLock
 from presentation import container as composition
+from presentation.api.growth_clock import GrowthClock
 from presentation.api.registry import JobRegistry
 from presentation.api.routers import (
-    annotations, books, concepts, discovery, fragments, graph, gutendex, health,
-    ingestion, jobs, relations, search,
+    annotations, books, concepts, discovery, fragments, graph, growth, gutendex,
+    health, improvements, ingestion, jobs, relations, search,
+    search_config,
 )
 
 logger = logging.getLogger(__name__)
@@ -64,6 +66,18 @@ def _start_worker(state) -> None:
     state.worker_status = "running"
 
 
+def _start_clock(state) -> None:
+    """The daily growth clock lives where the worker does: a standby process
+    enqueueing the day's cycle would race the owner for nothing. A container
+    without growth settings (a test double) has no clock."""
+    state.growth_clock = None
+    store = getattr(state.container, "growth_settings", None)
+    if state.worker is None or store is None:
+        return
+    state.growth_clock = GrowthClock(store, state.jobs)
+    state.growth_clock.start()
+
+
 def _warm_up(state) -> None:
     """Loads the models before the API takes a request: one query through the
     embedder, and with `PRELOAD_RERANKER` one pair through the cross-encoder.
@@ -71,8 +85,12 @@ def _warm_up(state) -> None:
     load. A failure is logged and the startup goes on, cold."""
     s = settings()
     if s.preload_reranker:
-        from infrastructure.embeddings.bge_reranker import BgeReranker
-        state.reranker = BgeReranker()
+        shared = getattr(getattr(state, "container", None), "reranker", None)
+        if shared is not None:
+            state.reranker = shared()
+        else:
+            from infrastructure.embeddings.bge_reranker import BgeReranker
+            state.reranker = BgeReranker()
     if not s.warmup:
         return
     model = getattr(getattr(state, "container", None), "embedding_model", None)
@@ -96,10 +114,13 @@ async def lifespan(app: FastAPI):
 
     _warm_up(app.state)
     _start_worker(app.state)
+    _start_clock(app.state)
 
     try:
         yield
     finally:
+        if app.state.growth_clock is not None:
+            app.state.growth_clock.stop()
         if app.state.worker is not None:
             app.state.worker.stop()
         app.state.worker_lock.release()
@@ -117,6 +138,7 @@ app = FastAPI(
 
 app.include_router(health.router)
 app.include_router(search.router)
+app.include_router(search_config.router)
 app.include_router(discovery.router)
 app.include_router(gutendex.router)
 app.include_router(books.router)
@@ -126,6 +148,8 @@ app.include_router(graph.router)
 app.include_router(annotations.router)
 app.include_router(relations.router)
 app.include_router(concepts.router)
+app.include_router(growth.router)
+app.include_router(improvements.router)
 app.include_router(jobs.router)
 
 

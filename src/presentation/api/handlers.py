@@ -16,7 +16,12 @@ module in the first place.
 from __future__ import annotations
 
 import copy
+import time
+from collections.abc import Callable
 
+from application.growth.budget import LlmBudget
+from application.growth.grow_mind import GrowMind
+from domain.growth.diary import followup_events, mind_events
 from domain.jobs.job import Job, JobKind
 
 from shared.exceptions import AnnotatorUnavailable, JobCancelled
@@ -59,6 +64,8 @@ def build_handlers(container) -> dict:
         options = {"reingest": bool(job.params.get("reingest", False))}
         if job.params.get("allow_low_coverage", False):
             options["allow_low_coverage"] = True
+        if job.params.get("annotate") is False:
+            options["annotate"] = False
         return use_case(job.book_id, **options)
 
     def reindex(job: Job, progress: JobProgress) -> dict:
@@ -241,6 +248,76 @@ def build_handlers(container) -> dict:
             result["failed"] = failed
         return result
 
+    def growth_cycle(job: Job, progress: JobProgress) -> dict:
+        """The daily cycle (clock or `POST /growth/run`): it owns its seven
+        stages, rebinds the use cases inside to this reporter itself and
+        writes each stage's diary. The job id keys the cycle's LLM budget
+        and its diary."""
+        return _with_progress(container.run_growth_cycle, progress)(cycle_id=job.id)
+
+    def growth_followup(job: Job, progress: JobProgress) -> dict:
+        """How a growth ingest ended, and what follows from it; the diary of
+        a finished one goes under the cycle that queued it, also when quota
+        or a cancellation stops it after the attempt ended (its `partial`)."""
+        result: dict | None = None
+        try:
+            result = _with_progress(container.growth_followup, progress)(job.params)
+            return result
+        except (AnnotatorUnavailable, JobCancelled) as exc:
+            result = exc.partial
+            raise
+        finally:
+            if result is not None:
+                container.growth_diary.write(job.params.get("cycle_id", ""),
+                                             followup_events, result)
+
+    def growth_mind(job: Job, progress: JobProgress) -> dict:
+        """`GrowMind` owns the job's four stages. The use cases inside report
+        through `_DetailOnly`: `ResolveConcepts` opens two stages of its own,
+        and the others plan theirs, none of which belong on this panel. The
+        diary gets one event per phase a book moved into in this run, also
+        when quota or a cancellation stops it: those phases are written.
+        The time box is `mind_max_minutes` as read at the job's start."""
+        inner = _DetailOnly(progress)
+        moved: dict[str, list[int]] = {}
+        deadline = _deadline(container.growth_settings.get().mind_max_minutes)
+        try:
+            return GrowMind(
+                books=container.growth_books,
+                annotate=_with_progress(container.annotate_book_inline, inner),
+                resolve=_with_progress(container.resolve_concepts, inner),
+                relate=_with_progress(container.relate_book_inline, inner),
+                project=_with_progress(container.project_mind_inline, inner),
+                ingested=container.book_ids,
+                progress=progress, moved=moved, deadline=deadline)()
+        finally:
+            container.growth_diary.write(job.params.get("cycle_id", ""), mind_events, moved)
+
+    def tune_search(job: Job, progress: JobProgress) -> dict:
+        """The manual tune (`POST /search/config/tune`): one stage of its own;
+        the job id keys its LLM budget and names the run."""
+        return _with_progress(container.tune_search_job, progress)(job.id)
+
+    def gap_analysis(job: Job, progress: JobProgress) -> dict:
+        """The day's gap analysis (spec 6.4): `AnalyseGaps` owns the job's
+        three stages (the claim sync inside reports to this job too). The job
+        id keys its LLM budget (`analysis_llm_calls`, role `judge`), names its
+        `analysis` searches and its diary; the judge and the questions per gap
+        are the growth settings' as read at the job's start."""
+        gs = container.growth_settings.get()
+        budget = LlmBudget(container.growth_ledger, job.id, gs.analysis_llm_calls)
+        return _with_progress(container.analyse_gaps, progress)(
+            container.judge_factory(gs), budget, max_questions=gs.diagnose_questions,
+            job_id=job.id)
+
+    def inherit_books(job: Job, progress: JobProgress) -> dict:
+        """`POST /admin/inherit`: one ingest per book the source version holds
+        and this one lacks; the use case owns its one stage. The job id is the
+        `cycle_id` of the `growth_mind` it queues (its diary); the books it
+        inherited are recorded under the source version, not the job id."""
+        return _with_progress(container.inherit_books, progress)(
+            job.params["from"], job_id=job.id)
+
     return {JobKind.INGEST: ingest, JobKind.REINDEX: reindex,
             JobKind.BACKFILL: backfill, JobKind.LINK: link,
             JobKind.GRAPH_REBUILD: graph_rebuild,
@@ -249,7 +326,21 @@ def build_handlers(container) -> dict:
             JobKind.RESOLVE_CONCEPTS: resolve_concepts,
             JobKind.RELATE: relate,
             JobKind.RELATE_BACKFILL: relate_backfill,
-            JobKind.PROJECT_MIND: project_mind}
+            JobKind.PROJECT_MIND: project_mind,
+            JobKind.GROWTH_CYCLE: growth_cycle,
+            JobKind.GROWTH_FOLLOWUP: growth_followup,
+            JobKind.GROWTH_MIND: growth_mind,
+            JobKind.TUNE_SEARCH: tune_search,
+            JobKind.GAP_ANALYSIS: gap_analysis,
+            JobKind.INHERIT_BOOKS: inherit_books}
+
+
+def _deadline(minutes: int) -> Callable[[], bool]:
+    """True once `minutes` have passed since this call; 0 is no limit."""
+    if minutes <= 0:
+        return lambda: False
+    start = time.monotonic()
+    return lambda: time.monotonic() - start >= minutes * 60
 
 
 def _with_progress(use_case, progress):

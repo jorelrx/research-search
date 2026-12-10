@@ -5,8 +5,9 @@ import {
   api, h, clear, loading, errorBox, kv, badge, denseBadge, stageBadge, fmtInt,
   fmtScore, fmtPct, fmtDate, fmtDuration, elapsed, readOnly, readOnlyNotice,
   confirmedMutation, toast, hashWith, fragmentHref, splitKey, stateBadge,
-  JOB_KINDS, onChange,
+  JOB_KINDS, onChange, MIND_PHASES, progressBar,
 } from "./lib.js";
+import { stageTrack } from "./jobs.js";
 
 // -- list ----------------------------------------------------------------------
 
@@ -34,13 +35,14 @@ export function renderBooks(root, _args, params) {
     countLine.textContent = `${fmtInt(shown.length)} de ${fmtInt(books.length)} livros`;
     if (!shown.length) { clear(list, h("p", { class: "vazio" }, books.length ? "Nenhum livro com esse filtro." : "Este acervo ainda não tem livros. Ingira um pela busca no Gutendex ou em Ações.")); return; }
     clear(list, h("div", { class: "tabela-rolavel" }, h("table", { class: "tabela tabela-livros" },
-      h("thead", {}, h("tr", {}, ["Id", "Título", "Idiomas", "Ingestão", "Vetores"].map((c) => h("th", { scope: "col" }, c)))),
+      h("thead", {}, h("tr", {}, ["Id", "Título", "Idiomas", "Ingestão", "Mente", "Vetores"].map((c) => h("th", { scope: "col" }, c)))),
       h("tbody", {}, shown.map((b) => h("tr", {},
         h("td", { class: "num" }, b.id),
         h("td", {}, h("a", { href: `#/livros/${b.id}`, class: "titulo-livro" }, b.title),
           b.subjects?.length ? h("p", { class: "assuntos" }, b.subjects.slice(0, 3).join("; ")) : null),
         h("td", {}, (b.languages || []).join(", ")),
         h("td", {}, stageBadge(b.stage)),
+        h("td", {}, b.mind_phase ? badge(MIND_PHASES[b.mind_phase] || b.mind_phase, b.mind_phase === "projected" ? "bom" : "neutro") : "—"),
         h("td", {}, denseBadge(b.dense))))))));
   }
   function sync() {
@@ -66,7 +68,7 @@ export function renderBooks(root, _args, params) {
 
 const TABS = [
   ["estrutura", "Estrutura"], ["fragmentos", "Fragmentos"], ["ecos", "Ecos"],
-  ["anotacoes", "Anotações"], ["jobs", "Jobs"], ["acoes", "Ações"],
+  ["anotacoes", "Anotações"], ["processo", "Processo"], ["jobs", "Jobs"], ["acoes", "Ações"],
 ];
 
 export function renderBook(root, [idText], params) {
@@ -99,6 +101,7 @@ export function renderBook(root, [idText], params) {
     fragmentos: () => fragmentsTab(panel, id, params),
     ecos: () => echoesTab(panel, id),
     anotacoes: () => annotationsTab(panel, id),
+    processo: () => processTab(panel, id),
     jobs: () => bookJobsTab(panel, id),
     acoes: () => actionsTab(panel, id),
   };
@@ -255,6 +258,62 @@ function annotationsTab(panel, id) {
           c.concepts?.length ? h("p", { class: "assuntos" }, c.concepts.join("; ")) : null)))
           : h("p", { class: "vazio" }, "Nenhuma afirmação gravada.")));
   });
+}
+
+const MIND_ORDER = ["pending", "annotated", "related", "projected"];
+
+function mindTrack(phase) {
+  const current = MIND_ORDER.indexOf(phase);
+  return h("ol", { class: "trilha trilha-curta" }, MIND_ORDER.map((p, i) => {
+    const status = current < 0 ? "pendente" : i < current || (i === current && p === "projected") ? "feita" : i === current ? "atual" : "pendente";
+    const word = { feita: "concluída", atual: "fase atual", pendente: "pendente" }[status];
+    return h("li", { class: `trilha-${status}` },
+      h("span", { class: "trilha-marca", "aria-hidden": "true" }),
+      h("div", { class: "trilha-corpo" }, h("p", { class: "trilha-rotulo" }, MIND_PHASES[p], h("span", { class: "visually-hidden" }, ` (${word})`))));
+  }));
+}
+
+function processTab(panel, id) {
+  clear(panel, loading());
+  let alive = true;
+  api(`/books/${id}/process`).then((r) => {
+    if (!alive) return;
+    if (!r.ok) { clear(panel, errorBox(r, "GET /books/{id}/process")); return; }
+    const { ingestion, mind, annotation, relations, analyses } = r.data;
+    const eligible = annotation.eligible;
+    clear(panel,
+      h("section", { class: "bloco" }, h("h2", {}, "Ingestão"),
+        ingestion ? [
+          h("p", {}, "Job ", h("a", { href: `#/jobs/${ingestion.job_id}`, class: "id" }, ingestion.job_id), " ", stateBadge(ingestion.state),
+            ingestion.finished_at ? h("span", { class: "arvore-num" }, ` terminou em ${fmtDate(ingestion.finished_at)}`) : null),
+          ingestion.error ? h("p", { class: "erro-curto", title: ingestion.error }, ingestion.error) : null,
+          stageTrack(ingestion),
+        ] : h("p", { class: "vazio" }, "Nenhum job de ingestão encontrado para este livro.")),
+      h("section", { class: "bloco" }, h("h2", {}, "Mente"),
+        mind ? [mindTrack(mind.phase), mind.updated_at ? h("p", { class: "nota" }, `Fase gravada em ${fmtDate(mind.updated_at)}.`) : null]
+          : h("p", { class: "vazio" }, "Este livro não tem fase de mente: não veio do crescimento."),
+        h("h3", { class: "processo-sub" }, "Anotação"),
+        kv([
+          ["Fragmentos elegíveis", fmtInt(eligible)],
+          ["Anotados (ok)", fmtInt(annotation.ok)],
+          ["Com erro", fmtInt(annotation.error)],
+          ["Pendentes", fmtInt(annotation.pending)],
+        ]),
+        eligible ? progressBar(annotation.ok, eligible, { label: "fragmentos anotados" }) : null,
+        h("h3", { class: "processo-sub" }, "Relações"),
+        relations.pairs
+          ? kv([["Pares julgados", fmtInt(relations.pairs)], ["Ok", fmtInt(relations.ok)], ["Com falha", fmtInt(relations.failed)]])
+          : h("p", { class: "vazio" }, "Nenhum par de afirmações julgado ainda.")),
+      h("section", { class: "bloco" }, h("h2", {}, "Análises que tocam este livro"),
+        analyses.length ? h("div", { class: "tabela-rolavel" }, h("table", { class: "tabela" },
+          h("thead", {}, h("tr", {}, ["Lacuna", "Fase", "Quando"].map((c) => h("th", { scope: "col" }, c)))),
+          h("tbody", {}, analyses.map((a) => h("tr", {},
+            h("td", {}, h("a", { href: `#/lacunas/${a.gap_id}` }, `#${a.gap_id}`)),
+            h("td", {}, { baseline: "base", after_ingest: "depois da ingestão", after_mind: "depois da mente" }[a.stage] || a.stage),
+            h("td", { class: "num" }, fmtDate(a.created_at)))))))
+          : h("p", { class: "vazio" }, "Nenhuma análise de lacuna olhou este livro.")));
+  });
+  return () => { alive = false; };
 }
 
 function bookJobsTab(panel, id) {

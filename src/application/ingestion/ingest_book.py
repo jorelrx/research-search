@@ -2,6 +2,7 @@
 progress before the next one runs."""
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from typing import Callable, Literal, Protocol
 
@@ -19,6 +20,8 @@ from domain.parsing.book_structure import BookStructure
 from shared.contracts.progress import NullProgress, ProgressReporter
 from shared.contracts.unit_of_work import NullUnitOfWork, UnitOfWork
 from shared.exceptions import InsufficientCoverage, JobCancelled
+
+log = logging.getLogger(__name__)
 
 # Kept short on purpose: a long label squeezes the bar's own columns, and the
 # panel shows all seven at once. Stages 6 and 7 are derived data: their
@@ -75,9 +78,16 @@ class IngestBook:
     # book is `completed` and its failure never undoes it. Wired with
     # `own_stages=False`; a provider outage leaves the annotation pending.
     annotate_book: Callable[[int], dict] | None = None
+    # The book's mind row (`book_mind`), as `(book_id, annotated_clean)`: the
+    # text was (re)written, so the mind starts over. Called with False as
+    # soon as the book is `completed` (a restart or a cancellation in stages
+    # 6-7 must not leave the old phase over the new text), then with True
+    # after stage 7 when it ran and left no fragment failed. A skipped book
+    # never calls it; a failure inside it is logged, never fails the ingest.
+    on_completed: Callable[[int, bool], None] | None = None
 
     def __call__(self, book_id: int, reingest: bool = False,
-                 allow_low_coverage: bool = False) -> dict:
+                 allow_low_coverage: bool = False, annotate: bool = True) -> dict:
         # Decided before anything is planned: a skipped book should not leave
         # seven pending stages drawn on the panel.
         decision = self._decide(book_id, reingest)
@@ -163,6 +173,9 @@ class IngestBook:
         # Completed before the graph: the graph is derived, and a failure there
         # must leave a finished book (`POST /books/{id}/link` redoes it).
         self.state.mark_stage(book_id, stage.COMPLETED, stage.OK)
+        # The text was (re)written: its mind starts over now, not after stage
+        # 7 — a restart in stages 6-7 requeues an ingest that then skips.
+        self._completed(book_id, False)
 
         result = {"book_id": book_id, "title": structure.title,
                   "fragments": saved, "vectors": sent, "skipped": False}
@@ -185,7 +198,11 @@ class IngestBook:
         self.progress.begin_stage(_STAGE_LABELS[6])
         summary = ""
         try:
-            if self.annotate_book is None:
+            if not annotate:
+                # A growth ingest leaves annotation to the growth_mind job.
+                self.progress.note("annotation: deferred to growth_mind")
+                result["annotation"] = "deferred"
+            elif self.annotate_book is None:
                 self.progress.note("annotation: not configured")
             else:
                 result["annotation"] = self.annotate_book(book_id)
@@ -198,9 +215,21 @@ class IngestBook:
             result["annotation"] = f"failed: {error}"
         finally:
             self.progress.end_stage(summary)
+        annotation = result.get("annotation")
+        if isinstance(annotation, dict) and not annotation.get("failed"):
+            self._completed(book_id, True)
 
         self.progress.note(f"done: {saved} fragments · {sent} vectors")
         return result
+
+    def _completed(self, book_id: int, annotated_clean: bool) -> None:
+        if self.on_completed is None:
+            return
+        try:
+            self.on_completed(book_id, annotated_clean)
+        except Exception as error:                                     # noqa: BLE001
+            log.warning("book %s: recording its mind failed: %s", book_id, error)
+            self.progress.note(f"mind: not recorded: {error}")
 
     def _decide(self, book_id: int, reingest: bool) -> Literal["replace", "skip", "ingest"]:
         """One of 'replace', 'skip' or 'ingest'.

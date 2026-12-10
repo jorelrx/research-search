@@ -54,6 +54,9 @@ def test_the_real_client_cannot_fetch_metadata(tmp_path) -> None:
     "http://gutendex.com/books/?page=2",
     "https://www.gutenberg.org/ebooks/2680.html.images",
     "https://gutenberg.org/cache/epub/11/pg11-h.zip",
+    "https://aleph.pglaf.org/cache/epub/11/pg11-h.zip",
+    "https://mirrors.xmission.com/gutenberg/1/11/11-h/11-h.htm",
+    "https://www.mirrorservice.org/sites/ftp.ibiblio.org/pub/docs/books/gutenberg/1/11/11-h/11-h.htm",
 ])
 def test_both_hosts_and_their_subdomains_are_external(url: str) -> None:
     assert is_external_host(url)

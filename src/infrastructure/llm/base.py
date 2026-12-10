@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from shared.exceptions import AnnotatorUnavailable, QuotaExhausted
+
 ROLES = ("system", "developer", "user", "assistant")
 
 
@@ -38,7 +40,24 @@ class LLMAuthError(LLMError):
 
 
 class LLMUsageLimitError(LLMError):
-    """The subscription quota is spent; calling again does not help."""
+    """The subscription quota is spent; calling again does not help.
+
+    `resets_at` is when the provider says it comes back (ISO-8601), when the
+    reply carried it; empty otherwise."""
+
+    def __init__(self, *args: object, resets_at: str = "") -> None:
+        super().__init__(*args)
+        self.resets_at = resets_at
+
+
+def unavailable(exc: LLMError, role: str) -> AnnotatorUnavailable:
+    """What a job sees when the provider cannot be used: `QuotaExhausted` for
+    a spent quota, a plain `AnnotatorUnavailable` for anything else (an
+    expired login, a refused session)."""
+    if isinstance(exc, LLMUsageLimitError):
+        message = f"quota exhausted during {role}: {exc}"
+        return QuotaExhausted(message, role=role, resets_at=exc.resets_at)
+    return AnnotatorUnavailable(str(exc))
 
 
 class ChatModel(Protocol):

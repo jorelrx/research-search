@@ -247,6 +247,210 @@
         }
       }
     },
+    "/search/{search_id}/feedback": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Search Feedback",
+        "description": "Tell the acervo whether a logged search served its question.",
+        "operationId": "search_feedback_search__search_id__feedback_post",
+        "parameters": [
+          {
+            "name": "search_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Search Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/search/config": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "List Configs",
+        "operationId": "list_configs_search_config_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchConfigListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Add Config",
+        "operationId": "add_config_search_config_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchConfigIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchConfigOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/search/config/{version}/activate": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Activate Config",
+        "operationId": "activate_config_search_config__version__activate_post",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Version"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchConfigOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/search/config/tune": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Tune",
+        "operationId": "tune_search_config_tune_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/books/search": {
       "get": {
         "tags": [
@@ -598,6 +802,49 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Remove Books  Book Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/books/{book_id}/process": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Book Process",
+        "description": "What the pipeline did to the book: the newest ingest job (its stages),\nthe mind phase, the annotation and relation counts, and the gap analyses\nthat looked at it. Relation pairs are counted on either side of the book.",
+        "operationId": "book_process_books__book_id__process_get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Book Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookProcessOut"
                 }
               }
             }
@@ -1003,6 +1250,48 @@
             }
           }
         ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/inherit": {
+      "post": {
+        "tags": [
+          "ingestion"
+        ],
+        "summary": "Inherit",
+        "description": "One `ingest` per completed book of another version that this one lacks.\n\nThe source is only read, through a read-only connection of its own. Every\nrefusal comes before anything is queued: the version this process serves\nor a malformed one is 422, a version without a database 404, a server\nthat cannot be read 503.",
+        "operationId": "inherit_admin_inherit_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InheritIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "202": {
             "description": "Successful Response",
@@ -1652,6 +1941,625 @@
         }
       }
     },
+    "/growth/settings": {
+      "get": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Get Settings",
+        "operationId": "get_settings_growth_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthSettingsOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Patch Settings",
+        "description": "Merged with the current row and validated as a whole before anything\nis written: 422 with every error, and nothing changed.",
+        "operationId": "patch_settings_growth_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrowthSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthSettingsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/run": {
+      "post": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Run",
+        "description": "A cycle now, whatever the clock says. It claims no day: the clock's\ncycle of today still runs (or already ran) on its own.",
+        "operationId": "run_growth_run_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/gaps": {
+      "get": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Gaps",
+        "operationId": "gaps_growth_gaps_get",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GapListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/gaps/{gap_id}": {
+      "get": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Gap",
+        "operationId": "gap_growth_gaps__gap_id__get",
+        "parameters": [
+          {
+            "name": "gap_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Gap Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GapDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/requests": {
+      "post": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Request Book",
+        "description": "A user's wish for a book: it becomes a gap already diagnosed as missing,\nso the next cycle goes straight to the book queue.",
+        "operationId": "request_book_growth_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrowthRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthRequestOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/gaps/{gap_id}/reopen": {
+      "post": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Reopen Gap",
+        "operationId": "reopen_gap_growth_gaps__gap_id__reopen_post",
+        "parameters": [
+          {
+            "name": "gap_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Gap Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GapDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/runs": {
+      "get": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Runs",
+        "operationId": "runs_growth_runs_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthRunListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/runs/{job_id}": {
+      "get": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Run Detail",
+        "operationId": "run_detail_growth_runs__job_id__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthRunDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/gaps/{gap_id}/analysis": {
+      "get": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Gap Analysis",
+        "description": "The gap's analyses: the newest of each stage, then the history. The\nanalyses outlive the gap, so 404 needs both to be missing.",
+        "operationId": "gap_analysis_growth_gaps__gap_id__analysis_get",
+        "parameters": [
+          {
+            "name": "gap_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Gap Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GapAnalysisListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/analysis": {
+      "get": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Analysis",
+        "description": "The last run's summary and the running total, over the gaps that are\nnot closed now; the closed ones with analyses are listed apart.",
+        "operationId": "analysis_growth_analysis_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisOverviewOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/analysis/run": {
+      "post": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Run Analysis",
+        "description": "The gap analysis now. One already waiting is the answer: no duplicate.",
+        "operationId": "run_analysis_growth_analysis_run_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/improvements": {
+      "get": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Improvements",
+        "operationId": "improvements_improvements_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImprovementListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/improvements/{improvement_id}": {
+      "get": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Improvement",
+        "operationId": "improvement_improvements__improvement_id__get",
+        "parameters": [
+          {
+            "name": "improvement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Improvement Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImprovementOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Decide",
+        "operationId": "decide_improvements__improvement_id__patch",
+        "parameters": [
+          {
+            "name": "improvement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Improvement Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImprovementDecisionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImprovementOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/jobs": {
       "get": {
         "tags": [
@@ -1829,6 +2737,51 @@
         }
       }
     },
+    "/jobs/{job_id}/resume": {
+      "post": {
+        "tags": [
+          "jobs"
+        ],
+        "summary": "Resume Job",
+        "description": "A failed, cancelled or quota-stopped job back in the queue — the same id, kind,\nbook and params. The work resumes from what was written, as after a\nrestart (`requeue_running`): annotation skips what is annotated, the\nrelation skips judged pairs, `growth_mind` goes on from each book's\nphase. For `growth_cycle` and `tune_search` the id keys the LLM budget,\nso the resumed run spends only what is left. `reindex` and\n`graph_rebuild` wipe before rebuilding: for them it is a redo.\n\nIt keeps its place by the original `created_at`, ahead of jobs queued\nafter it. Any other state is 409, also when a concurrent call resumed it\nfirst.",
+        "operationId": "resume_job_jobs__job_id__resume_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Resume Job Jobs  Job Id  Resume Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/jobs/{job_id}/events": {
       "get": {
         "tags": [
@@ -1872,6 +2825,164 @@
   },
   "components": {
     "schemas": {
+      "AnalysisLastRunOut": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "The run's own summary, once it ended."
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "state"
+        ],
+        "title": "AnalysisLastRunOut"
+      },
+      "AnalysisOverviewOut": {
+        "properties": {
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisLastRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Summary",
+            "description": "Over the newest analysis of each gap that is not closed now."
+          },
+          "closed_gap_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Closed Gap Ids",
+            "description": "Analysed gaps that are closed, left out of `summary`."
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary",
+          "closed_gap_ids"
+        ],
+        "title": "AnalysisOverviewOut"
+      },
+      "AnalysisPathOut": {
+        "properties": {
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank",
+            "description": "1-based position of the first relevant passage in the path's top 8; null when none (see `unknown`)."
+          },
+          "unknown": {
+            "type": "boolean",
+            "title": "Unknown",
+            "description": "No relevant passage found, but some passage of the top is still unjudged.",
+            "default": false
+          },
+          "unavailable": {
+            "type": "boolean",
+            "title": "Unavailable",
+            "description": "The path could not be measured.",
+            "default": false
+          },
+          "deep_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deep Rank"
+          },
+          "empty": {
+            "type": "boolean",
+            "title": "Empty",
+            "default": false
+          },
+          "took_ms": {
+            "type": "integer",
+            "title": "Took Ms",
+            "default": 0
+          },
+          "top": {
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Top",
+            "description": "`[book_id, path]` pairs."
+          },
+          "causes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Causes"
+          }
+        },
+        "type": "object",
+        "title": "AnalysisPathOut"
+      },
+      "AnalysisQuestionOut": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "question_norm": {
+            "type": "string",
+            "title": "Question Norm"
+          },
+          "paths": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AnalysisPathOut"
+            },
+            "type": "object",
+            "title": "Paths"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question",
+          "question_norm",
+          "paths"
+        ],
+        "title": "AnalysisQuestionOut"
+      },
       "AnnotateIn": {
         "properties": {
           "force": {
@@ -2075,6 +3186,18 @@
             "description": "ok, DEAD, or n/total sampled.",
             "default": ""
           },
+          "mind_phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mind Phase",
+            "description": "pending, annotated, related or projected; null when the book has no mind row."
+          },
           "subtitle": {
             "type": "string",
             "title": "Subtitle",
@@ -2215,6 +3338,57 @@
         ],
         "title": "BookMatch"
       },
+      "BookProcessOut": {
+        "properties": {
+          "book_id": {
+            "type": "integer",
+            "title": "Book Id"
+          },
+          "ingestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessIngestionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest `ingest` job of the book."
+          },
+          "mind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessMindOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "annotation": {
+            "$ref": "#/components/schemas/ProcessAnnotationOut"
+          },
+          "relations": {
+            "$ref": "#/components/schemas/ProcessRelationsOut"
+          },
+          "analyses": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessAnalysisOut"
+            },
+            "type": "array",
+            "title": "Analyses",
+            "description": "Gap analyses whose books include this one."
+          }
+        },
+        "type": "object",
+        "required": [
+          "book_id",
+          "annotation",
+          "relations",
+          "analyses"
+        ],
+        "title": "BookProcessOut"
+      },
       "BookSearchOut": {
         "properties": {
           "query": {
@@ -2291,6 +3465,18 @@
             "title": "Dense",
             "description": "ok, DEAD, or n/total sampled.",
             "default": ""
+          },
+          "mind_phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mind Phase",
+            "description": "pending, annotated, related or projected; null when the book has no mind row."
           }
         },
         "type": "object",
@@ -2892,6 +4078,58 @@
         ],
         "title": "EchoesOut"
       },
+      "FeedbackIn": {
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "useless",
+              "partial",
+              "useful"
+            ],
+            "title": "Verdict"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Reason",
+            "default": ""
+          },
+          "passages": {
+            "items": {
+              "$ref": "#/components/schemas/PassageRef"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Passages",
+            "description": "The passages the verdict is about (optional).",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "verdict"
+        ],
+        "title": "FeedbackIn"
+      },
+      "FeedbackOut": {
+        "properties": {
+          "search_id": {
+            "type": "integer",
+            "title": "Search Id"
+          },
+          "verdict": {
+            "type": "string",
+            "title": "Verdict"
+          }
+        },
+        "type": "object",
+        "required": [
+          "search_id",
+          "verdict"
+        ],
+        "title": "FeedbackOut"
+      },
       "FragmentCountsOut": {
         "properties": {
           "ok": {
@@ -3050,6 +4288,1207 @@
         "title": "FrontOut",
         "description": "What one Gutendex front answered beyond the rows themselves.\n\n`count` is everything it has for the term, `next` the page after the one\nserved. Together they replace the old `limit`: the caller sees how deep\nthe catalogue goes without a second request being made on its behalf."
       },
+      "GapAnalysisListOut": {
+        "properties": {
+          "gap_id": {
+            "type": "integer",
+            "title": "Gap Id"
+          },
+          "latest": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GapAnalysisOut"
+            },
+            "type": "object",
+            "title": "Latest",
+            "description": "The newest analysis of each stage."
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/GapAnalysisOut"
+            },
+            "type": "array",
+            "title": "History",
+            "description": "Newest first, up to `limit`."
+          }
+        },
+        "type": "object",
+        "required": [
+          "gap_id",
+          "latest",
+          "history"
+        ],
+        "title": "GapAnalysisListOut"
+      },
+      "GapAnalysisOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "description": "baseline, after_ingest or after_mind."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "config_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Version"
+          },
+          "books": {
+            "items": {},
+            "type": "array",
+            "title": "Books",
+            "description": "`[book_id, mind_phase]` pairs."
+          },
+          "summary": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Summary"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisQuestionOut"
+            },
+            "type": "array",
+            "title": "Questions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "job_id",
+          "stage",
+          "created_at",
+          "questions"
+        ],
+        "title": "GapAnalysisOut"
+      },
+      "GapAttemptOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "served": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Served"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "origin",
+          "state",
+          "created_at"
+        ],
+        "title": "GapAttemptOut"
+      },
+      "GapDetailOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "diagnosis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnosis"
+          },
+          "book_attempts": {
+            "type": "integer",
+            "title": "Book Attempts",
+            "default": 0
+          },
+          "tune_attempts": {
+            "type": "integer",
+            "title": "Tune Attempts",
+            "default": 0
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/GapQuestionOut"
+            },
+            "type": "array",
+            "title": "Questions"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Evidence"
+          },
+          "attempts": {
+            "items": {
+              "$ref": "#/components/schemas/GapAttemptOut"
+            },
+            "type": "array",
+            "title": "Attempts"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/GrowthEventOut"
+            },
+            "type": "array",
+            "title": "Events",
+            "description": "The gap's diary, across cycles."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "label",
+          "size",
+          "created_at",
+          "updated_at",
+          "origin",
+          "questions"
+        ],
+        "title": "GapDetailOut"
+      },
+      "GapListOut": {
+        "properties": {
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/GapOut"
+            },
+            "type": "array",
+            "title": "Gaps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "gaps"
+        ],
+        "title": "GapListOut"
+      },
+      "GapOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "diagnosis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnosis"
+          },
+          "book_attempts": {
+            "type": "integer",
+            "title": "Book Attempts",
+            "default": 0
+          },
+          "tune_attempts": {
+            "type": "integer",
+            "title": "Tune Attempts",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "label",
+          "size",
+          "created_at",
+          "updated_at",
+          "origin"
+        ],
+        "title": "GapOut"
+      },
+      "GapQuestionOut": {
+        "properties": {
+          "search_id": {
+            "type": "integer",
+            "title": "Search Id"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "ts": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ts"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          },
+          "judgement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judgement"
+          }
+        },
+        "type": "object",
+        "required": [
+          "search_id",
+          "question",
+          "origin",
+          "ts"
+        ],
+        "title": "GapQuestionOut"
+      },
+      "GrowthEventOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ts": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ts"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "gap_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Id"
+          },
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ts",
+          "kind"
+        ],
+        "title": "GrowthEventOut"
+      },
+      "GrowthRequestIn": {
+        "properties": {
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 3,
+            "title": "Description",
+            "description": "The book or subject the user wants in the acervo."
+          },
+          "run_now": {
+            "type": "boolean",
+            "title": "Run Now",
+            "description": "Also enqueue a growth cycle right away.",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "description"
+        ],
+        "title": "GrowthRequestIn"
+      },
+      "GrowthRequestOut": {
+        "properties": {
+          "gap_id": {
+            "type": "integer",
+            "title": "Gap Id"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "gap_id"
+        ],
+        "title": "GrowthRequestOut"
+      },
+      "GrowthRunBookOut": {
+        "properties": {
+          "book_id": {
+            "type": "integer",
+            "title": "Book Id"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "gap_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Id"
+          },
+          "attempt_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Id"
+          },
+          "attempt_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt State"
+          },
+          "mind_phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mind Phase"
+          }
+        },
+        "type": "object",
+        "required": [
+          "book_id",
+          "origin"
+        ],
+        "title": "GrowthRunBookOut"
+      },
+      "GrowthRunDetailOut": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "cycle": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget"
+          },
+          "event_count": {
+            "type": "integer",
+            "title": "Event Count"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/GrowthEventOut"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "llm_calls": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Llm Calls"
+          },
+          "books": {
+            "items": {
+              "$ref": "#/components/schemas/GrowthRunBookOut"
+            },
+            "type": "array",
+            "title": "Books"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "state",
+          "event_count",
+          "events",
+          "llm_calls",
+          "books"
+        ],
+        "title": "GrowthRunDetailOut"
+      },
+      "GrowthRunListOut": {
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/GrowthRunOut"
+            },
+            "type": "array",
+            "title": "Runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "runs"
+        ],
+        "title": "GrowthRunListOut"
+      },
+      "GrowthRunOut": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "cycle": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cycle"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget"
+          },
+          "event_count": {
+            "type": "integer",
+            "title": "Event Count"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "state",
+          "event_count"
+        ],
+        "title": "GrowthRunOut"
+      },
+      "GrowthSettingsIn": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "daily_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily At"
+          },
+          "judge_sample": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Sample"
+          },
+          "gap_merge_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Merge Score"
+          },
+          "max_llm_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Llm Calls"
+          },
+          "judge_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Provider"
+          },
+          "judge_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Model"
+          },
+          "daily_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Limit"
+          },
+          "max_book_attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Book Attempts"
+          },
+          "invent_every": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invent Every"
+          },
+          "invent_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invent Count"
+          },
+          "diagnose_questions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnose Questions"
+          },
+          "librarian_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Librarian Provider"
+          },
+          "librarian_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Librarian Model"
+          },
+          "inventor_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventor Provider"
+          },
+          "inventor_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inventor Model"
+          },
+          "tune_min_net_wins": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tune Min Net Wins"
+          },
+          "tune_judge_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tune Judge Calls"
+          },
+          "writer_provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Writer Provider"
+          },
+          "writer_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Writer Model"
+          },
+          "mind_max_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mind Max Minutes",
+            "description": "Minutes a growth_mind run may spend; checked between books (one large book can overrun). 0 = no limit."
+          },
+          "analysis_llm_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Llm Calls",
+            "description": "Judge calls the daily gap analysis may spend. With 0, or once spent, the run stops at the first gap that needs the judge."
+          }
+        },
+        "type": "object",
+        "title": "GrowthSettingsIn",
+        "description": "Every field optional: what is left out keeps its current value."
+      },
+      "GrowthSettingsOut": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "daily_at": {
+            "type": "string",
+            "title": "Daily At",
+            "description": "Local time (HH:MM) after which the day's cycle runs."
+          },
+          "judge_sample": {
+            "type": "integer",
+            "title": "Judge Sample"
+          },
+          "gap_merge_score": {
+            "type": "number",
+            "title": "Gap Merge Score"
+          },
+          "max_llm_calls": {
+            "type": "integer",
+            "title": "Max Llm Calls"
+          },
+          "judge_provider": {
+            "type": "string",
+            "title": "Judge Provider",
+            "description": "Empty inherits RESEARCH_LLM_PROVIDER."
+          },
+          "judge_model": {
+            "type": "string",
+            "title": "Judge Model",
+            "description": "Empty inherits the provider's model."
+          },
+          "daily_limit": {
+            "type": "integer",
+            "title": "Daily Limit",
+            "description": "Books the cycle may bring in per day."
+          },
+          "max_book_attempts": {
+            "type": "integer",
+            "title": "Max Book Attempts"
+          },
+          "invent_every": {
+            "type": "integer",
+            "title": "Invent Every",
+            "description": "Run the question inventor every N cycles."
+          },
+          "invent_count": {
+            "type": "integer",
+            "title": "Invent Count"
+          },
+          "diagnose_questions": {
+            "type": "integer",
+            "title": "Diagnose Questions"
+          },
+          "librarian_provider": {
+            "type": "string",
+            "title": "Librarian Provider",
+            "description": "Empty inherits RESEARCH_LLM_PROVIDER."
+          },
+          "librarian_model": {
+            "type": "string",
+            "title": "Librarian Model"
+          },
+          "inventor_provider": {
+            "type": "string",
+            "title": "Inventor Provider",
+            "description": "Empty inherits RESEARCH_LLM_PROVIDER."
+          },
+          "inventor_model": {
+            "type": "string",
+            "title": "Inventor Model"
+          },
+          "tune_min_net_wins": {
+            "type": "integer",
+            "title": "Tune Min Net Wins",
+            "description": "Net wins a retuned search needs to be accepted."
+          },
+          "tune_judge_calls": {
+            "type": "integer",
+            "title": "Tune Judge Calls",
+            "description": "Judge calls a tuning run may spend."
+          },
+          "writer_provider": {
+            "type": "string",
+            "title": "Writer Provider",
+            "description": "Empty inherits RESEARCH_LLM_PROVIDER."
+          },
+          "writer_model": {
+            "type": "string",
+            "title": "Writer Model"
+          },
+          "mind_max_minutes": {
+            "type": "integer",
+            "title": "Mind Max Minutes",
+            "description": "Minutes a growth_mind run may spend; checked between books (one large book can overrun). 0 = no limit."
+          },
+          "analysis_llm_calls": {
+            "type": "integer",
+            "title": "Analysis Llm Calls",
+            "description": "Judge calls the daily gap analysis may spend. With 0, or once spent, the run stops at the first gap that needs the judge."
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "daily_at",
+          "judge_sample",
+          "gap_merge_score",
+          "max_llm_calls",
+          "judge_provider",
+          "judge_model",
+          "daily_limit",
+          "max_book_attempts",
+          "invent_every",
+          "invent_count",
+          "diagnose_questions",
+          "librarian_provider",
+          "librarian_model",
+          "inventor_provider",
+          "inventor_model",
+          "tune_min_net_wins",
+          "tune_judge_calls",
+          "writer_provider",
+          "writer_model",
+          "mind_max_minutes",
+          "analysis_llm_calls"
+        ],
+        "title": "GrowthSettingsOut"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -3062,6 +5501,175 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "ImprovementDecisionIn": {
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "title": "ImprovementDecisionIn"
+      },
+      "ImprovementListOut": {
+        "properties": {
+          "improvements": {
+            "items": {
+              "$ref": "#/components/schemas/ImprovementOut"
+            },
+            "type": "array",
+            "title": "Improvements"
+          }
+        },
+        "type": "object",
+        "required": [
+          "improvements"
+        ],
+        "title": "ImprovementListOut"
+      },
+      "ImprovementOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "gap_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Id"
+          },
+          "book_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Evidence"
+          },
+          "diagnosis": {
+            "type": "string",
+            "title": "Diagnosis"
+          },
+          "suggestion": {
+            "type": "string",
+            "title": "Suggestion"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "drafted": {
+            "type": "boolean",
+            "title": "Drafted"
+          },
+          "prompt_version": {
+            "type": "string",
+            "title": "Prompt Version"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "file": {
+            "type": "string",
+            "title": "File",
+            "description": "The markdown mirror's file name, without its directory."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "gap_id",
+          "book_id",
+          "kind",
+          "title",
+          "evidence",
+          "diagnosis",
+          "suggestion",
+          "status",
+          "note",
+          "drafted",
+          "prompt_version",
+          "provider",
+          "model",
+          "created_at",
+          "updated_at",
+          "file"
+        ],
+        "title": "ImprovementOut"
       },
       "IngestIn": {
         "properties": {
@@ -3078,6 +5686,22 @@
         },
         "type": "object",
         "title": "IngestIn"
+      },
+      "InheritIn": {
+        "properties": {
+          "from": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "From",
+            "description": "The acervo version to inherit the books of."
+          }
+        },
+        "type": "object",
+        "required": [
+          "from"
+        ],
+        "title": "InheritIn"
       },
       "JobAccepted": {
         "properties": {
@@ -3116,7 +5740,13 @@
           "resolve_concepts",
           "relate",
           "relate_backfill",
-          "project_mind"
+          "project_mind",
+          "growth_cycle",
+          "growth_followup",
+          "growth_mind",
+          "tune_search",
+          "inherit_books",
+          "gap_analysis"
         ],
         "title": "JobKind"
       },
@@ -3160,6 +5790,13 @@
               }
             ],
             "title": "Book Id"
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params",
+            "description": "What the job was launched with (`force`, `reingest`, `paths`, `attempt_id`…).",
+            "default": {}
           },
           "stages": {
             "items": {
@@ -3289,7 +5926,8 @@
           "running",
           "completed",
           "failed",
-          "cancelled"
+          "cancelled",
+          "quota_exhausted"
         ],
         "title": "JobState"
       },
@@ -3486,6 +6124,25 @@
         ],
         "title": "PassageOut"
       },
+      "PassageRef": {
+        "properties": {
+          "book_id": {
+            "type": "integer",
+            "title": "Book Id"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "book_id",
+          "path"
+        ],
+        "title": "PassageRef",
+        "description": "A passage of the search, by book and path: a path alone repeats across books."
+      },
       "PositionClaimOut": {
         "properties": {
           "id": {
@@ -3579,6 +6236,161 @@
           "positions"
         ],
         "title": "PositionsOut"
+      },
+      "ProcessAnalysisOut": {
+        "properties": {
+          "gap_id": {
+            "type": "integer",
+            "title": "Gap Id"
+          },
+          "analysis_id": {
+            "type": "integer",
+            "title": "Analysis Id"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "gap_id",
+          "analysis_id",
+          "stage",
+          "created_at"
+        ],
+        "title": "ProcessAnalysisOut"
+      },
+      "ProcessAnnotationOut": {
+        "properties": {
+          "eligible": {
+            "type": "integer",
+            "title": "Eligible",
+            "description": "Fragments `AnnotateBook` would annotate."
+          },
+          "ok": {
+            "type": "integer",
+            "title": "Ok"
+          },
+          "error": {
+            "type": "integer",
+            "title": "Error"
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending",
+            "description": "Eligible and not annotated `ok` under the current prompt version."
+          }
+        },
+        "type": "object",
+        "required": [
+          "eligible",
+          "ok",
+          "error",
+          "pending"
+        ],
+        "title": "ProcessAnnotationOut"
+      },
+      "ProcessIngestionOut": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "stages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Stages",
+            "default": []
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": ""
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "state"
+        ],
+        "title": "ProcessIngestionOut"
+      },
+      "ProcessMindOut": {
+        "properties": {
+          "phase": {
+            "type": "string",
+            "title": "Phase"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "phase"
+        ],
+        "title": "ProcessMindOut"
+      },
+      "ProcessRelationsOut": {
+        "properties": {
+          "pairs": {
+            "type": "integer",
+            "title": "Pairs"
+          },
+          "ok": {
+            "type": "integer",
+            "title": "Ok"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pairs",
+          "ok",
+          "failed"
+        ],
+        "title": "ProcessRelationsOut"
       },
       "RelateIn": {
         "properties": {
@@ -3881,6 +6693,170 @@
         ],
         "title": "RunOut"
       },
+      "SearchConfigIn": {
+        "properties": {
+          "strategies": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategies"
+          },
+          "weights": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weights"
+          },
+          "rrf_k": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rrf K"
+          },
+          "sparse_min_top_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sparse Min Top Score"
+          },
+          "rerank_candidates": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rerank Candidates"
+          },
+          "activate": {
+            "type": "boolean",
+            "title": "Activate",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "SearchConfigIn",
+        "description": "Whatever is left out is inherited from the active configuration;\n`weights` is merged over the active ones."
+      },
+      "SearchConfigListOut": {
+        "properties": {
+          "active": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchConfigOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "configs": {
+            "items": {
+              "$ref": "#/components/schemas/SearchConfigOut"
+            },
+            "type": "array",
+            "title": "Configs",
+            "description": "Newest first."
+          }
+        },
+        "type": "object",
+        "required": [
+          "active",
+          "configs"
+        ],
+        "title": "SearchConfigListOut"
+      },
+      "SearchConfigOut": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "env",
+              "growth",
+              "user"
+            ],
+            "title": "Origin",
+            "description": "env, growth or user."
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "activated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated At"
+          },
+          "params": {
+            "$ref": "#/components/schemas/SearchParamsOut"
+          },
+          "measures": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Measures",
+            "description": "What the tuning measured for this configuration."
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "origin",
+          "active",
+          "params"
+        ],
+        "title": "SearchConfigOut"
+      },
       "SearchOut": {
         "properties": {
           "question": {
@@ -3911,6 +6887,18 @@
             "type": "array",
             "title": "Passages",
             "default": []
+          },
+          "search_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Id",
+            "description": "Id of the logged search, for `POST /search/{search_id}/feedback`. Null when the search could not be logged."
           }
         },
         "type": "object",
@@ -3920,6 +6908,45 @@
           "candidates"
         ],
         "title": "SearchOut"
+      },
+      "SearchParamsOut": {
+        "properties": {
+          "strategies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Strategies"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Weights"
+          },
+          "rrf_k": {
+            "type": "integer",
+            "title": "Rrf K"
+          },
+          "sparse_min_top_score": {
+            "type": "number",
+            "title": "Sparse Min Top Score"
+          },
+          "rerank_candidates": {
+            "type": "integer",
+            "title": "Rerank Candidates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategies",
+          "weights",
+          "rrf_k",
+          "sparse_min_top_score",
+          "rerank_candidates"
+        ],
+        "title": "SearchParamsOut"
       },
       "ValidationError": {
         "properties": {

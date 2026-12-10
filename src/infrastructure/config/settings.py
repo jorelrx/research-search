@@ -25,20 +25,27 @@ ROOT = Path(__file__).resolve().parents[3]
 
 # The version of what ingestion stores. Bump it whenever a change to parsing,
 # chunking or the schema changes the *shape* of an ingested book: each version
-# gets its own Postgres database and its own pair of Qdrant collections, so
+# gets its own Postgres database and its own trio of Qdrant collections, so
 # re-ingesting under a new one never overwrites an older acervo. Select one
 # with ACERVO_VERSION; without it, this one is used.
 #   1.0   — everything ingested before versions existed (original names).
 #   1.0.1 — bare text between <br>, titles in plain <p>, coverage in characters.
-#             Still served (ACERVO_VERSION=1.0.1, port 8000) to forge-videos
-#             while the mente de conhecimento phases are built; never write it
+#             Kept, no process (the forge moved to 1.1.0 on 2026-11-28).
+#   1.1.0 — a curated subset (the books the gold sets, the live tests and the
+#             forge's control themes need), so annotating it costs hours, not
+#             days. Same shape as 1.0.1. Production from 2026-11-28 to
+#             2026-11-30; kept, no process, the rollback for 1.1.1.
+#   1.1.1 — a copy of 1.1.0 (pg_dump of the database, every Qdrant point,
+#             the graph rebuilt), made 2026-11-30 so the growth loop starts
+#             from the curated subset without re-ingesting it. Production:
+#             the forge reads it (port 8000) and growth is on; never write it
 #             from development.
-#   1.1.0 — development acervo for the mente de conhecimento: a curated
-#             subset (the books the gold sets, the live tests and the forge's
-#             control themes need), so annotating it costs hours, not days.
-#             Same shape as 1.0.1.
-ACERVO_VERSION = "1.1.0"
+#   1.2.0 — development: inherits the 1.1.0 list (POST /admin/inherit); same
+#             shape as 1.1.0.
+ACERVO_VERSION = "1.2.0"
 LEGACY_VERSION = "1.0"
+# Throwaway acervos (`tools/test_instance.py`, the rehearsal) are `0.0.*`.
+THROWAWAY_VERSION_PREFIX = "0.0."
 RERANK_PRECISIONS = ("fp32", "bf16", "int8")
 _VERSION = re.compile(r"\d+\.\d+(?:\.\d+)?")
 
@@ -274,6 +281,13 @@ class Settings:
     # paths
     data_dir: Path = field(default_factory=lambda: ROOT / "dados")
     gaps_file: Path = field(default_factory=lambda: ROOT / "dados" / "unanswered_questions.txt")
+    # Where generated gold for growth books goes (default: per version, under
+    # `data_dir`, never in the repository's hand-written `tests/gold/`).
+    growth_gold_dir_override: str = field(default_factory=lambda: _text("GROWTH_GOLD_DIR", ""))
+    # Where the markdown mirror of the improvement proposals goes (default:
+    # `docs/melhorias` in the repository).
+    growth_improvements_dir_override: str = field(
+        default_factory=lambda: _text("GROWTH_IMPROVEMENTS_DIR", ""))
 
     # Which ingestion version this process reads and writes — see
     # ACERVO_VERSION above. Validated in __post_init__.
@@ -289,6 +303,26 @@ class Settings:
             raise ValueError(
                 f"ACERVO_VERSION must look like 1.0 or 1.0.1, got "
                 f"{self.acervo_version!r}")
+
+    @property
+    def hand_gold_dir(self) -> Path:
+        return ROOT / "tests" / "gold" / "books"
+
+    @property
+    def growth_gold_dir(self) -> Path:
+        if self.growth_gold_dir_override:
+            return Path(self.growth_gold_dir_override)
+        return self.data_dir / "gold" / self.acervo_version / "books"
+
+    @property
+    def growth_improvements_dir(self) -> Path:
+        if self.growth_improvements_dir_override:
+            return Path(self.growth_improvements_dir_override)
+        if self.acervo_version.startswith(THROWAWAY_VERSION_PREFIX):
+            # A throwaway acervo (live tests, rehearsals) never writes the
+            # repository's `docs/melhorias`: under `dados/`, gitignored.
+            return self.data_dir / "melhorias" / self.acervo_version
+        return ROOT / "docs" / "melhorias"
 
     @property
     def llm_resolved_model(self) -> str:
@@ -331,6 +365,12 @@ class Settings:
         """One point per concept label (Fase 3): where resolution finds the
         labels close enough to be the same notion."""
         return "concepts" + self._store_suffix
+
+    @property
+    def claims_collection(self) -> str:
+        """One point per claim (`claim.text_pt`): the `claim` retrieval path
+        through the mind (spec 6.3, B2)."""
+        return "claims" + self._store_suffix
 
 
 def _with_database(dsn: str, database: str) -> str:

@@ -1,0 +1,66 @@
+Juiz de conceitos (c1): gpt-6.2-sol x gpt-6-luna — 2026-12-03, acervo 1.1.0
+==========================================================================
+
+Pergunta: o juiz de conceitos pode rodar num modelo mais barato sem perder
+qualidade? Resposta: não. O luna erra o dobro de fusões e acerta só metade dos
+`distinct`.
+
+Método
+------
+Amostra estratificada (semente 20261203) dos 5.954 vereditos `c1` gravados em
+`concept_judgement` (todos do sol): 120 same, 60 broader, 60 narrower,
+60 related, 40 distinct = 340 pares. Os dois modelos rejulgaram os mesmos
+pares, com as mesmas entradas, em lotes de 20, chamando
+`LLMConceptJudge.judge` direto (nada gravado no banco).
+
+O lado de um par `same` foi fundido e não existe mais: ele foi refeito a partir
+do alias do sobrevivente com a mesma chave (só `label_en`, sem `label_pt` e sem
+citações). São 126 pares "refeitos", com entrada pior e quase todos `same`. Os
+214 pares "vivos" têm os dois lados intactos, com as entradas reais, e são eles
+que medem.
+
+Resultado
+---------
+                              luna x sol-agora   sol-agora x gravado   luna x gravado
+  todos (340)                 77,6% (k 0,71)     86,5% (k 0,83)        76,7% (k 0,70)
+  vivos (214)                 74,2% (k 0,65)     89,3% (k 0,86)        70,9% (k 0,61)
+  refeitos (126)              83,3% (k 0,45)     81,7% (k 0,22)        86,5% (k 0,26)
+
+sol-agora x gravado é o ruído do próprio sol (o mesmo modelo, outro dia). O
+luna fica 18 pontos abaixo desse teto nos pares vivos.
+
+Fusões erradas (`same` onde o gravado não é `same`):
+  - entre os pares vivos: luna 9/214, sol-agora 5/214.
+  - no total: luna 11, sol-agora 6.
+Uma fusão apaga o conceito. É o erro que não se desfaz.
+
+Confusão (linhas: sol-agora; colunas: luna):
+                same broader narrower related distinct
+  same            96       1        4       5        0
+  broader          5      45        1       9        1
+  narrower         9       0       44      12        0
+  related          5       2        2      64        2
+  distinct         2       3        1      12       14
+
+O luna acha só 14 dos 32 `distinct` do sol, contra a regra explícita do prompt.
+Exemplos:
+  - "Absolute knowing" ~ "Absolute knowledge" (Hegel): sol e gravado dizem
+    distinct, o luna diz same.
+  - "Problematic Conception" ~ "Problematical concept": sol e gravado dizem
+    distinct, o luna diz same.
+Outra tendência: `narrower` vira `same` (9 vezes) ou `related` (12 vezes).
+
+Custo
+-----
+                   chamadas  tempo   tokens entrada/saída
+  gpt-6.2-sol         17     255 s   41.242 / 11.521
+  gpt-6-luna          17     196 s   40.783 /  9.876
+Os tokens são praticamente os mesmos. O ganho é 23% de tempo, mais o peso
+menor do luna na cota da assinatura, que não foi medido. O juiz é uma parte
+pequena da conta: ~170 chamadas por rodada (3.388 pares), contra milhares de
+lotes da anotação.
+
+Recomendação: manter o c1 no gpt-6.2-sol.
+
+Script e dados: na área temporária da sessão (judge_ab.py, judge_ab.json,
+judge_ab_report.py), fora do git.

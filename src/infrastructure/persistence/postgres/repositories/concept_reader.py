@@ -202,16 +202,22 @@ class ConceptReader:
                               "label_pt": c["label_pt"] or ""} for c in concepts]})
         return out
 
-    def positions(self, concept_id: int, limit: int = 100) -> list[dict]:
+    def positions(self, concept_id: int, limit: int = 100,
+                  book_ids: list[int] | None = None) -> list[dict]:
         """The concept's claims grouped by who holds them (`holder`, with
-        names unified), per book; groups with most claims first."""
+        names unified), per book; groups with most claims first. `book_ids`
+        restricts the claims to those books before the limit."""
         aliases = self.aliases()
+        books_clause = " AND cl.book_id = ANY(%s)" if book_ids else ""
+        params = ((concept_id, list(book_ids), limit) if book_ids
+                  else (concept_id, limit))
         with connect() as connection:
             rows = connection.execute(
                 f"SELECT {_CLAIM_COLUMNS} FROM claim cl"
                 " JOIN claim_concept cc ON cc.claim_id = cl.id"
-                " WHERE cc.concept_id = %s ORDER BY cl.book_id, cl.path, cl.id"
-                " LIMIT %s", (concept_id, limit)).fetchall()
+                f" WHERE cc.concept_id = %s{books_clause}"
+                " ORDER BY cl.book_id, cl.path, cl.id"
+                " LIMIT %s", params).fetchall()
             books = self._books(connection, {r[1] for r in rows})
         groups: dict[tuple[str, int], dict] = {}
         for row in rows:

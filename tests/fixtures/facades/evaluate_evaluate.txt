@@ -1,0 +1,92 @@
+  dense              done
+  sparse             done
+  lexical            done
+  dense+sparse       done
+  dense+lexical      done
+  sparse+lexical     done
+  all (no floor)     done
+  all                done
+  all sparse w=.5    done
+  all sparse w=.3    done
+{
+ "all": {
+  "q0": 1,
+  "q1": null,
+  "q2": null,
+  "q3": 8,
+  "q4": null,
+  "q5": 7
+ },
+ "all (no floor)": {
+  "q0": 1,
+  "q1": null,
+  "q2": null,
+  "q3": null,
+  "q4": null,
+  "q5": null
+ },
+ "all sparse w=.3": {
+  "q0": 1,
+  "q1": null,
+  "q2": null,
+  "q3": 8,
+  "q4": null,
+  "q5": 7
+ },
+ "all sparse w=.5": {
+  "q0": 1,
+  "q1": null,
+  "q2": null,
+  "q3": 8,
+  "q4": null,
+  "q5": 7
+ },
+ "dense": {
+  "q0": 1,
+  "q1": 1,
+  "q2": 1,
+  "q3": 1,
+  "q4": 1,
+  "q5": 1
+ },
+ "dense+lexical": {
+  "q0": 1,
+  "q1": null,
+  "q2": null,
+  "q3": 8,
+  "q4": 8,
+  "q5": 7
+ },
+ "dense+sparse": {
+  "q0": 1,
+  "q1": 1,
+  "q2": 1,
+  "q3": 1,
+  "q4": 1,
+  "q5": 1
+ },
+ "lexical": {
+  "q0": 1,
+  "q1": null,
+  "q2": null,
+  "q3": null,
+  "q4": null,
+  "q5": null
+ },
+ "sparse": {
+  "q0": null,
+  "q1": null,
+  "q2": null,
+  "q3": null,
+  "q4": null,
+  "q5": null
+ },
+ "sparse+lexical": {
+  "q0": 1,
+  "q1": null,
+  "q2": null,
+  "q3": null,
+  "q4": null,
+  "q5": null
+ }
+}

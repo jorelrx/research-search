@@ -1,0 +1,93 @@
+Crescimento, Fase 1 — calibração de gap_merge_score (spec 6.4)
+2026-11-28, worktree feat/crescimento-fase-1, só o BGE-M3 (sem LLM, sem livros, sem banco)
+
+COMO
+  $env:PYTHONPATH = 'src;tools'
+  python tools/calibrate_gaps.py --mixes                # 0,70 a 0,90, passo 0,02
+  python tools/calibrate_gaps.py --from 0.40 --to 0.68  # a faixa de baixo, para ler o custo
+
+  - Entrada: o campo `query` cru de todas as linhas de dados/respostas_ruins.jsonl
+    (cópia do checkout principal, 84 linhas — o pedido falava em 78; o arquivo
+    cresceu, e todas as 84 têm `query`). Sem deduplicar: 83 textos distintos,
+    14 `tema`s, 19 linhas do tema "O que é a ética?".
+  - Cada `query` codificada uma vez com BGE-M3 (`encode_query(q)[0]`, como o
+    `QuestionEncoder.dense` do ciclo). O agrupamento é o `GroupGaps` real,
+    sobre armazéns em memória, da mais antiga para a mais nova (`ts`), começando
+    sem lacuna nenhuma — o mesmo laço guloso de `nearest_gap`/`merged_centroid`.
+  - Colunas: `gaps` = lacunas abertas; `pure temas` = temas cujas linhas
+    caíram todas numa lacuna só (uma lacuna gigante deixa todo tema "puro":
+    leia junto com as duas seguintes); `mixed gaps` = lacunas com dois ou mais
+    temas; `widest` = mais temas numa lacuna só; `ética in` = em quantas
+    lacunas caíram as 19 linhas da ética; `ética max` = quantas delas na maior.
+
+A FAIXA PEDIDA (0,70–0,90)
+
+ score  gaps  pure temas  mixed gaps  widest  ética in  ética max
+  0.70    61     2/14              4       5        16          4
+  0.72    71     2/14              3       2        17          3
+  0.74    75     2/14              1       2        17          3
+  0.76    76     2/14              1       2        17          3
+  0.78    77     2/14              1       2        18          2
+  0.80    77     2/14              1       2        18          2
+  0.82    78     2/14              1       2        19          1
+  0.84    80     1/14              1       2        19          1
+  0.86    80     1/14              1       2        19          1
+  0.88    81     1/14              1       2        19          1
+  0.90    81     1/14              1       2        19          1
+
+  A única mistura de 0,74 para cima é um artefato: a mesma `query` literal,
+  "Nenhuma", aparece sob "O que significa procrastinar?" e sob "O que é a
+  ética?" (cosseno 1,0, junta em qualquer corte). Misturas reais começam em
+  0,72: "E se tentar controlar cada detalhe estiver aumentando seu cansaço?" com
+  "O paradoxo da escolha", e "Limites depois de dizer sim" com "Por que você
+  diz sim quando já sabe que vai se arrepender?"; em 0,70 uma lacuna junta 5
+  temas.
+
+A FAIXA DE BAIXO (0,40–0,68), só para ler o custo
+
+ score  gaps  pure temas  mixed gaps  widest  ética in  ética max
+  0.40     2    12/14              2      14         2         18
+  0.42     2    12/14              2      14         2         18
+  0.44     2    12/14              2      14         2         18
+  0.46     2    12/14              2      14         2         18
+  0.48     4    12/14              2      13         3         17
+  0.50     5    10/14              3      13         3         17
+  0.52     7    12/14              3      13         5         11
+  0.54     9    12/14              2      13         6          7
+  0.56    14    12/14              2      12        10          5
+  0.58    15    11/14              2      12        10          5
+  0.60    23     8/14              2      12        12          4
+  0.62    29     5/14              3      10        13          4
+  0.64    42     2/14              3       7        13          4
+  0.66    47     2/14              3       6        15          4
+  0.68    51     2/14              3       6        16          4
+
+  A ética só se aproxima de uma lacuna (18 das 19) de 0,46 para baixo, e ali uma
+  lacuna engole 13 ou 14 dos 14 temas: o "puro" de 12/14 é isso.
+
+POR QUE NENHUM CORTE PASSA
+  As 19 `query` da ética não são paráfrases de uma pergunta: são as
+  subperguntas que o agente escreveu para ela ("o imperativo categórico da
+  razão prática autolegislativa", "ética da virtude e o florescimento
+  humano", "o domínio do direito na distinção entre o justo e o erro
+  metafísico"…). Cosseno entre elas: mínimo 0,192, mediana 0,470, máximo
+  0,805. O vizinho mais próximo de mesmo tema tem mediana 0,653; o de outro
+  tema, 0,516 — a separação existe, mas é estreita demais para um corte só
+  juntar a ética sem juntar o resto.
+
+  **Verificação da spec (as 19 da ética numa lacuna só, sem misturar temas):
+  não é satisfeita por nenhum corte de 0,40 a 0,90.**
+
+ESCOLHA: gap_merge_score continua 0,80 (o melhor compromisso, não uma calibração)
+  - De 0,74 a 0,90 não há mistura real; 0,74 é o corte mais baixo sem ela e
+    junta 2 linhas a mais que 0,80 (75 lacunas contra 77; ética em 17 contra
+    18). Duas junções em 84 linhas é ruído, e 0,74 fica a um passo (0,72) das
+    primeiras misturas reais; 0,80 fica a três.
+  - Errar para o lado de separar é o erro barato: duas lacunas para uma
+    pergunta duplicam um diagnóstico e aparecem em `GET /growth/gaps`; duas
+    perguntas numa lacuna levam a Fase 2 a diagnosticar a coisa errada.
+  - Nada mudou: `GrowthSettings`, `schema.sql` e a documentação mantêm 0,80.
+
+  O que estes dados medem é o agrupamento das subperguntas do agente, não o
+  das perguntas de gente. Recalibrar com as perguntas de `origin=api` que
+  receberem aviso `useless`/`partial` quando houver algumas dezenas delas.

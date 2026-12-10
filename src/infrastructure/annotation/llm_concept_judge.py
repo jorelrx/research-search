@@ -14,6 +14,7 @@ from typing import Callable
 from domain.annotation.resolution import CONCEPT_VERDICTS, ConceptPair, ConceptVerdict
 from infrastructure.llm.base import (
     ChatModel, LLMAuthError, LLMError, LLMUsageLimitError, Message,
+    unavailable,
 )
 from shared.exceptions import AnnotatorUnavailable
 
@@ -89,7 +90,7 @@ class LLMConceptJudge:
             completion = self._resolve().complete(
                 messages, schema=VERDICT_SCHEMA)
         except (LLMUsageLimitError, LLMAuthError) as exc:
-            raise AnnotatorUnavailable(str(exc)) from exc
+            raise unavailable(exc, "resolve concepts") from exc
         asked = {(p.a.id, p.b.id) for p in pairs}
         try:
             data = json.loads(completion.text)

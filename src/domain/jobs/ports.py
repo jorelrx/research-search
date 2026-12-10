@@ -26,6 +26,10 @@ class JobStore(Protocol):
     def finish(self, job_id: str, state: str, result: dict | None = None,
                error: str = "") -> None: ...
 
+    def resume(self, job_id: str) -> Job | None:
+        """A failed, cancelled or quota-stopped job back in the queue, same id;
+        None otherwise."""
+
     def request_cancel(self, job_id: str) -> None: ...
 
     def cancel_requested(self, job_id: str) -> bool: ...

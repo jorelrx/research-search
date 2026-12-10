@@ -2,6 +2,8 @@
 case's progress. Nothing else — the use cases are unchanged."""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from domain.jobs.job import Job, JobKind, JobState
 from presentation.api.handlers import build_handlers
 
@@ -25,6 +27,42 @@ class FakeContainer:
         self.store_book_vector.missing = lambda: [11, 2680]
         self.project_mind = Recorder(result={"Claim": 3})
         self.project_mind_inline = Recorder(result={"Claim": 3})
+        # The growth jobs: the cycle, the followup of a growth ingest, and the
+        # mind of the growth books (read only by `growth_mind`).
+        self.run_growth_cycle = Recorder(result={"cycle": 1})
+        self.growth_followup = Recorder(result={"attempt": 3})
+        self.growth_books = _NoGrowthBooks()
+        self.growth_diary = _DiaryRecorder()
+        # `growth_mind` reads its time box from the settings at the start.
+        self.growth_settings = SimpleNamespace(
+            get=lambda: SimpleNamespace(mind_max_minutes=240))
+        self.annotate_book_inline = Recorder(result={"failed": 0})
+        self.relate_book_inline = Recorder(result={"failed": 0})
+        self.resolve_concepts = Recorder(result={"merged_vector": 0})
+        # The manual search tune (Fase 3).
+        self.tune_search_job = Recorder(result={"ran": True})
+        # Fase 4: books another version holds, brought into this one.
+        self.inherit_books = Recorder(result={"from": "0.0.97", "enqueued": 2})
+        self.book_ids = lambda: []
+
+
+class _DiaryRecorder:
+    """`GrowthDiary.write`'s signature: the cycle id, then events or a translator and its input."""
+
+    def __init__(self) -> None:
+        self.writes: list[tuple] = []
+
+    def write(self, cycle_id, events, *args):
+        self.writes.append((cycle_id, events(*args) if callable(events) else events))
+        return 0
+
+
+class _NoGrowthBooks:
+    def mind_pending(self):
+        return []
+
+    def set_mind_phase(self, book_id, phase):
+        raise AssertionError("no book is pending")
 
 
 def _job(kind: str, params: dict | None = None) -> Job:
@@ -64,6 +102,14 @@ def test_ingest_handler_passes_the_explicit_coverage_override():
         "reingest": False, "allow_low_coverage": True}
 
 
+def test_ingest_handler_defers_annotation_for_growth_books() -> None:
+    container = FakeContainer()
+    build_handlers(container)[JobKind.INGEST](
+        _job(JobKind.INGEST, {"origin": "growth", "annotate": False, "gap_id": 4}),
+        Progress())
+    assert container.ingest_book.calls[0][1] == {"reingest": False, "annotate": False}
+
+
 def test_reindex_handler_reports_the_points_written() -> None:
     container = FakeContainer()
     handlers = build_handlers(container)
@@ -85,7 +131,38 @@ def test_every_kind_has_a_handler() -> None:
                            JobKind.LINK, JobKind.GRAPH_REBUILD,
                            JobKind.ANNOTATE, JobKind.ANNOTATE_BACKFILL,
                            JobKind.RESOLVE_CONCEPTS, JobKind.RELATE,
-                           JobKind.RELATE_BACKFILL, JobKind.PROJECT_MIND}
+                           JobKind.RELATE_BACKFILL, JobKind.PROJECT_MIND,
+                           JobKind.GROWTH_CYCLE, JobKind.GROWTH_FOLLOWUP,
+                           JobKind.GROWTH_MIND, JobKind.TUNE_SEARCH,
+                           JobKind.INHERIT_BOOKS, JobKind.GAP_ANALYSIS}
+
+
+def test_the_inherit_handler_passes_the_version_and_its_job_id() -> None:
+    container = FakeContainer()
+    progress = Progress()
+    result = build_handlers(container)[JobKind.INHERIT_BOOKS](
+        _job(JobKind.INHERIT_BOOKS, {"from": "0.0.97"}), progress)
+    assert result == {"from": "0.0.97", "enqueued": 2}
+    assert container.inherit_books.calls == [(("0.0.97",), {"job_id": "j1"})]
+
+
+def test_the_growth_handlers_read_their_container_fields() -> None:
+    container = FakeContainer()
+    handlers = build_handlers(container)
+    params = {"ingest_job_id": "ing", "attempt_id": 3, "cycle_id": "c"}
+    assert handlers[JobKind.GROWTH_FOLLOWUP](
+        _job(JobKind.GROWTH_FOLLOWUP, params), Progress()) == {"attempt": 3}
+    assert container.growth_followup.calls == [((params,), {})]
+    progress = Progress()
+    mind = handlers[JobKind.GROWTH_MIND](_job(JobKind.GROWTH_MIND), progress)
+    # Nothing pending: the four stages open and no use case runs.
+    assert mind["books"] == [] and len(progress.stages) == 4
+    assert container.annotate_book_inline.calls == []
+    assert container.resolve_concepts.calls == []
+    assert container.project_mind_inline.calls == []
+    # Both wrote to the diary, under the cycle id of their params (none for
+    # the mind job here), and neither had anything to write.
+    assert container.growth_diary.writes == [("c", []), ("", [])]
 
 
 def test_resolve_concepts_passes_dry_run() -> None:

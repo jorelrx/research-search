@@ -39,14 +39,17 @@ class SearchConcepts:
         self.vector_limit = vector_limit
         self.max_pages = max_pages
 
-    def __call__(self, q: str, limit: int) -> tuple[list[dict], list[str]]:
+    def __call__(self, q: str, limit: int, dense: list[float] | None = None
+                 ) -> tuple[list[dict], list[str]]:
+        """`dense` is the question's vector when the caller already encoded
+        it (the `concept` retrieval path reuses `Query.dense`); None encodes it."""
         key = concept_key(q)
         if not key:
             raise EmptyConceptQuery(q)
         hits = list(self.lexicon.lexical(key, limit))
         warnings: list[str] = []
         try:
-            hits += self._vector_hits(q.strip())
+            hits += self._vector_hits(q.strip(), dense)
         except Exception as exc:                                  # noqa: BLE001
             warnings.append(f"concepts: vector search unavailable: {_first_line(exc)}")
         best = best_per_concept(hits)
@@ -56,8 +59,9 @@ class SearchConcepts:
         return [{**fields[h.concept_id], "match": h.match, "score": h.score}
                 for h in ordered(best, stats)[:limit]], warnings
 
-    def _vector_hits(self, text: str) -> list[ConceptHit]:
-        dense, _sparse = self.embedder.encode_query(text)
+    def _vector_hits(self, text: str, dense: list[float] | None) -> list[ConceptHit]:
+        if not dense:
+            dense, _sparse = self.embedder.encode_query(text)
         found: dict[int, float] = {}
         for page in range(self.max_pages):
             points = self.vectors.nearest(dense, self.vector_limit, self.min_score,

@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from domain.jobs.job import Job, JobState
+from domain.jobs.job import RESUMABLE_STATES, Job, JobState
 from presentation.api.main import app
 from presentation.api.registry import JobRegistry
 
@@ -20,6 +20,8 @@ class FakeStore:
         self.filters: dict = {}
         self.cancelled: list[str] = []
         self.finished: list[tuple] = []
+        self.resumed: list[str] = []
+        self.lose_resume_race = False
 
     def get(self, job_id):
         return self.jobs.get(job_id)
@@ -38,6 +40,17 @@ class FakeStore:
     def finish(self, job_id, state, result=None, error=""):
         self.finished.append((job_id, state, error))
         self.jobs[job_id].state = state
+
+    def resume(self, job_id):
+        job = self.jobs.get(job_id)
+        if self.lose_resume_race:
+            job.state = JobState.QUEUED            # another click got there first
+            return None
+        if job is None or job.state not in RESUMABLE_STATES:
+            return None
+        self.resumed.append(job_id)
+        job.state = JobState.QUEUED
+        return job
 
 
 def _job(job_id="j1", state=JobState.RUNNING) -> Job:
@@ -162,3 +175,99 @@ def test_an_unknown_state_is_422_rather_than_an_empty_list(
 def test_an_unknown_kind_is_422(client, monkeypatch) -> None:
     _install(monkeypatch, FakeStore([_job("j1")]))
     assert client.get("/jobs", params={"kind": "ingestion"}).status_code == 422
+
+
+def test_resume_requeues_a_failed_job(client, monkeypatch) -> None:
+    store = FakeStore([_job("j1", state=JobState.FAILED)])
+    _install(monkeypatch, store)
+    response = client.post("/jobs/j1/resume")
+    assert response.status_code == 202
+    assert response.json() == {"job_id": "j1", "state": "queued",
+                               "events": "/jobs/j1/events"}
+    assert store.resumed == ["j1"]
+
+
+def test_resume_accepts_a_quota_stopped_job(client, monkeypatch) -> None:
+    store = FakeStore([_job("j1", state=JobState.QUOTA_EXHAUSTED)])
+    _install(monkeypatch, store)
+    assert client.post("/jobs/j1/resume").status_code == 202
+    assert store.resumed == ["j1"]
+
+
+def test_resume_accepts_a_cancelled_job(client, monkeypatch) -> None:
+    store = FakeStore([_job("j1", state=JobState.CANCELLED)])
+    _install(monkeypatch, store)
+    assert client.post("/jobs/j1/resume").status_code == 202
+    assert store.resumed == ["j1"]
+
+
+@pytest.mark.parametrize("state", [JobState.QUEUED, JobState.RUNNING,
+                                   JobState.COMPLETED])
+def test_resume_refuses_live_and_completed_jobs(client, monkeypatch, state) -> None:
+    store = FakeStore([_job("j1", state=state)])
+    _install(monkeypatch, store)
+    response = client.post("/jobs/j1/resume")
+    assert response.status_code == 409
+    assert state in response.json()["detail"]
+    assert store.resumed == []
+
+
+def test_resume_unknown_job_is_404(client, monkeypatch) -> None:
+    store = FakeStore()
+    _install(monkeypatch, store)
+    assert client.post("/jobs/nope/resume").status_code == 404
+    assert store.resumed == []
+
+
+def test_resume_lost_race_is_409(client, monkeypatch) -> None:
+    """Read as failed, but another click resumed it in between: the second
+    caller is told the job is queued, not handed a second 202."""
+    store = FakeStore([_job("j1", state=JobState.FAILED)])
+    store.lose_resume_race = True
+    _install(monkeypatch, store)
+    response = client.post("/jobs/j1/resume")
+    assert response.status_code == 409
+    assert "queued" in response.json()["detail"]
+
+
+def _growth_ingest(state=JobState.FAILED) -> Job:
+    return Job(id="g1", kind="ingest", state=state, book_id=46333,
+               params={"origin": "demand", "annotate": False, "gap_id": 3,
+                       "attempt_id": 6})
+
+
+def test_resume_refuses_a_growth_ingest_its_followup_already_settled(
+        client, monkeypatch) -> None:
+    """The followup ran after the failed ingest and ended the attempt: a
+    resumed ingest would bring the book in with no growth_book row, so no
+    mind, no gold and no check for its gap. The next cycle relaunches it."""
+    from presentation.api.routers import jobs
+    store = FakeStore([_growth_ingest()])
+    _install(monkeypatch, store)
+    monkeypatch.setattr(jobs, "_attempt_state", lambda request, attempt_id: "error")
+    response = client.post("/jobs/g1/resume")
+    assert response.status_code == 409
+    assert "attempt 6" in response.json()["detail"]
+    assert store.resumed == []
+
+
+def test_resume_accepts_a_growth_ingest_whose_attempt_is_still_pending(
+        client, monkeypatch) -> None:
+    """Its followup is still queued behind it: the resumed ingest keeps its
+    place ahead of it, and the followup reads how it ended."""
+    from presentation.api.routers import jobs
+    store = FakeStore([_growth_ingest()])
+    _install(monkeypatch, store)
+    monkeypatch.setattr(jobs, "_attempt_state", lambda request, attempt_id: "pending")
+    assert client.post("/jobs/g1/resume").status_code == 202
+    assert store.resumed == ["g1"]
+
+
+def test_a_job_reports_the_params_it_was_launched_with(client, monkeypatch) -> None:
+    """The painel reads `force`/`reingest`/`all` to warn that resuming such a
+    job redoes it from the start."""
+    job = _job("j1", state=JobState.FAILED)
+    job.kind, job.params = "annotate", {"force": True, "paths": ["2.1.p3"]}
+    _install(monkeypatch, FakeStore([job]))
+    assert client.get("/jobs/j1").json()["params"] == {"force": True,
+                                                       "paths": ["2.1.p3"]}

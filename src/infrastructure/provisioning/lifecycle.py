@@ -22,6 +22,13 @@ from infrastructure.persistence.qdrant.client import available as qdrant_availab
 from infrastructure.persistence.postgres.repositories.annotation_repository import (
     AnnotationRepository,
 )
+from infrastructure.persistence.postgres.repositories.growth_book_repository import (
+    GrowthBookRepository,
+)
+from infrastructure.persistence.postgres.repositories.search_config_repository import (
+    SearchConfigRepository,
+)
+from infrastructure.config.search_params import env_search_params
 from infrastructure.persistence.qdrant.collections import create_collections
 from shared.contracts.progress import NullProgress, ProgressReporter
 from . import schema
@@ -172,6 +179,12 @@ def provision(progress: ProgressReporter | None = None) -> None:
     filled = AnnotationRepository().backfill_label_pt_keys()
     if filled:
         progress.note(f"computed label_pt_key for {filled} concepts")
+    # Every completed book gets its mind row (`book_mind`), which `growth_mind` walks.
+    seeded = GrowthBookRepository().seed_minds()
+    if seeded:
+        progress.note(f"book mind: seeded {seeded} books")
+    cfg = SearchConfigRepository().ensure_initial(env_search_params(s))
+    progress.note(f"search config: version {cfg.version} active ({cfg.origin})")
 
     progress.begin_stage("creating the Qdrant collections")
     try:

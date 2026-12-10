@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS job_state (
 );
 INSERT INTO job_state (state, terminal) VALUES
   ('queued', false), ('running', false),
-  ('completed', true), ('failed', true), ('cancelled', true)
+  ('completed', true), ('failed', true), ('cancelled', true),
+  ('quota_exhausted', true)   -- the LLM quota ran out: resumable, not a failure
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS ingestion_stage (stage TEXT PRIMARY KEY);
@@ -546,6 +547,408 @@ CREATE TABLE IF NOT EXISTS claim_relation (
   UNIQUE (claim_a, claim_b, relation)
 );
 CREATE INDEX IF NOT EXISTS claim_relation_b ON claim_relation (claim_b);
+
+-- Growth loop (Fase 1: measure). Additive; schema_version stays '5.0'.
+-- Every search is logged; a client can say it did not serve; a judge rates a
+-- daily sample; bad searches are grouped into gaps. The history must outlive
+-- the acervo's churn, so `search_hit` references neither `fragment` (a reingest
+-- deletes and reinserts them) nor `book` (a removal must not erase the log).
+INSERT INTO job_kind (kind) VALUES ('growth_cycle'), ('growth_followup'), ('growth_mind'), ('tune_search'),
+  ('inherit_books')
+ON CONFLICT DO NOTHING;
+-- The day's gap analysis, queued by the cycle (its handler comes later).
+INSERT INTO job_kind (kind) VALUES ('gap_analysis') ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS feedback_verdict (verdict TEXT PRIMARY KEY);
+INSERT INTO feedback_verdict (verdict) VALUES ('useless'), ('partial'), ('useful')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS search_verdict (verdict TEXT PRIMARY KEY);
+INSERT INTO search_verdict (verdict) VALUES ('served'), ('partial'), ('unserved')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS passage_verdict (verdict TEXT PRIMARY KEY);
+INSERT INTO passage_verdict (verdict) VALUES ('relevant'), ('partial'), ('irrelevant')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS search_origin (origin TEXT PRIMARY KEY);
+INSERT INTO search_origin (origin) VALUES ('api'), ('backlog'), ('invented'), ('request'), ('rerun'), ('tune'),
+  ('analysis')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS gap_state (state TEXT PRIMARY KEY);
+INSERT INTO gap_state (state) VALUES ('open'), ('diagnosed'), ('closed'), ('stuck')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS search_log (
+  id             BIGSERIAL PRIMARY KEY,
+  ts             TIMESTAMPTZ NOT NULL DEFAULT now(),
+  question       TEXT NOT NULL,
+  question_norm  TEXT NOT NULL,
+  params         JSONB NOT NULL DEFAULT '{}',
+  took_ms        INTEGER NOT NULL DEFAULT 0,
+  status         INTEGER NOT NULL DEFAULT 200,
+  origin         TEXT NOT NULL DEFAULT 'api' REFERENCES search_origin(origin)
+);
+CREATE INDEX IF NOT EXISTS search_log_question_norm ON search_log (question_norm);
+CREATE INDEX IF NOT EXISTS search_log_ts ON search_log (ts);
+
+CREATE TABLE IF NOT EXISTS search_hit (
+  search_id   BIGINT NOT NULL REFERENCES search_log(id) ON DELETE CASCADE,
+  rank        INTEGER NOT NULL,
+  book_id     INTEGER NOT NULL,
+  path        TEXT NOT NULL,
+  score       REAL NOT NULL DEFAULT 0,
+  book_title  TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (search_id, rank)
+);
+
+CREATE TABLE IF NOT EXISTS search_feedback (
+  id         BIGSERIAL PRIMARY KEY,
+  search_id  BIGINT NOT NULL REFERENCES search_log(id) ON DELETE CASCADE,
+  ts         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  verdict    TEXT NOT NULL REFERENCES feedback_verdict(verdict),
+  reason     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS search_feedback_search ON search_feedback (search_id);
+
+-- A passage is named by book and path, as `Fragment.key`: a path repeats
+-- across books.
+CREATE TABLE IF NOT EXISTS search_feedback_passage (
+  feedback_id  BIGINT NOT NULL REFERENCES search_feedback(id) ON DELETE CASCADE,
+  book_id      INTEGER NOT NULL,
+  path         TEXT NOT NULL,
+  PRIMARY KEY (feedback_id, book_id, path)
+);
+
+CREATE TABLE IF NOT EXISTS search_judgement (
+  id              BIGSERIAL PRIMARY KEY,
+  search_id       BIGINT NOT NULL REFERENCES search_log(id) ON DELETE CASCADE,
+  ts              TIMESTAMPTZ NOT NULL DEFAULT now(),
+  prompt_version  TEXT NOT NULL,
+  provider        TEXT NOT NULL,
+  model           TEXT NOT NULL,
+  verdict         TEXT NOT NULL REFERENCES search_verdict(verdict),
+  UNIQUE (search_id, prompt_version)
+);
+
+CREATE TABLE IF NOT EXISTS search_judgement_passage (
+  judgement_id  BIGINT NOT NULL REFERENCES search_judgement(id) ON DELETE CASCADE,
+  book_id       INTEGER NOT NULL,
+  path          TEXT NOT NULL,
+  verdict       TEXT NOT NULL REFERENCES passage_verdict(verdict),
+  PRIMARY KEY (judgement_id, book_id, path)
+);
+
+CREATE TABLE IF NOT EXISTS gap (
+  id          BIGSERIAL PRIMARY KEY,
+  state       TEXT NOT NULL DEFAULT 'open' REFERENCES gap_state(state),
+  label       TEXT NOT NULL DEFAULT '',
+  centroid    REAL[] NOT NULL,
+  size        INTEGER NOT NULL DEFAULT 0,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- A search belongs to at most one gap (UNIQUE on search_id).
+CREATE TABLE IF NOT EXISTS gap_question (
+  gap_id     BIGINT NOT NULL REFERENCES gap(id) ON DELETE CASCADE,
+  search_id  BIGINT NOT NULL UNIQUE REFERENCES search_log(id) ON DELETE CASCADE,
+  PRIMARY KEY (gap_id, search_id)
+);
+
+-- One row, id = 1. `enabled` defaults to false: the loop is opt-in. Empty
+-- judge_provider/judge_model inherit RESEARCH_LLM_PROVIDER/RESEARCH_LLM_MODEL.
+CREATE TABLE IF NOT EXISTS growth_settings (
+  id              INTEGER PRIMARY KEY CHECK (id = 1),
+  enabled         BOOLEAN NOT NULL DEFAULT false,
+  daily_at        TEXT NOT NULL DEFAULT '03:00',
+  judge_sample    INTEGER NOT NULL DEFAULT 20,
+  gap_merge_score REAL NOT NULL DEFAULT 0.80,
+  max_llm_calls   INTEGER NOT NULL DEFAULT 80,
+  judge_provider  TEXT NOT NULL DEFAULT '',
+  judge_model     TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO growth_settings (id) VALUES (1) ON CONFLICT DO NOTHING;
+
+-- Which job ran the cycle of a day, so the daily scheduler runs once per day.
+CREATE TABLE IF NOT EXISTS growth_run (
+  day         DATE PRIMARY KEY,
+  job_id      TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Growth loop (Fase 2: the book). Additive; schema_version stays '5.0'.
+-- A gap is diagnosed, a book is chosen and ingested, and the gap is rechecked.
+-- `growth_attempt` and `growth_book` reference neither `book` nor `job`: the
+-- history survives a manual book removal and the queue's cleanup.
+CREATE TABLE IF NOT EXISTS gap_origin (origin TEXT PRIMARY KEY);
+INSERT INTO gap_origin (origin) VALUES ('demand'), ('invented'), ('user')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS gap_diagnosis (diagnosis TEXT PRIMARY KEY);
+INSERT INTO gap_diagnosis (diagnosis) VALUES ('missing'), ('misranked')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS book_origin (origin TEXT PRIMARY KEY);
+INSERT INTO book_origin (origin) VALUES ('demand'), ('citation'), ('invented'), ('user')
+ON CONFLICT DO NOTHING;
+
+-- `failed`: the ingest failed because of the book (coverage, no indexable
+-- fragment), excluded for good; `error`: a transient end (outage, hand
+-- cancellation, an ingest that never finished), nothing excluded.
+CREATE TABLE IF NOT EXISTS attempt_state (state TEXT PRIMARY KEY);
+INSERT INTO attempt_state (state) VALUES ('pending'), ('completed'), ('failed'), ('no_candidate'),
+  ('error')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS mind_phase (phase TEXT PRIMARY KEY);
+INSERT INTO mind_phase (phase) VALUES ('pending'), ('annotated'), ('related'), ('projected')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS llm_role (role TEXT PRIMARY KEY);
+INSERT INTO llm_role (role) VALUES ('judge'), ('librarian'), ('inventor'), ('writer')
+ON CONFLICT DO NOTHING;
+
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'demand' REFERENCES gap_origin(origin);
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS diagnosis TEXT REFERENCES gap_diagnosis(diagnosis);
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS evidence JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS book_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS diagnosed_at TIMESTAMPTZ;
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
+
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS daily_limit INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS max_book_attempts INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS invent_every INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS invent_count INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS diagnose_questions INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS librarian_provider TEXT NOT NULL DEFAULT '';
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS librarian_model TEXT NOT NULL DEFAULT '';
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS inventor_provider TEXT NOT NULL DEFAULT '';
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS inventor_model TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS growth_attempt (
+  id               BIGSERIAL PRIMARY KEY,
+  gap_id           BIGINT REFERENCES gap(id) ON DELETE SET NULL,
+  book_id          INTEGER,
+  origin           TEXT NOT NULL REFERENCES book_origin(origin),
+  state            TEXT NOT NULL DEFAULT 'pending' REFERENCES attempt_state(state),
+  reason           TEXT NOT NULL DEFAULT '',
+  shortlist        JSONB NOT NULL DEFAULT '[]',
+  questions        JSONB NOT NULL DEFAULT '[]',
+  cycle_id         TEXT NOT NULL DEFAULT '',
+  ingest_job_id    TEXT NOT NULL DEFAULT '',
+  followup_job_id  TEXT NOT NULL DEFAULT '',
+  checked          BOOLEAN NOT NULL DEFAULT false,
+  outcome          TEXT NOT NULL DEFAULT '',
+  served           INTEGER NOT NULL DEFAULT 0,
+  total            INTEGER NOT NULL DEFAULT 0,
+  error            TEXT NOT NULL DEFAULT '',
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at      TIMESTAMPTZ
+);
+-- Whether the book was already `completed` at launch: only then is an ingest
+-- that ends `skipped` a book that came in another way (D-j).
+ALTER TABLE growth_attempt ADD COLUMN IF NOT EXISTS preexisting BOOLEAN NOT NULL DEFAULT false;
+-- Whether the gap's `book_attempts` already counts this attempt: a followup
+-- run again after a restart does not count it twice.
+ALTER TABLE growth_attempt ADD COLUMN IF NOT EXISTS counted BOOLEAN NOT NULL DEFAULT false;
+-- Followups the cycle re-enqueued after this attempt's was lost (at most 3).
+ALTER TABLE growth_attempt ADD COLUMN IF NOT EXISTS sweeps INTEGER NOT NULL DEFAULT 0;
+-- Times the gap check came back `deferred` (3 ⇒ `deferred_out`).
+ALTER TABLE growth_attempt ADD COLUMN IF NOT EXISTS deferrals INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS growth_attempt_gap ON growth_attempt (gap_id);
+CREATE INDEX IF NOT EXISTS growth_attempt_state ON growth_attempt (state);
+
+CREATE TABLE IF NOT EXISTS growth_book (
+  book_id        INTEGER PRIMARY KEY,
+  origin         TEXT NOT NULL REFERENCES book_origin(origin),
+  gap_id         BIGINT REFERENCES gap(id) ON DELETE SET NULL,
+  attempt_id     BIGINT REFERENCES growth_attempt(id) ON DELETE SET NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  completed_day  DATE NOT NULL,
+  mind_phase     TEXT NOT NULL DEFAULT 'pending' REFERENCES mind_phase(phase)
+);
+CREATE INDEX IF NOT EXISTS growth_book_completed_day ON growth_book (completed_day);
+
+CREATE TABLE IF NOT EXISTS growth_author_skip (
+  key         TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  reason      TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS growth_state (
+  id             INTEGER PRIMARY KEY CHECK (id = 1),
+  cycles         INTEGER NOT NULL DEFAULT 0,
+  last_invented  INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO growth_state (id) VALUES (1) ON CONFLICT DO NOTHING;
+
+-- The number each growth_cycle job got, by job id: a job resumed after a
+-- failure (POST /jobs/{id}/resume) runs the cycle again and must keep its
+-- number, not take the next one (which would also move the inventor's
+-- cadence). Cycles from before this table have no row and need none.
+CREATE TABLE IF NOT EXISTS growth_cycle_number (
+  cycle_id    TEXT PRIMARY KEY,
+  number      INTEGER NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS growth_llm_call (
+  cycle_id  TEXT NOT NULL,
+  role      TEXT NOT NULL REFERENCES llm_role(role),
+  calls     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (cycle_id, role)
+);
+
+-- Growth loop (Fase 3: tuning). Additive; schema_version stays '5.0'.
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS tune_min_net_wins INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS tune_judge_calls INTEGER NOT NULL DEFAULT 15;
+
+CREATE TABLE IF NOT EXISTS search_config_origin (origin TEXT PRIMARY KEY);
+INSERT INTO search_config_origin (origin) VALUES ('env'), ('growth'), ('user') ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS search_config (
+  version       INTEGER PRIMARY KEY,
+  params        JSONB NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  origin        TEXT NOT NULL REFERENCES search_config_origin(origin),
+  active        BOOLEAN NOT NULL DEFAULT false,
+  measures      JSONB NOT NULL DEFAULT '{}',
+  activated_at  TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS search_config_one_active ON search_config (active) WHERE active;
+
+-- No FK: the history of a search does not depend on the configuration table.
+ALTER TABLE search_log ADD COLUMN IF NOT EXISTS config_version INTEGER;
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS tune_attempts INTEGER NOT NULL DEFAULT 0;
+-- The search_config version the tune stage last rechecked the gap under to a
+-- decision (closed or open); NULL: never. No FK, like `config_version`.
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS rechecked_config INTEGER;
+-- When the gap's last book attempt and last tune were counted: a missing gap
+-- is stuck only after a tune that ran after its last book.
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS last_book_at TIMESTAMPTZ;
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS last_tune_at TIMESTAMPTZ;
+-- The (active version, local day) of the last tune attempt counted: at most
+-- one per gap per pair.
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS tune_counted_config INTEGER;
+ALTER TABLE gap ADD COLUMN IF NOT EXISTS tune_counted_day DATE;
+
+-- Growth loop (Fase 4: proposals, diary, inheritance). Additive; schema_version stays '5.0'.
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS writer_provider TEXT NOT NULL DEFAULT '';
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS writer_model TEXT NOT NULL DEFAULT '';
+
+-- An inherited growth book never counts against a day's limit: no completed day.
+ALTER TABLE growth_book ALTER COLUMN completed_day DROP NOT NULL;
+ALTER TABLE growth_book ADD COLUMN IF NOT EXISTS inherited_from TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS growth_event_kind (kind TEXT PRIMARY KEY);
+INSERT INTO growth_event_kind (kind) VALUES ('gap_opened'), ('gap_reopened'), ('gap_diagnosed'),
+  ('book_chosen'), ('ingest_launched'), ('ingest_finished'), ('gap_closed'), ('gap_stuck'),
+  ('tune_accepted'), ('tune_rejected'), ('concept_route'), ('improvement_written'),
+  ('improvement_drafted'), ('budget_exhausted'), ('mind_phase'), ('gap_analysed')
+ON CONFLICT DO NOTHING;
+
+-- The diary outlives the gaps and books it names: no foreign keys there.
+CREATE TABLE IF NOT EXISTS growth_event (
+  id            BIGSERIAL PRIMARY KEY,
+  cycle_job_id  TEXT NOT NULL DEFAULT '',
+  ts            TIMESTAMPTZ NOT NULL DEFAULT now(),
+  kind          TEXT NOT NULL REFERENCES growth_event_kind(kind),
+  gap_id        BIGINT,
+  book_id       INTEGER,
+  data          JSONB NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS growth_event_cycle ON growth_event (cycle_job_id, id);
+CREATE INDEX IF NOT EXISTS growth_event_gap ON growth_event (gap_id, id);
+
+CREATE TABLE IF NOT EXISTS improvement_kind (kind TEXT PRIMARY KEY);
+INSERT INTO improvement_kind (kind) VALUES ('parsing'), ('chunking'), ('retrieval'), ('annotation'), ('other')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS improvement_status (status TEXT PRIMARY KEY);
+INSERT INTO improvement_status (status) VALUES ('open'), ('accepted'), ('dismissed'), ('done')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS improvement (
+  id              BIGSERIAL PRIMARY KEY,
+  gap_id          BIGINT REFERENCES gap(id) ON DELETE SET NULL,
+  book_id         INTEGER,
+  kind            TEXT NOT NULL REFERENCES improvement_kind(kind),
+  title           TEXT NOT NULL,
+  evidence        JSONB NOT NULL DEFAULT '{}',
+  diagnosis       TEXT NOT NULL DEFAULT '',
+  suggestion      TEXT NOT NULL DEFAULT '',
+  status          TEXT NOT NULL DEFAULT 'open' REFERENCES improvement_status(status),
+  note            TEXT NOT NULL DEFAULT '',
+  drafted         BOOLEAN NOT NULL DEFAULT false,
+  prompt_version  TEXT NOT NULL DEFAULT '',
+  provider        TEXT NOT NULL DEFAULT '',
+  model           TEXT NOT NULL DEFAULT '',
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Drafts the writer refused (not quota): `undrafted` serves these rows last.
+ALTER TABLE improvement ADD COLUMN IF NOT EXISTS draft_failures INTEGER NOT NULL DEFAULT 0;
+-- One proposal per gap, one per (book, kind): the cycle writes them idempotently.
+CREATE UNIQUE INDEX IF NOT EXISTS improvement_one_per_gap ON improvement (gap_id) WHERE gap_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS improvement_one_per_book_kind ON improvement (book_id, kind) WHERE book_id IS NOT NULL;
+
+-- The mind of every book (not only the growth's). Additive; schema_version stays '5.0'.
+-- `book_mind` is the one source of a book's mind phase: `growth_book.mind_phase`
+-- stays as a column, no longer read or written. `acervo infra start` seeds a row
+-- for every completed book; the ingest writes one when it completes a book.
+CREATE TABLE IF NOT EXISTS book_mind (
+  book_id     INTEGER PRIMARY KEY REFERENCES book(id) ON DELETE CASCADE,
+  phase       TEXT NOT NULL REFERENCES mind_phase(phase),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- The time box of one growth_mind run, in minutes; 0 is no limit.
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS mind_max_minutes INTEGER NOT NULL DEFAULT 240;
+-- The judge calls one gap_analysis run may spend.
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS analysis_llm_calls INTEGER NOT NULL DEFAULT 40;
+
+-- The daily gap analysis (`gap_analysis` job): which search paths serve each
+-- gap's questions, per stage of the gap's latest book. Additive. No foreign
+-- key to `gap`: the analysis outlives the gap, like the diary.
+CREATE TABLE IF NOT EXISTS analysis_stage (stage TEXT PRIMARY KEY);
+INSERT INTO analysis_stage (stage) VALUES ('baseline'), ('after_ingest'), ('after_mind')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS gap_analysis (
+  id              BIGSERIAL PRIMARY KEY,
+  job_id          TEXT NOT NULL,
+  gap_id          BIGINT NOT NULL,
+  stage           TEXT NOT NULL REFERENCES analysis_stage(stage),
+  fingerprint     TEXT NOT NULL,
+  config_version  INTEGER,
+  books           JSONB NOT NULL DEFAULT '[]',
+  summary         JSONB NOT NULL DEFAULT '{}',
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS gap_analysis_gap ON gap_analysis (gap_id, id);
+
+-- One row per (analysis, question, path). `rank` is the first relevant
+-- passage in the path's top 8 (NULL: none); `unknown` says none was found
+-- but some passage was still unjudged; `unavailable` (with `unknown`) that the
+-- path could not be measured (its mind strategy failed); `deep_rank` (dense
+-- only) is the first relevant passage in the 150-long capture.
+CREATE TABLE IF NOT EXISTS gap_analysis_path (
+  analysis_id     BIGINT NOT NULL REFERENCES gap_analysis(id) ON DELETE CASCADE,
+  question        TEXT NOT NULL,
+  question_norm   TEXT NOT NULL,
+  path            TEXT NOT NULL,
+  rank            INTEGER,
+  unknown         BOOLEAN NOT NULL DEFAULT false,
+  unavailable     BOOLEAN NOT NULL DEFAULT false,
+  deep_rank       INTEGER,
+  empty           BOOLEAN NOT NULL DEFAULT false,
+  took_ms         INTEGER NOT NULL DEFAULT 0,
+  top             JSONB NOT NULL DEFAULT '[]',
+  causes          JSONB NOT NULL DEFAULT '[]',
+  PRIMARY KEY (analysis_id, question_norm, path)
+);
 
 CREATE TABLE IF NOT EXISTS schema_version (
   version     TEXT PRIMARY KEY,

@@ -15,92 +15,48 @@ be.
 Why a directory rather than one file: coverage becomes a property of what
 exists instead of a list somebody has to remember to update. `covered_books()`
 is what lets a report name the ingested books nothing is measuring.
+
+The books the growth loop brought in have their generated gold in a second
+directory, per acervo version (`settings().growth_gold_dir`), outside the
+repository; without an explicit `directory` both are read.
 """
 from __future__ import annotations
 
-import json
-from dataclasses import dataclass
 from pathlib import Path
+
+from domain.evaluation.gold import KINDS, GoldBook, GoldError
+from infrastructure.config.settings import settings
+from infrastructure.evaluation.gold_files import load_gold
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOKS = ROOT / "tests" / "gold" / "books"
 
-KINDS: dict[str, str] = {
-    "phrase": "an exact string from the corpus",
-    "phrase_stopword": "an exact string a stopword filter would gut",
-    "rare_term": "a single low-frequency token",
-    "spelling_drift": (
-        "asked in today's orthography against a corpus printed in the old one "
-        "— the modern form does NOT occur in any fragment"
-    ),
-    "thematic_native": (
-        "asked about meaning, in the language the target book is written in"
-    ),
-    "thematic_cross": "asked about meaning, in the other language",
-}
+Book = GoldBook
 
 
-class GoldError(ValueError):
-    """The gold set on disk is malformed in a way that would corrupt a score."""
+def load_by_book(directory: Path | None = None) -> dict[int, Book]:
+    """Every book file, keyed by book id, validated.
+
+    `directory` given: that directory alone. Without it, the hand-written
+    `BOOKS` plus the growth books' directory of this acervo version, when it
+    exists.
+    """
+    if directory is not None:
+        return load_gold([directory])
+    return load_gold([BOOKS], (settings().growth_gold_dir,))
 
 
-@dataclass(frozen=True)
-class Book:
-    id: int
-    title: str
-    language: str
-    note: str
-    queries: tuple[dict, ...]
-
-
-def load_by_book(directory: Path = BOOKS) -> dict[int, Book]:
-    """Every book file, keyed by book id, validated."""
-    if not directory.is_dir():
-        raise GoldError(f"gold directory does not exist: {directory}")
-    books: dict[int, Book] = {}
-    seen: dict[str, int] = {}
-
-    for path in sorted(directory.glob("*.json")):
-        if not path.stem.isdigit():
-            raise GoldError(
-                f"{path.name}: a gold file is named after its book id")
-        book_id = int(path.stem)
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        if payload.get("book") != book_id:
-            raise GoldError(
-                f"{path.name}: declares book {payload.get('book')!r} but is "
-                f"named for {book_id}")
-        for query in payload["queries"]:
-            if query["kind"] not in KINDS:
-                raise GoldError(
-                    f"{path.name}: {query['id']} has unknown kind "
-                    f"{query['kind']!r}")
-            if query["id"] in seen:
-                raise GoldError(
-                    f"id {query['id']!r} is used by book {seen[query['id']]} "
-                    f"and book {book_id} — the second silently drops the first")
-            seen[query["id"]] = book_id
-        books[book_id] = Book(
-            id=book_id,
-            title=payload["title"],
-            language=payload["language"],
-            note=payload.get("note", ""),
-            queries=tuple(payload["queries"]),
-        )
-    return books
-
-
-def load_all(directory: Path = BOOKS) -> list[dict]:
+def load_all(directory: Path | None = None) -> list[dict]:
     """Every question, ordered by book id and then by position in its file."""
     books = load_by_book(directory)
     return [query for book_id in sorted(books) for query in books[book_id].queries]
 
 
-def load_required(directory: Path = BOOKS) -> list[dict]:
+def load_required(directory: Path | None = None) -> list[dict]:
     """Evaluation must never report success over an empty gold set."""
     queries = load_all(directory)
     if not queries:
-        raise GoldError(f"gold directory contains no questions: {directory}")
+        raise GoldError(f"gold directory contains no questions: {directory or BOOKS}")
     return queries
 
 
@@ -117,5 +73,5 @@ def covered(books: dict[int, Book]) -> set[int]:
     return {book_id for book_id, book in books.items() if book.queries}
 
 
-def covered_books(directory: Path = BOOKS) -> set[int]:
+def covered_books(directory: Path | None = None) -> set[int]:
     return covered(load_by_book(directory))
