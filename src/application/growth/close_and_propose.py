@@ -37,7 +37,7 @@ from application.retrieval.active_config import ActiveSearchConfig
 from domain.growth.improvements import Improvement
 from domain.growth.ports import GapStore, ImprovementWriter, RelevanceJudge
 from shared.contracts.progress import NullProgress, ProgressReporter
-from shared.exceptions import AnnotatorUnavailable, JobCancelled
+from shared.exceptions import AnnotatorUnavailable, JobCancelled, QuotaExhausted
 
 log = logging.getLogger(__name__)
 
@@ -119,6 +119,7 @@ class CloseAndPropose:
             except AnnotatorUnavailable as exc:
                 # V4: the reruns stop; the rows are still written, no draft.
                 out["unavailable"] = str(exc) or type(exc).__name__
+                _quota(exc, out)
                 return False
             except Exception as exc:                              # noqa: BLE001
                 log.warning("rechecking gap %s failed: %s", g.id, exc, exc_info=True)
@@ -166,7 +167,18 @@ class CloseAndPropose:
             raise
         except AnnotatorUnavailable as exc:
             out["unavailable"] = str(exc) or type(exc).__name__
+            _quota(exc, out)
             return exc.partial or {"drafted": [], "failed": 0}
         except Exception as exc:                                  # noqa: BLE001
             log.warning("drafting the proposals failed: %s", exc, exc_info=True)
             return {"drafted": [], "failed": 0}
+
+
+def _quota(exc: AnnotatorUnavailable, out: dict) -> None:
+    """A quota stop is marked (`quota`), with the moment the provider said the
+    quota comes back (`quota_resets_at`) when it said one: the cycle raises
+    its own `QuotaExhausted` from these and the job keeps the time."""
+    if isinstance(exc, QuotaExhausted):
+        out["quota"] = True
+        if exc.resets_at:
+            out["quota_resets_at"] = exc.resets_at

@@ -2,6 +2,8 @@
 case's progress. Nothing else — the use cases are unchanged."""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from domain.jobs.job import Job, JobKind, JobState
 from presentation.api.handlers import build_handlers
 
@@ -31,6 +33,9 @@ class FakeContainer:
         self.growth_followup = Recorder(result={"attempt": 3})
         self.growth_books = _NoGrowthBooks()
         self.growth_diary = _DiaryRecorder()
+        # `growth_mind` reads its time box from the settings at the start.
+        self.growth_settings = SimpleNamespace(
+            get=lambda: SimpleNamespace(mind_max_minutes=240))
         self.annotate_book_inline = Recorder(result={"failed": 0})
         self.relate_book_inline = Recorder(result={"failed": 0})
         self.resolve_concepts = Recorder(result={"merged_vector": 0})
@@ -129,7 +134,7 @@ def test_every_kind_has_a_handler() -> None:
                            JobKind.RELATE_BACKFILL, JobKind.PROJECT_MIND,
                            JobKind.GROWTH_CYCLE, JobKind.GROWTH_FOLLOWUP,
                            JobKind.GROWTH_MIND, JobKind.TUNE_SEARCH,
-                           JobKind.INHERIT_BOOKS}
+                           JobKind.INHERIT_BOOKS, JobKind.GAP_ANALYSIS}
 
 
 def test_the_inherit_handler_passes_the_version_and_its_job_id() -> None:

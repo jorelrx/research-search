@@ -32,6 +32,10 @@ class GrowthSettings:
     tune_judge_calls: int = 15
     writer_provider: str = ""
     writer_model: str = ""
+    # The time box of one `growth_mind` run, in minutes; 0 is no limit.
+    mind_max_minutes: int = 240
+    # The judge calls one `gap_analysis` run may spend.
+    analysis_llm_calls: int = 40
 
     def validate(self, providers: tuple[str, ...]) -> list[str]:
         errors: list[str] = []
@@ -62,6 +66,12 @@ class GrowthSettings:
         if not 0 <= self.tune_judge_calls <= 100:
             errors.append(
                 f"tune_judge_calls must be between 0 and 100, got {self.tune_judge_calls}")
+        if not 0 <= self.mind_max_minutes <= 1440:
+            errors.append(
+                f"mind_max_minutes must be between 0 and 1440, got {self.mind_max_minutes}")
+        if not 0 <= self.analysis_llm_calls <= 1000:
+            errors.append(
+                f"analysis_llm_calls must be between 0 and 1000, got {self.analysis_llm_calls}")
         for field in ("judge_provider", "librarian_provider", "inventor_provider", "writer_provider"):
             value = getattr(self, field)
             if value and value not in providers:

@@ -25,7 +25,7 @@ _VERDICTS = ("answered", "weak", "empty")
 #: Job states past which nothing more will happen. Mirrors
 #: `domain.jobs.job.TERMINAL_STATES` — the agent imports nothing from
 #: `src/`, so the two lists are kept in step by hand.
-_TERMINAL_JOB_STATES = ("completed", "failed", "cancelled")
+_TERMINAL_JOB_STATES = ("completed", "failed", "cancelled", "quota_exhausted")
 
 #: Ingestion cycles the agent spends on one question before writing it off.
 #: A cycle is one round of "ingest something, then ask again"; the first
@@ -433,7 +433,7 @@ class Toolbox:
         book_id = self._ingest_jobs.get(job_id)
         if book_id is None:
             return
-        if job_state in ("failed", "cancelled"):
+        if job_state in ("failed", "cancelled", "quota_exhausted"):
             self._failed_ingests.add(book_id)
             return
         if job_state != "completed":

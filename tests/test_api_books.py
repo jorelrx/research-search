@@ -31,7 +31,8 @@ def _catalogue() -> dict:
     return {"shelves": ["Harvard Classics"], "subjects": ["Ethics", "Stoics"],
             "languages": ["en"], "summaries": ["A short summary."],
             "formats": {"text/html": "https://example.org/2680.html"},
-            "editors": ["Some Editor"], "fragments": 184}
+            "editors": ["Some Editor"], "fragments": 184,
+            "mind_phase": "annotated"}
 
 
 _EMPTY_CATALOGUE = {"shelves": [], "subjects": [], "languages": [],
@@ -101,6 +102,11 @@ def test_books_report_how_many_fragments_each_holds(client) -> None:
     every listing said `null` for a book with 184 fragments."""
     assert client.get("/books").json()["books"][0]["fragments"] == 184
     assert client.get("/books/2680").json()["fragments"] == 184
+
+
+def test_books_carry_the_mind_phase(client) -> None:
+    assert client.get("/books").json()["books"][0]["mind_phase"] == "annotated"
+    assert client.get("/books/2680").json()["mind_phase"] == "annotated"
 
 
 def test_book_detail_carries_the_catalogue(client) -> None:

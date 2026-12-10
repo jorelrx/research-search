@@ -15,6 +15,7 @@ from typing import Callable
 from domain.growth.records import PASSAGE_VERDICTS, SEARCH_VERDICTS, PassageToJudge
 from infrastructure.llm.base import (
     ChatModel, LLMAuthError, LLMError, LLMUsageLimitError, Message,
+    unavailable,
 )
 from shared.exceptions import AnnotatorUnavailable
 
@@ -100,7 +101,7 @@ class LLMRelevanceJudge:
             completion = self._resolve().complete(
                 messages, schema=JUDGEMENT_SCHEMA)
         except (LLMUsageLimitError, LLMAuthError) as exc:
-            raise AnnotatorUnavailable(str(exc)) from exc
+            raise unavailable(exc, "judge") from exc
         try:
             data = json.loads(completion.text)
             verdict = str(data["verdict"])

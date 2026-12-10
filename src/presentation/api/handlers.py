@@ -16,7 +16,10 @@ module in the first place.
 from __future__ import annotations
 
 import copy
+import time
+from collections.abc import Callable
 
+from application.growth.budget import LlmBudget
 from application.growth.grow_mind import GrowMind
 from domain.growth.diary import followup_events, mind_events
 from domain.jobs.job import Job, JobKind
@@ -273,9 +276,11 @@ def build_handlers(container) -> dict:
         through `_DetailOnly`: `ResolveConcepts` opens two stages of its own,
         and the others plan theirs, none of which belong on this panel. The
         diary gets one event per phase a book moved into in this run, also
-        when quota or a cancellation stops it: those phases are written."""
+        when quota or a cancellation stops it: those phases are written.
+        The time box is `mind_max_minutes` as read at the job's start."""
         inner = _DetailOnly(progress)
         moved: dict[str, list[int]] = {}
+        deadline = _deadline(container.growth_settings.get().mind_max_minutes)
         try:
             return GrowMind(
                 books=container.growth_books,
@@ -284,7 +289,7 @@ def build_handlers(container) -> dict:
                 relate=_with_progress(container.relate_book_inline, inner),
                 project=_with_progress(container.project_mind_inline, inner),
                 ingested=container.book_ids,
-                progress=progress, moved=moved)()
+                progress=progress, moved=moved, deadline=deadline)()
         finally:
             container.growth_diary.write(job.params.get("cycle_id", ""), mind_events, moved)
 
@@ -292,6 +297,18 @@ def build_handlers(container) -> dict:
         """The manual tune (`POST /search/config/tune`): one stage of its own;
         the job id keys its LLM budget and names the run."""
         return _with_progress(container.tune_search_job, progress)(job.id)
+
+    def gap_analysis(job: Job, progress: JobProgress) -> dict:
+        """The day's gap analysis (spec 6.4): `AnalyseGaps` owns the job's
+        three stages (the claim sync inside reports to this job too). The job
+        id keys its LLM budget (`analysis_llm_calls`, role `judge`), names its
+        `analysis` searches and its diary; the judge and the questions per gap
+        are the growth settings' as read at the job's start."""
+        gs = container.growth_settings.get()
+        budget = LlmBudget(container.growth_ledger, job.id, gs.analysis_llm_calls)
+        return _with_progress(container.analyse_gaps, progress)(
+            container.judge_factory(gs), budget, max_questions=gs.diagnose_questions,
+            job_id=job.id)
 
     def inherit_books(job: Job, progress: JobProgress) -> dict:
         """`POST /admin/inherit`: one ingest per book the source version holds
@@ -314,7 +331,16 @@ def build_handlers(container) -> dict:
             JobKind.GROWTH_FOLLOWUP: growth_followup,
             JobKind.GROWTH_MIND: growth_mind,
             JobKind.TUNE_SEARCH: tune_search,
+            JobKind.GAP_ANALYSIS: gap_analysis,
             JobKind.INHERIT_BOOKS: inherit_books}
+
+
+def _deadline(minutes: int) -> Callable[[], bool]:
+    """True once `minutes` have passed since this call; 0 is no limit."""
+    if minutes <= 0:
+        return lambda: False
+    start = time.monotonic()
+    return lambda: time.monotonic() - start >= minutes * 60
 
 
 def _with_progress(use_case, progress):

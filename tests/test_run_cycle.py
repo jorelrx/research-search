@@ -13,7 +13,7 @@ from domain.growth.diary import GrowthEvent
 from domain.growth.settings import GrowthSettings
 from domain.jobs.job import JobKind, JobState
 from shared.contracts.progress import NullProgress
-from shared.exceptions import AnnotatorUnavailable, JobCancelled
+from shared.exceptions import AnnotatorUnavailable, JobCancelled, QuotaExhausted
 
 NOW = datetime(2026, 11, 28, 3, 0)
 
@@ -200,11 +200,17 @@ class FakeJobs:
 
     def list_jobs(self, limit=50, *, state=None, kind=None, book_id=None):
         self.queries.append((limit, state, kind))
-        return ["queued-mind"] if self.queued_mind else []
+        return ["queued-mind"] if self.queued_mind and kind == JobKind.GROWTH_MIND else []
 
     def enqueue(self, kind, book_id, params):
         self.enqueued.append((kind, book_id, params))
-        return "mind-1"
+        return "mind-1" if kind == JobKind.GROWTH_MIND else "analysis-1"
+
+
+def _followers(cycle_id="j9"):
+    """What every cycle queues last: the day's analysis, then the mind."""
+    return [(JobKind.GAP_ANALYSIS, None, {"cycle_id": cycle_id}),
+            (JobKind.GROWTH_MIND, None, {"cycle_id": cycle_id})]
 
 
 class FakeStore:
@@ -281,6 +287,7 @@ def test_the_cycle_runs_seven_stages_in_order():
         "tune": {"ran": True, "stuck": [], "closed": [], "tune": TUNED},
         "close": CLOSED,
         "budget": {"limit": 80, "used": 4},
+        "analysis_job_id": "analysis-1",
         "mind_job_id": "mind-1",
     }
     assert progress.notes == []
@@ -375,7 +382,7 @@ def test_budget_exhausted_in_the_judge_skips_the_rest_and_still_enqueues_the_min
     assert progress.calls[-6:] == [("begin_stage", "2/7 judge sample"), ("end_stage",),
                                    ("begin_stage", "6/7 tune"), ("end_stage",),
                                    ("begin_stage", "7/7 close and propose"), ("end_stage",)]
-    assert cycle.jobs.enqueued == [(JobKind.GROWTH_MIND, None, {"cycle_id": "j9"})]
+    assert cycle.jobs.enqueued == _followers()
     assert result["mind_job_id"] == "mind-1"
 
 
@@ -400,7 +407,7 @@ def test_budget_exhausted_in_the_grow_stage_runs_the_tune_without_judging():
     assert tune_gs.tune_judge_calls == 0 and tune_gs.tune_min_net_wins == 4
     assert gs.tune_judge_calls == 15                     # the settings are untouched
     assert result["note"] == "budget exhausted" and result["tune"]["ran"] is True
-    assert cycle.jobs.enqueued == [(JobKind.GROWTH_MIND, None, {"cycle_id": "j9"})]
+    assert cycle.jobs.enqueued == _followers()
     assert result["mind_job_id"] == "mind-1"
 
 
@@ -471,8 +478,9 @@ def test_the_reserve_left_by_the_diagnosis_serves_a_user_gap():
 def test_a_queued_growth_mind_is_not_enqueued_twice():
     cycle, _ = _cycle(queued_mind=True)
     result = cycle(cycle_id="j9")
-    assert cycle.jobs.queries == [(1, JobState.QUEUED, JobKind.GROWTH_MIND)]
-    assert cycle.jobs.enqueued == []
+    assert cycle.jobs.queries == [(1, JobState.QUEUED, JobKind.GAP_ANALYSIS),
+                                  (1, JobState.QUEUED, JobKind.GROWTH_MIND)]
+    assert cycle.jobs.enqueued == _followers()[:1]
     assert "mind_job_id" not in result
 
 
@@ -559,7 +567,7 @@ def test_an_exhausted_budget_still_runs_close_and_propose():
     assert result["close"] == CLOSED
     assert result["note"] == "budget exhausted"
     assert ("j9", [GrowthEvent("budget_exhausted", data={"stage": "judge"})]) in events.saved
-    assert cycle.jobs.enqueued == [(JobKind.GROWTH_MIND, None, {"cycle_id": "j9"})]
+    assert cycle.jobs.enqueued == _followers()
 
 
 def test_an_exhausted_close_and_propose_notes_it_once():
@@ -615,7 +623,7 @@ def test_quota_in_a_stage_seven_rerun_writes_the_diary_the_budget_and_the_mind_t
     assert events.saved == [("j9", [GrowthEvent("gap_opened", gap_id=4)]),
                             ("j9", [GrowthEvent("gap_stuck", gap_id=6, data={"by": "tune"})]),
                             ("j9", [GrowthEvent("gap_closed", gap_id=4, data={"by": "rerun"})])]
-    assert cycle.jobs.enqueued == [(JobKind.GROWTH_MIND, None, {"cycle_id": "j9"})]
+    assert cycle.jobs.enqueued == _followers()
     assert raised.value.partial["budget"] == {"limit": GrowthSettings().max_llm_calls, "used": 0}
     assert raised.value.partial["mind_job_id"] == "mind-1"
 
@@ -666,4 +674,82 @@ def test_quota_in_the_drafts_writes_the_close_diary_and_the_mind_then_fails_the_
         "improvement_written", gap_id=6,
         data={"improvement_id": 9, "kind": "retrieval", "drafted": False})])
     # The mind is still queued, for the books the day brought in.
-    assert cycle.jobs.enqueued == [(JobKind.GROWTH_MIND, None, {"cycle_id": "j9"})]
+    assert cycle.jobs.enqueued == _followers()
+
+
+def test_a_stage_stopped_by_spent_quota_still_queues_the_analysis_and_the_mind():
+    """A quota stop is waiting, not a failure: the cycle's result so far is
+    the partial, with the budget and the note, and the day's followers queue."""
+    quota = QuotaExhausted("quota exhausted during judge", partial={"diagnoses": [[4, "missing"]]},
+                           role="judge")
+    events = FakeEvents()
+    cycle, _ = _cycle(events=events)
+    cycle.diagnose_gaps = FakeDiagnose(error=quota)
+    with pytest.raises(QuotaExhausted) as raised:
+        cycle(cycle_id="j9")
+    assert cycle.jobs.enqueued == _followers()
+    partial = raised.value.partial
+    assert partial["note"] == "quota exhausted"
+    assert partial["diagnose"] == {"diagnoses": [[4, "missing"]]}
+    assert partial["mind_job_id"] == "mind-1" and partial["analysis_job_id"] == "analysis-1"
+    assert "budget" in partial and "cycle" in partial
+
+
+def test_a_failing_enqueue_does_not_mask_the_quota_stop():
+    quota = QuotaExhausted("quota exhausted during judge", partial={"diagnoses": [[4, "missing"]]},
+                           role="judge")
+    cycle, _ = _cycle()
+    cycle.diagnose_gaps = FakeDiagnose(error=quota)
+
+    def boom(*_a, **_k):
+        raise RuntimeError("db down")
+    cycle.jobs.enqueue = boom
+    with pytest.raises(QuotaExhausted) as raised:
+        cycle(cycle_id="j9")
+    assert raised.value is quota and quota.partial["note"] == "quota exhausted"
+
+
+def test_quota_in_the_close_stage_raises_quota_exhausted_with_the_cycle_as_partial():
+    close = FakeClose(out={**CLOSED, "unavailable": "usage limit", "quota": True})
+    cycle, _ = _cycle(close=close)
+    with pytest.raises(QuotaExhausted, match="usage limit") as raised:
+        cycle(cycle_id="j9")
+    assert cycle.jobs.enqueued == _followers()
+    partial = raised.value.partial
+    assert partial["note"] == "quota exhausted" and partial["close"]["quota"] is True
+    assert partial["mind_job_id"] == "mind-1" and partial["analysis_job_id"] == "analysis-1"
+
+
+def test_quota_in_the_close_stage_keeps_the_moment_it_comes_back():
+    close = FakeClose(out={**CLOSED, "unavailable": "usage limit", "quota": True,
+                           "quota_resets_at": "2026-12-11T03:00:00Z"})
+    cycle, _ = _cycle(close=close)
+    with pytest.raises(QuotaExhausted) as raised:
+        cycle(cycle_id="j9")
+    assert raised.value.resets_at == "2026-12-11T03:00:00Z"
+
+
+def test_a_budget_that_cannot_be_read_never_replaces_the_stages_exception():
+    class BrokenLedger(FakeLedger):
+        def llm_used(self, cycle_id):
+            raise RuntimeError("postgres went away")
+
+    quota = QuotaExhausted("quota exhausted during judge", role="judge")
+    cycle, _ = _cycle(ledger=BrokenLedger())
+    cycle.diagnose_gaps = FakeDiagnose(error=quota)
+    with pytest.raises(QuotaExhausted) as raised:
+        cycle(cycle_id="j9")
+    assert raised.value is quota
+    assert quota.partial["budget"]["used"] == 0
+
+
+def test_an_unreadable_budget_never_masks_the_stage_seven_quota_stop():
+    class BrokenLedger(FakeLedger):
+        def llm_used(self, cycle_id):
+            raise RuntimeError("postgres went away")
+
+    close = FakeClose(out={**CLOSED, "unavailable": "usage limit", "quota": True})
+    cycle, _ = _cycle(close=close, ledger=BrokenLedger())
+    with pytest.raises(QuotaExhausted, match="usage limit") as raised:
+        cycle(cycle_id="j9")
+    assert raised.value.partial["budget"]["used"] == 0

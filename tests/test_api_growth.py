@@ -166,6 +166,26 @@ def test_patch_persists_the_tune_settings_and_rejects_out_of_range(client):
     assert len(settings.updates) == 1
 
 
+def test_patch_persists_the_mind_time_box_and_rejects_out_of_range(client):
+    http, settings, *_ = client
+    ok = http.patch("/growth/settings", json={"mind_max_minutes": 0})
+    assert ok.status_code == 200 and ok.json()["mind_max_minutes"] == 0
+    assert settings.updates == [{"mind_max_minutes": 0}]
+    bad = http.patch("/growth/settings", json={"mind_max_minutes": 1441})
+    assert bad.status_code == 422 and len(bad.json()["detail"]) == 1
+    assert len(settings.updates) == 1
+
+
+def test_patch_persists_the_analysis_budget_and_rejects_out_of_range(client):
+    http, settings, *_ = client
+    ok = http.patch("/growth/settings", json={"analysis_llm_calls": 0})
+    assert ok.status_code == 200 and ok.json()["analysis_llm_calls"] == 0
+    assert settings.updates == [{"analysis_llm_calls": 0}]
+    bad = http.patch("/growth/settings", json={"analysis_llm_calls": 1001})
+    assert bad.status_code == 422 and len(bad.json()["detail"]) == 1
+    assert len(settings.updates) == 1
+
+
 def test_run_enqueues_a_manual_cycle(client):
     http, _s, _g, jobs = client
     response = http.post("/growth/run")

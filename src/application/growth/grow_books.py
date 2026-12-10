@@ -112,7 +112,7 @@ class GrowBooks:
 
     def __call__(self, gs: GrowthSettings, librarian: Librarian, inventor: QuestionInventor,
                  judge: RelevanceJudge, budget: LlmBudget, cycle_number: int) -> dict:
-        out: dict = {"swept": 0, "rechecked": 0, "closed": [], "deferred_out": [],
+        out: dict = {"swept": 0, "resumed": 0, "rechecked": 0, "closed": [], "deferred_out": [],
                      "launched": [],
                      "no_candidate": [], "failed": 0, "citation": None,
                      "invented": None, "awaiting_tune": [],
@@ -158,6 +158,10 @@ class GrowBooks:
         """The sweep is counted before the enqueue: a crash in between still
         spends one, so the bound holds."""
         for attempt in self.books.orphans():
+            if self.launch.resume_followup(attempt):
+                # Quota stopped it, not a loss: resumed in place, no sweep spent.
+                out["resumed"] += 1
+                continue
             if attempt.sweeps >= MAX_SWEEPS:
                 self.books.finish_attempt(attempt.id, "error",
                                           f"{FOLLOWUP_LOST} {MAX_SWEEPS} times")

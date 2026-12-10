@@ -13,7 +13,7 @@ import queue
 from fastapi import APIRouter, HTTPException, Request, Response
 from sse_starlette.sse import EventSourceResponse
 
-from domain.jobs.job import TERMINAL_STATES, Job, JobKind, JobState
+from domain.jobs.job import RESUMABLE_STATES, TERMINAL_STATES, Job, JobKind, JobState
 from presentation.api.deps import get_container, get_jobs, get_registry
 from presentation.api.schemas.jobs import JobListOut, JobOut
 
@@ -76,7 +76,7 @@ def cancel_job(request: Request, job_id: str, response: Response) -> dict:
     return {"job_id": job_id, "state": job.state, "cancel_requested": True}
 
 
-_RESUMABLE = (JobState.FAILED, JobState.CANCELLED)
+_RESUMABLE = RESUMABLE_STATES
 
 
 def _attempt_state(request: Request, attempt_id: int) -> str | None:
@@ -105,7 +105,7 @@ def _settled_growth_ingest(request: Request, job: Job) -> str | None:
 
 @router.post("/jobs/{job_id}/resume", status_code=202)
 def resume_job(request: Request, job_id: str) -> dict:
-    """A failed or cancelled job back in the queue — the same id, kind,
+    """A failed, cancelled or quota-stopped job back in the queue — the same id, kind,
     book and params. The work resumes from what was written, as after a
     restart (`requeue_running`): annotation skips what is annotated, the
     relation skips judged pairs, `growth_mind` goes on from each book's
@@ -129,7 +129,7 @@ def resume_job(request: Request, job_id: str) -> dict:
         state = current.state if current is not None else job.state
         raise HTTPException(
             status_code=409,
-            detail=f"job {job_id} is {state}; only failed or cancelled jobs resume")
+            detail=f"job {job_id} is {state}; only failed, cancelled or quota-stopped jobs resume")
     return {"job_id": job_id, "state": JobState.QUEUED,
             "events": f"/jobs/{job_id}/events"}
 

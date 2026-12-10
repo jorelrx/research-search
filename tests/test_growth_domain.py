@@ -75,3 +75,15 @@ def test_a_passage_is_named_by_book_and_path_like_a_fragment():
     assert passage_key(2680, "2.1.p3") == fragment.key == "2680:2.1.p3"
     assert PassageToJudge(2680, "2.1.p3", "T", "x").key == "2680:2.1.p3"
     assert split_passage_key("2680:2.1.p3") == (2680, "2.1.p3")
+
+
+def test_mind_max_minutes_defaults_to_four_hours_and_zero_means_no_limit():
+    assert GrowthSettings().mind_max_minutes == 240
+    assert GrowthSettings(mind_max_minutes=0).validate(("codex",)) == []
+    assert GrowthSettings(mind_max_minutes=1440).validate(("codex",)) == []
+
+
+@pytest.mark.parametrize("minutes", [-1, 1441])
+def test_mind_max_minutes_outside_its_range_is_an_error(minutes):
+    errors = GrowthSettings(mind_max_minutes=minutes).validate(("codex",))
+    assert errors == [f"mind_max_minutes must be between 0 and 1440, got {minutes}"]

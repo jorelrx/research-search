@@ -3,12 +3,15 @@ and `growth_mind` owns the job's panel while the use cases inside stay hidden.
 The followup and the mind write their diaries under the cycle that queued them."""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from application.growth.diary import GrowthDiary
 from application.growth.grow_mind import STAGES as MIND_STAGES
 from domain.growth.diary import GrowthEvent
 from domain.jobs.job import Job, JobKind, JobState
+from presentation.api import handlers
 from presentation.api.handlers import build_handlers
 from shared.exceptions import AnnotatorUnavailable, JobCancelled
 
@@ -72,6 +75,9 @@ class Container:
         self.project_mind_inline = Recorder({"Claim": 3}, plan=["1/1 project"])
         self.tune_search_job = Recorder({"ran": True})
         self.book_ids = lambda: [11]
+        self.mind_max_minutes = 240
+        self.growth_settings = SimpleNamespace(
+            get=lambda: SimpleNamespace(mind_max_minutes=self.mind_max_minutes))
 
 
 class Progress:
@@ -178,7 +184,8 @@ def test_a_followup_stopped_without_a_partial_writes_no_diary():
 
 def test_the_mind_handler_writes_the_mind_phases():
     """Only the phases this run moved: 12 was already annotated, so it gets
-    `related` and `projected`, never a second `annotated`."""
+    `related` and `projected`, never a second `annotated`; 11 is annotated
+    after them."""
     container, progress = Container(), Progress()
     container.growth_books = FakeGrowthBooks([(11, "pending"), (12, "annotated")])
     container.book_ids = lambda: [11, 12]
@@ -187,9 +194,47 @@ def test_the_mind_handler_writes_the_mind_phases():
     [(cycle_id, events)] = container.events.saved
     assert cycle_id == "c7"
     assert [(e.book_id, e.data["phase"]) for e in events] == [
-        (11, "annotated"), (11, "related"), (12, "related"),
-        (11, "projected"), (12, "projected")]
+        (11, "annotated"), (12, "related"), (12, "projected")]
     assert {e.kind for e in events} == {"mind_phase"}
+
+
+class FakeClock:
+    """A monotonic clock that moves an hour on every reading."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        self.now += 3600.0
+        return self.now
+
+
+def test_the_mind_handler_boxes_the_run_with_mind_max_minutes(monkeypatch):
+    """The deadline comes from the settings read at the job's start: with 90
+    minutes and a clock that moves an hour per reading, the first book is
+    annotated and the second is left for the next run."""
+    clock = FakeClock()
+    monkeypatch.setattr(handlers, "time", clock)
+    container, progress = Container(), Progress()
+    container.mind_max_minutes = 90
+    container.growth_books = FakeGrowthBooks([(11, "pending"), (12, "pending")])
+    container.book_ids = lambda: [11, 12]
+    result = build_handlers(container)[JobKind.GROWTH_MIND](
+        _job(JobKind.GROWTH_MIND, {"cycle_id": "c7"}), progress)
+    assert container.annotate_book_inline.calls == [((11,), {})]
+    assert result["time_box"] is True
+
+
+def test_zero_mind_max_minutes_is_no_limit(monkeypatch):
+    monkeypatch.setattr(handlers, "time", FakeClock())
+    container, progress = Container(), Progress()
+    container.mind_max_minutes = 0
+    container.growth_books = FakeGrowthBooks([(11, "pending"), (12, "pending")])
+    container.book_ids = lambda: [11, 12]
+    result = build_handlers(container)[JobKind.GROWTH_MIND](
+        _job(JobKind.GROWTH_MIND, {"cycle_id": "c7"}), progress)
+    assert container.annotate_book_inline.calls == [((11,), {}), ((12,), {})]
+    assert "time_box" not in result
 
 
 class StopsAt:
@@ -227,12 +272,14 @@ def test_a_mind_run_that_moved_nothing_writes_no_diary():
 
 def test_the_mind_handler_hides_the_inner_stages():
     container, progress = Container(), Progress()
+    container.growth_books = FakeGrowthBooks([(11, "annotated"), (12, "pending")])
+    container.book_ids = lambda: [11, 12]
     result = build_handlers(container)[JobKind.GROWTH_MIND](_job(JobKind.GROWTH_MIND),
                                                             progress)
     # The resolver (and the others) planned stages of their own: none reached the job.
     assert progress.stages == list(MIND_STAGES)
     assert progress.begun == list(MIND_STAGES)
-    assert container.annotate_book_inline.calls == [((11,), {})]
+    assert container.annotate_book_inline.calls == [((12,), {})]
     assert container.resolve_concepts.calls == [((), {})]
     assert container.relate_book_inline.calls == [((11,), {})]
     assert container.project_mind_inline.calls == [((), {})]
@@ -241,5 +288,22 @@ def test_the_mind_handler_hides_the_inner_stages():
         (reporter,) = use_case.reporters
         assert reporter is not progress and reporter is not None
     assert container.growth_books.phases == [
-        (11, "annotated"), (11, "related"), (11, "projected")]
+        (11, "related"), (11, "projected"), (12, "annotated")]
     assert result["projected"] == [11]
+
+
+def test_the_gap_analysis_handler_runs_with_its_own_budget_and_the_judge():
+    container, progress = Container(), Progress()
+    container.analyse_gaps = Recorder({"analysed": [7]})
+    container.growth_ledger = object()
+    container.judge_factory = lambda gs: ("judge", gs.judge_provider)
+    container.growth_settings = SimpleNamespace(get=lambda: SimpleNamespace(
+        analysis_llm_calls=9, diagnose_questions=2, judge_provider="codex"))
+    job = Job(id="j9", kind=JobKind.GAP_ANALYSIS, state=JobState.RUNNING, params={})
+    result = build_handlers(container)[JobKind.GAP_ANALYSIS](job, progress)
+    assert result == {"analysed": [7]}
+    ((judge, budget), kwargs), = container.analyse_gaps.calls
+    assert judge == ("judge", "codex") and kwargs == {"max_questions": 2, "job_id": "j9"}
+    assert (budget.ledger, budget.cycle_id, budget.limit) == (container.growth_ledger, "j9", 9)
+    assert container.analyse_gaps.reporters == [progress]
+    assert container.analyse_gaps.progress is None         # the container's instance

@@ -14,6 +14,7 @@ from domain.annotation.drafts import (
 )
 from infrastructure.llm.base import (
     ChatModel, LLMAuthError, LLMError, LLMUsageLimitError, Message,
+    unavailable,
 )
 from shared.exceptions import AnnotatorUnavailable
 
@@ -166,7 +167,7 @@ class LLMAnnotator:
         try:
             completion = self._resolve().complete(messages, schema=ANNOTATION_SCHEMA)
         except (LLMUsageLimitError, LLMAuthError) as exc:
-            raise AnnotatorUnavailable(str(exc)) from exc
+            raise unavailable(exc, "annotate") from exc
         try:
             return _parse(completion.text)
         except (KeyError, TypeError, AttributeError) as exc:

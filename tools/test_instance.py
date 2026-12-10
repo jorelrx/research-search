@@ -51,7 +51,8 @@ def _down() -> None:
         admin.execute(pgsql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
             pgsql.Identifier(s.postgres_database)))
     qd = client()
-    for name in (s.fragments_collection, s.books_collection, s.concepts_collection):
+    for name in (s.fragments_collection, s.books_collection, s.concepts_collection,
+                 s.claims_collection):
         if qd.collection_exists(name):
             qd.delete_collection(name)
     try:

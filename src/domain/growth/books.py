@@ -137,6 +137,7 @@ def failed_attempt_state(job_state: str | None, error: str) -> str:
 # cancellation, an ingest that never finished, a followup lost too often.
 INGEST_CANCELLED = "ingest cancelled"
 INGEST_UNFINISHED = "ingest did not finish"
+INGEST_QUOTA = "ingest stopped by quota"
 FOLLOWUP_LOST = "followup lost"
 
 # An ingest that failed transiently on this many distinct days (any gaps):
@@ -147,7 +148,7 @@ MAX_TRANSIENT_ERRORS = 3
 
 def ingest_failure(error: str) -> bool:
     """Whether an `error` attempt ended because its ingest job failed."""
-    return error not in (INGEST_CANCELLED, INGEST_UNFINISHED) \
+    return error not in (INGEST_CANCELLED, INGEST_UNFINISHED, INGEST_QUOTA) \
         and not error.startswith(FOLLOWUP_LOST)
 
 

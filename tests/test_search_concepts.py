@@ -148,3 +148,15 @@ def test_min_score_and_limit_reach_the_index() -> None:
     assert index.calls[0] == (DENSE, 20, 0.6, 0)
     assert embedder.queries == ["duração"]
     assert [c["id"] for c in concepts] == [1, 2, 3, 4, 5]
+
+
+def test_a_precomputed_dense_vector_is_used_instead_of_encoding() -> None:
+    embedder, index = FakeEmbedder(), FakeIndex(pages={0: [(7, 0.8)]})
+    concepts, warnings = _search(FakeLexicon(), index, embedder)("liberdade", 10,
+                                                                 dense=[0.3] * 4)
+    assert embedder.queries == []
+    assert index.calls[0][0] == [0.3] * 4
+    assert [c["id"] for c in concepts] == [7] and warnings == []
+    # Without one, the query is encoded as before.
+    _search(FakeLexicon(), FakeIndex(), embedder)("liberdade", 10)
+    assert embedder.queries == ["liberdade"]

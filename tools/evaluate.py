@@ -15,6 +15,7 @@ path, not a reimplementation of it.
     python tools/evaluate.py --rerank       # also the cross-encoder configs
     python tools/evaluate.py --refresh      # re-query the stores
     python tools/evaluate.py --config active   # under a stored search_config
+    python tools/evaluate.py --mind         # also the paths through the mind
 
 Without `--config` every replay runs under the process settings. With it, the
 weights, `rrf_k`, sparse floor and `rerank_candidates` of that `search_config`
@@ -26,6 +27,16 @@ Needs the acervo up (`acervo infra start`) with the books the gold set names.
 The cache carries the fingerprint of the corpus it was captured from, so
 ingesting or re-chunking a book invalidates it on its own — `--refresh` is for
 forcing a re-capture the fingerprint would not have asked for.
+
+`--mind` also captures the two paths through the mind (`concept`, `claim`,
+spec 6.3) and measures each alone and each added to the production list. They
+are out of `KNOWN_STRATEGIES`, so no `search_config` can name them; this is
+where they are measured. Their rankings depend on the annotation and on the
+claim index rather than on the fragments, so the cache keeps a second
+fingerprint for them (`mind_fingerprint`): annotating, resolving concepts or
+syncing the claim index re-captures the questions on the next `--mind` run.
+A mind strategy that fails while capturing (the claim index not synced yet)
+warns and measures as empty, and nothing of it is cached.
 """
 from __future__ import annotations
 
@@ -102,6 +113,21 @@ RERANK_CONFIGS = [
      "rerank": True, "rerank_floor": False, "weaker_than": "all+rerank"},
 ]
 
+# The paths through the mind (`--mind`): captured only when asked for.
+MIND_STRATEGIES = ("concept", "claim")
+
+
+def mind_configs(production: str) -> list[dict]:
+    """Each mind path alone, and each added to the production list.
+
+    Built at run time because the production list is the settings' (or the
+    `--config` version's). Being supersets, the added ones join the
+    degradation table against the production configuration on their own."""
+    shipped = [name.strip() for name in production.split(",") if name.strip()]
+    return ([{"name": name, "strategies": [name]} for name in MIND_STRATEGIES]
+            + [{"name": "+".join([*shipped, name]), "strategies": [*shipped, name]}
+               for name in MIND_STRATEGIES])
+
 
 # --------------------------------------------------------------------------
 # phase 0 — is the cache still about the corpus we have?
@@ -133,14 +159,40 @@ def corpus_fingerprint() -> dict[str, dict]:
                 for book_id, count, checksum, updated in cursor.fetchall()}
 
 
-def reusable(cache: dict, corpus: dict, queries: list[dict]) -> dict:
+def mind_fingerprint() -> dict:
+    """What the mind rankings were captured from: the claims and concepts in
+    Postgres, and the points of the claim index."""
+    from infrastructure.persistence.postgres.connection import connect
+    from infrastructure.persistence.qdrant.client import client
+
+    with connect() as conn:
+        claims, last_claim = conn.execute(
+            "SELECT count(*), coalesce(max(id), 0) FROM claim").fetchone()
+        concepts, last_concept = conn.execute(
+            "SELECT count(*), coalesce(max(id), 0) FROM concept").fetchone()
+        merges = conn.execute("SELECT count(*) FROM concept_merge").fetchone()[0]
+    collection = settings().claims_collection
+    try:
+        points = client().count(collection, exact=True).count
+    except Exception:                                              # noqa: BLE001
+        points = None
+    return {"claims": claims, "last_claim": last_claim, "concepts": concepts,
+            "last_concept": last_concept, "merges": merges, "claim_points": points}
+
+
+def reusable(cache: dict, corpus: dict, queries: list[dict],
+             mind: dict | None = None) -> dict:
     """The cached rankings still worth replaying, by question id.
 
     A capture is reusable only if it saw this corpus and this exact wording;
     anything else gets queried again. Per entry rather than all-or-nothing, so
     adding a question to the gold set costs one capture, not forty-eight.
+    With `mind` (the `--mind` run's `mind_fingerprint`), an entry must also
+    hold the mind rankings, captured against that same mind.
     """
     if cache.get("corpus") != corpus:
+        return {}
+    if mind is not None and cache.get("mind") != mind:
         return {}
     entries = cache.get("questions", {})
     return {
@@ -148,6 +200,8 @@ def reusable(cache: dict, corpus: dict, queries: list[dict]) -> dict:
         for entry in queries
         if entry["id"] in entries
         and entries[entry["id"]]["question"] == entry["question"]
+        and (mind is None
+             or all(name in entries[entry["id"]]["rankings"] for name in MIND_STRATEGIES))
     }
 
 
@@ -155,7 +209,38 @@ def reusable(cache: dict, corpus: dict, queries: list[dict]) -> dict:
 # phase 1 — query the stores once per question
 # --------------------------------------------------------------------------
 
-def capture(queries: list[dict]) -> dict:
+def mind_strategies(model) -> list:
+    """The `concept` and `claim` adapters, over the same model."""
+    from presentation.strategies import build_mind_strategies
+    return build_mind_strategies(model)
+
+
+class _Guarded:
+    """A mind strategy whose failure costs its own ranking, not the run.
+
+    `capture` queries the strategies directly (no `SearchAcervo` to turn an
+    exception into a warning), and a claim index not synced yet must not stop
+    the measure of the others. A failure is remembered, so the caller drops
+    this strategy's rankings instead of caching an empty one as real."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.name = inner.name
+        self.failed: str | None = None
+
+    def execute(self, query, filters, limit):
+        try:
+            return self.inner.execute(query, filters, limit)
+        except Exception as error:                                 # noqa: BLE001
+            if self.failed is None:
+                self.failed = str(error).strip().splitlines()[0] if str(error).strip() \
+                    else type(error).__name__
+                print(f"  {self.name}: failed ({self.failed}) — measured as empty, "
+                      "not cached", flush=True)
+            return []
+
+
+def capture(queries: list[dict], mind: bool = False) -> dict:
     from infrastructure.embeddings.bge_m3 import BgeM3
     from infrastructure.persistence.postgres.repositories.lexical_strategy import (
         LexicalStrategy,
@@ -167,10 +252,16 @@ def capture(queries: list[dict]) -> dict:
     # floor 0.0: the ablation needs the ranking the floor would have hidden,
     # and re-applies it per configuration below.
     strategies = [DenseStrategy(), SparseStrategy(min_top_score=0.0), LexicalStrategy()]
-    return _replay.capture(
+    guarded = [_Guarded(strategy) for strategy in mind_strategies(model)] if mind else []
+    captured = _replay.capture(
         [(entry["id"], entry["question"]) for entry in queries],
-        strategies, PrepareQuery(model), CAPTURE_LIMIT,
+        strategies + guarded, PrepareQuery(model), CAPTURE_LIMIT,
         on_question=lambda i, n, qid: print(f"  [{i:>2}/{n}] {qid}", flush=True))
+    for strategy in guarded:
+        if strategy.failed is not None:
+            for rankings in captured.values():
+                rankings.pop(strategy.name, None)
+    return captured
 
 
 # --------------------------------------------------------------------------
@@ -330,6 +421,9 @@ def main() -> int:
     parser.add_argument("--config", default=None, metavar="active|VERSION",
                         help="replay under this stored search_config version "
                              "instead of the settings")
+    parser.add_argument("--mind", action="store_true",
+                        help="also capture and evaluate the paths through the mind "
+                             "(concept, claim), alone and added to production")
     args = parser.parse_args()
 
     try:
@@ -354,7 +448,8 @@ def main() -> int:
           f"{sum(entry['count'] for entry in corpus.values())} indexable fragments")
     cache = (json.loads(captured_path.read_text(encoding="utf-8"))
              if captured_path.exists() else {})
-    kept = {} if args.refresh else reusable(cache, corpus, queries)
+    mind = mind_fingerprint() if args.mind else None
+    kept = {} if args.refresh else reusable(cache, corpus, queries, mind)
     pending = [entry for entry in queries if entry["id"] not in kept]
 
     if kept:
@@ -365,15 +460,21 @@ def main() -> int:
     if pending:
         print(f"capturing {len(pending)} question(s) from the stores "
               "(loads BGE-M3, a few minutes)")
-        captured = {**kept, **capture(pending)}
-        captured_path.write_text(json.dumps({
+        captured = {**kept, **(capture(pending, mind=True) if args.mind
+                                else capture(pending))}
+        stored = {
             "corpus": corpus,
             "questions": {
                 entry["id"]: {"question": entry["question"],
                               "rankings": captured[entry["id"]]}
                 for entry in queries
             },
-        }), encoding="utf-8")
+        }
+        # The mind rankings a run without `--mind` kept were captured against
+        # the cache's mind fingerprint; it travels with them.
+        if args.mind or "mind" in cache:
+            stored["mind"] = mind if args.mind else cache["mind"]
+        captured_path.write_text(json.dumps(stored), encoding="utf-8")
     else:
         captured = kept
 
@@ -382,6 +483,8 @@ def main() -> int:
     if args.rerank:
         reranker = CachingReranker(CACHE / "rerank.json")
         configs += RERANK_CONFIGS
+    if args.mind:
+        configs += mind_configs(production)
 
     print(f"\nevaluating {len(configs)} configurations over {len(queries)} questions")
     results = evaluate(configs, queries, captured, reranker)

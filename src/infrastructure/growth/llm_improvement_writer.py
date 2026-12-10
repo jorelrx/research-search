@@ -13,6 +13,7 @@ from typing import Callable
 from domain.growth.improvements import MAX_DRAFT_CHARS, cites_a_file
 from infrastructure.llm.base import (
     ChatModel, LLMAuthError, LLMError, LLMUsageLimitError, Message,
+    unavailable,
 )
 from shared.exceptions import AnnotatorUnavailable
 
@@ -81,7 +82,7 @@ class LLMImprovementWriter:
                 [Message("system", SYSTEM_PROMPT), Message("user", user)],
                 schema=DRAFT_SCHEMA)
         except (LLMUsageLimitError, LLMAuthError) as exc:
-            raise AnnotatorUnavailable(str(exc)) from exc
+            raise unavailable(exc, "writer") from exc
         try:
             reply = json.loads(completion.text)
             diagnosis, suggestion = reply["diagnosis"], reply["suggestion"]

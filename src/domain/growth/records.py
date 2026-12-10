@@ -7,7 +7,7 @@ from datetime import datetime
 FEEDBACK_VERDICTS = ("useless", "partial", "useful")
 SEARCH_VERDICTS = ("served", "partial", "unserved")
 PASSAGE_VERDICTS = ("relevant", "partial", "irrelevant")
-SEARCH_ORIGINS = ("api", "backlog", "invented", "request", "rerun", "tune")
+SEARCH_ORIGINS = ("api", "backlog", "invented", "request", "rerun", "tune", "analysis")
 # The only origins that feed the judge's sample and the grouping: real questions.
 TRAFFIC_ORIGINS = ("api", "backlog")
 GAP_STATES = ("open", "diagnosed", "closed", "stuck")

@@ -165,7 +165,18 @@ class FakeLaunch:
     def __init__(self, events=None):
         self.calls = []
         self.followed = []
+        self.resumed = []
+        # Attempt ids whose followup quota stopped; resuming one succeeds once.
+        self.quota_stopped: set[int] = set()
         self.events = events if events is not None else []
+
+    def resume_followup(self, attempt):
+        if attempt.id not in self.quota_stopped:
+            return False
+        self.quota_stopped.discard(attempt.id)
+        self.events.append(("resume followup", attempt.id))
+        self.resumed.append(attempt.id)
+        return True
 
     def follow_again(self, attempt):
         self.events.append(("follow again", attempt.id))
@@ -569,7 +580,7 @@ def test_growth_books_whose_ingestion_is_not_completed_are_listed() -> None:
 def test_without_budget_exhaustion_there_is_no_flag() -> None:
     out = World(last_invented=10).grow(cycle_number=10)
     assert "budget_exhausted" not in out
-    assert set(out) == {"swept", "rechecked", "closed", "deferred_out", "launched",
+    assert set(out) == {"swept", "resumed", "rechecked", "closed", "deferred_out", "launched",
                         "no_candidate",
                         "failed", "citation", "invented", "awaiting_tune",
                         "incomplete_books"}
@@ -659,6 +670,24 @@ def test_an_orphan_attempt_gets_its_followup_again_before_any_check() -> None:
     assert order == sorted(order)
     assert out["swept"] == 1
     assert w.books.finished == []
+
+
+def test_a_quota_stopped_followup_is_resumed_without_spending_a_sweep() -> None:
+    w = World(orphans=[orphan(sweeps=MAX_SWEEPS)])
+    w.launch.quota_stopped.add(7)
+    out = w.grow()
+
+    assert w.launch.resumed == [7]
+    assert w.launch.followed == [] and w.books.swept == [] and w.books.finished == []
+    assert out["resumed"] == 1 and out["swept"] == 0
+
+
+def test_a_followup_already_resumed_by_someone_else_is_left_alone() -> None:
+    w = World(orphans=[orphan()])      # resume_followup returns False
+    out = w.grow()
+
+    # Not quota-stopped (or resumed first): the ordinary sweep rules apply.
+    assert w.launch.resumed == [] and out["resumed"] == 0
 
 
 def test_an_orphan_swept_three_times_ends_as_an_error() -> None:

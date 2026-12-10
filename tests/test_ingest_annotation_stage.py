@@ -77,3 +77,83 @@ def test_cancellation_in_stage_seven_propagates() -> None:
 
     with pytest.raises(JobCancelled):
         _build(cancelled)(book_id=1342)
+
+
+# --- on_completed: the book's mind row (book_mind) -------------------------
+
+
+def _with_mind(annotate, events=None):
+    calls: list[tuple[int, bool]] = []
+    ingest = _build(annotate, events=events)
+    ingest.on_completed = lambda book_id, clean: calls.append((book_id, clean))
+    return ingest, calls
+
+
+def test_on_completed_resets_the_mind_at_completed_then_says_annotated_when_clean() -> None:
+    """`pending` as soon as the book is `completed` (a restart in stages 6-7
+    requeues an ingest that skips), `annotated` once stage 7 left nothing failed."""
+    events: list = []
+    ingest = _build(lambda b: events.append(("annotate", b)) or {"failed": 0}, events=events)
+    ingest.on_completed = lambda book_id, clean: events.append(("mind", book_id, clean))
+    ingest(book_id=1342)
+    minds = [e for e in events if e[0] == "mind"]
+    assert minds == [("mind", 1342, False), ("mind", 1342, True)]
+    order = events.index
+    assert (order(("mark", "completed", "ok")) < order(("mind", 1342, False))
+            < order(("annotate", 1342)) < order(("mind", 1342, True)))
+
+
+@pytest.mark.parametrize("annotate, kwargs", [
+    (lambda b: {"annotated": 2, "failed": 1}, {}),        # failed fragments
+    (lambda b: {}, {"annotate": False}),                  # deferred to growth_mind
+    (None, {}),                                           # stage 7 not wired
+])
+def test_on_completed_says_pending_unless_the_annotation_was_clean(annotate, kwargs) -> None:
+    ingest, calls = _with_mind(annotate)
+    ingest(book_id=1342, **kwargs)
+    assert calls == [(1342, False)]
+
+
+def test_on_completed_says_pending_when_stage_seven_raised() -> None:
+    def boom(book_id):
+        raise AnnotatorUnavailable("quota")
+
+    ingest, calls = _with_mind(boom)
+    ingest(book_id=1342)
+    assert calls == [(1342, False)]
+
+
+@pytest.mark.parametrize("stage", ["graph", "annotate"])
+def test_a_cancellation_in_stages_six_or_seven_leaves_the_mind_reset(stage) -> None:
+    """The book is `completed` and its text written: without the row, a rerun
+    (a skip) would never give it one."""
+    def cancelled(book_id):
+        raise JobCancelled("cancelled")
+
+    ingest, calls = _with_mind(cancelled if stage == "annotate" else (lambda b: {"failed": 0}))
+    if stage == "graph":
+        ingest.link_echoes = cancelled
+    with pytest.raises(JobCancelled):
+        ingest(book_id=1342)
+    assert calls == [(1342, False)]
+
+
+def test_a_failing_on_completed_never_fails_the_ingest() -> None:
+    ingest = _build(lambda b: {"failed": 0})
+
+    def broken(book_id, clean):
+        raise RuntimeError("book_mind missing")
+
+    ingest.on_completed = broken
+    result = ingest(book_id=1342)
+    assert result["skipped"] is False and result["annotation"] == {"failed": 0}
+
+
+def test_a_skipped_book_does_not_touch_its_mind() -> None:
+    from types import SimpleNamespace
+
+    ingest, calls = _with_mind(lambda b: {"failed": 0})
+    ingest.state_reader = SimpleNamespace(state_of=lambda book_id: SimpleNamespace(
+        versions_match=lambda c, m: True, completed_with=lambda c, m: True))
+    assert ingest(book_id=1342)["skipped"] is True
+    assert calls == []

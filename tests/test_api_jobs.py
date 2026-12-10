@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from domain.jobs.job import Job, JobState
+from domain.jobs.job import RESUMABLE_STATES, Job, JobState
 from presentation.api.main import app
 from presentation.api.registry import JobRegistry
 
@@ -46,7 +46,7 @@ class FakeStore:
         if self.lose_resume_race:
             job.state = JobState.QUEUED            # another click got there first
             return None
-        if job is None or job.state not in (JobState.FAILED, JobState.CANCELLED):
+        if job is None or job.state not in RESUMABLE_STATES:
             return None
         self.resumed.append(job_id)
         job.state = JobState.QUEUED
@@ -184,6 +184,13 @@ def test_resume_requeues_a_failed_job(client, monkeypatch) -> None:
     assert response.status_code == 202
     assert response.json() == {"job_id": "j1", "state": "queued",
                                "events": "/jobs/j1/events"}
+    assert store.resumed == ["j1"]
+
+
+def test_resume_accepts_a_quota_stopped_job(client, monkeypatch) -> None:
+    store = FakeStore([_job("j1", state=JobState.QUOTA_EXHAUSTED)])
+    _install(monkeypatch, store)
+    assert client.post("/jobs/j1/resume").status_code == 202
     assert store.resumed == ["j1"]
 
 

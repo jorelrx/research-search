@@ -28,6 +28,7 @@ stage's diary and the budget and queues the mind, then fails the job with
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -49,7 +50,9 @@ from domain.growth.settings import GrowthSettings
 from domain.jobs.job import JobKind, JobState
 from domain.jobs.ports import JobStore
 from shared.contracts.progress import NullProgress, ProgressReporter
-from shared.exceptions import AnnotatorUnavailable, JobCancelled
+from shared.exceptions import AnnotatorUnavailable, JobCancelled, QuotaExhausted
+
+log = logging.getLogger(__name__)
 
 STAGES = ("1/7 import backlog", "2/7 judge sample", "3/7 group gaps", "4/7 diagnose",
           "5/7 grow", "6/7 tune", "7/7 close and propose")
@@ -137,8 +140,31 @@ class RunGrowthCycle:
                 # What the stage wrote before it stopped goes in the diary.
                 if exc.partial is not None:
                     self.diary.write(budget.cycle_id, stage_events, key, exc.partial)
+                    result[key] = exc.partial
+                result["budget"] = {"limit": budget.limit, "used": _used(budget)}
+                if isinstance(exc, QuotaExhausted):
+                    # A quota stop is waiting, not a failure: the day's
+                    # analysis and mind still queue (they stop at once too if
+                    # the quota is still out, at no cost) and the job's
+                    # result is the cycle so far.
+                    result["note"] = "quota exhausted"
+                    try:
+                        queue_followers()
+                    except Exception:                              # noqa: BLE001
+                        # An enqueue error must not mask the quota stop.
+                        log.warning("queueing the followers after a quota stop failed",
+                                    exc_info=True)
+                exc.partial = result
                 raise
             self.diary.write(budget.cycle_id, stage_events, key, result[key])
+
+        def queue_followers() -> None:
+            """The day's analysis, then the mind: FIFO runs the bounded
+            analysis first. Neither is queued twice."""
+            for kind, key in ((JobKind.GAP_ANALYSIS, "analysis_job_id"),
+                              (JobKind.GROWTH_MIND, "mind_job_id")):
+                if not self.jobs.list_jobs(1, state=JobState.QUEUED, kind=kind):
+                    result[key] = self.jobs.enqueue(kind, None, {"cycle_id": budget.cycle_id})
 
         def note_exhaustion(key: str) -> None:
             if result[key].get("budget_exhausted") and "note" not in result:
@@ -156,14 +182,16 @@ class RunGrowthCycle:
         note_exhaustion("tune")
         run_stage(STAGES[6], "close", close_stage)
         note_exhaustion("close")
-        result["budget"] = {"limit": budget.limit, "used": budget.used()}
-        if not self.jobs.list_jobs(1, state=JobState.QUEUED, kind=JobKind.GROWTH_MIND):
-            result["mind_job_id"] = self.jobs.enqueue(
-                JobKind.GROWTH_MIND, None, {"cycle_id": budget.cycle_id})
+        result["budget"] = {"limit": budget.limit, "used": _used(budget)}
+        queue_followers()
         if "unavailable" in result["close"]:
             # Quota in a rerun or while drafting (V4): the stage's diary, the
-            # budget and the mind are already in; the job fails now, with what
-            # was done kept (and carried as `partial`).
+            # budget, the analysis and the mind are already in; the job stops
+            # now, with what was done kept (and carried as `partial`).
+            if result["close"].get("quota"):
+                result["note"] = "quota exhausted"
+                raise QuotaExhausted(result["close"]["unavailable"], partial=result,
+                                     resets_at=result["close"].get("quota_resets_at", ""))
             raise AnnotatorUnavailable(result["close"]["unavailable"], partial=result)
         return result
 
@@ -174,3 +202,15 @@ class RunGrowthCycle:
             yield
         finally:
             self.progress.end_stage()
+
+
+def _used(budget: LlmBudget) -> int:
+    """The calls spent, for the result: a read that fails (the database a
+    stop came from, say) must not replace the stage's own exception, nor the
+    stage-7 quota stop raised after it. 0 when it could not be read, as in
+    `AnalyseGaps._used`."""
+    try:
+        return budget.used()
+    except Exception as exc:                                      # noqa: BLE001
+        log.warning("growth cycle: budget not read: %s", exc)
+        return 0

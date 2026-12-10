@@ -81,9 +81,44 @@ def _no_search_config_database(monkeypatch):
     monkeypatch.setattr(lifecycle, "SearchConfigRepository", _FakeSearchConfig)
 
 
+class _NoMinds:
+    def seed_minds(self):
+        return 0
+
+
+@pytest.fixture(autouse=True)
+def _no_mind_database(monkeypatch):
+    monkeypatch.setattr(lifecycle, "GrowthBookRepository", _NoMinds, raising=False)
+
+
 class _NoBackfill:
     def backfill_label_pt_keys(self):
         return 0
+
+
+def test_provision_seeds_a_mind_row_for_every_book_after_the_schema(monkeypatch) -> None:
+    applied: list[str] = []
+
+    class Minds:
+        def seed_minds(self):
+            applied.append("minds")
+            return 44
+
+    monkeypatch.setattr(lifecycle.schema, "ensure_database", lambda: False)
+    monkeypatch.setattr(lifecycle.schema, "apply_postgres_schema",
+                        lambda: applied.append("postgres"))
+    monkeypatch.setattr(lifecycle, "AnnotationRepository", _NoBackfill)
+    monkeypatch.setattr(lifecycle, "GrowthBookRepository", Minds, raising=False)
+    monkeypatch.setattr(lifecycle, "create_collections",
+                        lambda: applied.append("qdrant") or [])
+    monkeypatch.setattr(lifecycle, "neo4j_available", lambda: (False, "refused"))
+    progress = SpyProgress()
+
+    lifecycle.provision(progress=progress)
+
+    assert applied == ["postgres", "minds", "qdrant"]
+    notes = [c[1] for c in progress.calls if c[0] == "note"]
+    assert "book mind: seeded 44 books" in notes
 
 
 def test_provision_backfills_label_pt_keys_after_the_schema(monkeypatch) -> None:

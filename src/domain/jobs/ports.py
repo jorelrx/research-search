@@ -27,7 +27,8 @@ class JobStore(Protocol):
                error: str = "") -> None: ...
 
     def resume(self, job_id: str) -> Job | None:
-        """A failed or cancelled job back in the queue, same id; None otherwise."""
+        """A failed, cancelled or quota-stopped job back in the queue, same id;
+        None otherwise."""
 
     def request_cancel(self, job_id: str) -> None: ...
 

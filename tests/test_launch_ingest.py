@@ -17,6 +17,10 @@ class FakeJobs:
         self.enqueued.append((kind, book_id, params))
         return f"j{len(self.enqueued)}"
 
+    def resume(self, job_id):
+        self.resumed = getattr(self, "resumed", []) + [job_id]
+        return self.jobs[job_id]
+
 
 class FakeBooks:
     def __init__(self):
@@ -134,3 +138,17 @@ def test_follow_again_without_the_old_job_rebuilds_the_params_from_the_attempt()
     launch(jobs, books).follow_again(lost())
     assert jobs.enqueued == [("growth_followup", 11, {
         "ingest_job_id": "i7", "attempt_id": 7, "cycle_id": "c", "waits": 0, "chain": 0})]
+
+
+def test_resume_followup_resumes_a_quota_stopped_followup_in_place():
+    stopped = Job("f7", "growth_followup", "quota_exhausted", book_id=11)
+    jobs, books = FakeJobs([stopped]), FakeBooks()
+
+    assert launch(jobs, books).resume_followup(lost()) is True
+    assert jobs.resumed == ["f7"] and jobs.enqueued == [] and books.attached == []
+
+
+def test_resume_followup_leaves_other_states_and_missing_jobs_alone():
+    for jobs in (FakeJobs([Job("f7", "growth_followup", "cancelled", book_id=11)]), FakeJobs()):
+        assert launch(jobs, FakeBooks()).resume_followup(lost()) is False
+        assert getattr(jobs, "resumed", []) == []

@@ -13,6 +13,7 @@ from typing import Callable
 from domain.growth.gaps import normalise_question
 from infrastructure.llm.base import (
     ChatModel, LLMAuthError, LLMError, LLMUsageLimitError, Message,
+    unavailable,
 )
 from shared.exceptions import AnnotatorUnavailable
 
@@ -76,7 +77,7 @@ class LLMQuestionInventor:
                 [Message("system", SYSTEM_PROMPT), Message("user", user)],
                 schema=QUESTIONS_SCHEMA)
         except (LLMUsageLimitError, LLMAuthError) as exc:
-            raise AnnotatorUnavailable(str(exc)) from exc
+            raise unavailable(exc, "inventor") from exc
         try:
             raw = [str(q) for q in json.loads(completion.text)["questions"]]
         except (KeyError, TypeError, ValueError) as exc:

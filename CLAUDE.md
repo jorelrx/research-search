@@ -222,7 +222,7 @@ Recusa (saída 2) uma API de outra versão. n = 20: um tema vale 5 pp, margem
 do cross-encoder dentro do processo (ver "Rerank").
 
 **Instância de teste** — os testes live que **escrevem** rodam num acervo
-descartável, nunca num acervo real (a 1.1.0 de produção, a 1.2.0 de
+descartável, nunca num acervo real (a 1.1.1 de produção, a 1.2.0 de
 desenvolvimento):
 
 ```powershell
@@ -243,7 +243,7 @@ pula o teste quando `ACERVO_VERSION` não é `0.0.98`: os testes de
 live antigos que gravam (`test_annotation_repository_live.py`,
 `test_relation_repository_live.py`…) ainda não foram movidos para ela: gravam
 na versão do código, que desde 2026-11-28 é a 1.2.0 de desenvolvimento, nunca
-na 1.1.0 de produção.
+na 1.1.1 de produção.
 
 **`openapi.json`** é versionado e conferido por
 `tests/test_openapi_contract.py` (os campos do contrato com o forge e a
@@ -252,6 +252,48 @@ igualdade com `app.openapi()`). Depois de mudar uma rota ou um schema:
 ```powershell
 python -c "import json; from presentation.api.main import app; open('openapi.json','w',encoding='utf-8',newline='\n').write(json.dumps(app.openapi(), indent=2, ensure_ascii=False) + '\n')"
 ```
+
+## A fonte quando o Gutenberg está fora (`infrastructure/gutendex/catalog.py`)
+
+Desde ~2026-11-15 `gutenberg.org` responde 503 e `gutendex.com` não responde.
+`GutendexSource` continua pedindo aos dois primeiro; quando falham, os
+**espelhos do Gutenberg** e o **catálogo offline** respondem no lugar — mesmos
+ids, mesmo HTML, mesmo parser. Nada é configurado: é fallback automático.
+
+- **HTML.** Depois das URLs de sempre, `fetch_html_with_source` tenta
+  `mirror_html_urls(id)`: o zip gerado em `aleph.pglaf.org/cache/epub/` (o
+  único espelho que o tem) e depois `<dígitos>/<id>/<id>-h/<id>-h.htm` em
+  `mirrors.xmission.com`, `mirrorservice.org` e no próprio aleph. O `.htm`
+  é decodificado pelos bytes (`html_utils.decode_html`: charset declarado no
+  arquivo, senão UTF-8, senão cp1252), nunca por `resp.text`: os espelhos
+  mandam `text/html` sem charset, o `requests` lê como ISO-8859-1 e um livro
+  UTF-8 vira mojibake que passa no portão de cobertura (medido no 55752:
+  `não` 0 vezes, `Ã` 7851).
+- **Busca e metadado.** `search`/`discover` e `fetch_metadata` caem em
+  `PgCatalog` quando o Gutendex levanta `requests.RequestException`:
+  `pg_catalog.csv.gz` (5,6 MB, baixado uma vez para
+  `.cache_gutendex/catalog/`, fora do git, renovado depois de 30 dias; o aleph
+  é lento, o download mede ~70 s) lido em memória e respondido na
+  forma do Gutendex, com `"catalog": "pg_catalog.csv"` em cada linha.
+- **O que o catálogo não tem:** `download_count` (sempre 0: a lista do
+  bibliotecário ordena por termos e depois pelo menor id), `summaries`, e a
+  lista de formatos — toda linha `Text` é oferecida com um `text/html`
+  presumido, e um livro sem edição HTML só aparece como `HTML unavailable` no
+  ingest (tentativa `error`, transitória). A busca casa por **substring**,
+  sem acento nem caixa: toda palavra do termo em título e nomes; `topic`, a
+  frase em assuntos e estantes. Devolve as 32 linhas de menor id — para um
+  termo largo o corte é arbitrário, não por popularidade.
+- **Nada do catálogo é gravado nos caches do Gutendex** (`<id>.json`,
+  `queries/`): quando o Gutendex voltar, a resposta rica vence. O
+  `book.source_metadata` de um livro ingerido durante a queda fica com a linha
+  do catálogo. Uma busca que o Gutendex já respondeu (`queries/`) continua
+  vindo do cache dele durante a queda.
+- **Disjuntor.** Uma falha do Gutendex faz o processo ir direto ao catálogo
+  por 10 min (`GUTENDEX_RETRY_AFTER`). O JSON do Gutendex espera 15 s pela
+  conexão e 30 s pela resposta (`CONNECT_TIMEOUT`, `JSON_TIMEOUT`): medido em
+  2026-12-02, o gutendex.com aceitava a conexão e pendurava 113 s. Antes o
+  limite era 600 s por chamada. A cada 10 min uma chamada paga esses 30 s —
+  o `GET /discover` síncrono inclusive.
 
 ## Parsing (`domain/parsing` + `infrastructure/parsing`)
 
@@ -433,10 +475,11 @@ propriedade de etapa.
 
 `ingest`, `reindex`, `backfill`, `link`, `graph_rebuild`, `annotate`,
 `annotate_backfill`, `resolve_concepts`, `relate`, `relate_backfill`,
-`project_mind`, os quatro do crescimento — `growth_cycle` (o ciclo diário),
+`project_mind`, os cinco do crescimento — `growth_cycle` (o ciclo diário),
 `growth_followup` (o que vem depois de um ingest de crescimento),
-`growth_mind` (a mente dos livros que o crescimento trouxe) e `tune_search`
-(o ajuste da busca sob demanda, `POST /search/config/tune`), ver "O
+`growth_mind` (a mente de todo livro do acervo, `book_mind`), `tune_search`
+(o ajuste da busca sob demanda, `POST /search/config/tune`) e `gap_analysis`
+(a análise diária das lacunas), ver "O
 crescimento" — e `inherit_books` (um `ingest` por livro de outra versão,
 `POST /admin/inherit`, ver "A herança" em "O crescimento") rodam num único `JobWorker`, uma thread, um job
 por vez — ele compartilha o mesmo BGE-M3 com os handlers de busca, e o
@@ -500,17 +543,33 @@ próximo fragmento — é também o único ponto onde um `DELETE /jobs/{id}` num
 **running** surte efeito (a flag sobe na hora, 202, `cancel_requested: true`; o
 loop só percebe no próximo fragmento). `DELETE` num job **queued** o encerra na
 hora, sem flag (200, `state: cancelled`, nada chegou a rodar); num job já
-`JobState.TERMINAL` é 409 — não há mais o que parar.
+terminal (`TERMINAL_STATES`) é 409 — não há mais o que parar.
+
+**Parada por cota: o estado `quota_exhausted`** (terminal, em
+`TERMINAL_STATES`, `domain/jobs/job.py`). Só a cota de verdade chega a ele: `QuotaExhausted`
+(`shared/exceptions`, subclasse de `AnnotatorUnavailable`, com `role` e
+`resets_at`) só é levantada onde um `LLMUsageLimitError` é convertido
+(`infrastructure/llm/base.py::unavailable(exc, role)`, em todo adaptador
+LLM). Login vencido, provider mal configurado e as paradas por "3 seguidas"
+continuam `AnnotatorUnavailable` comum e terminam `failed`. O worker grava
+o `partial` da exceção como `result` — também num `failed` ou `cancelled`
+que tenha um (antes era jogado fora) — e, quando o 429 do Codex diz quando a
+cota volta (`resets_at`/`resets_in_seconds` do corpo, ou o cabeçalho
+`x-codex-*-reset-after-seconds` de uma janela em 100%), a mensagem e a chave
+`quota_resets_at` do resultado trazem a hora. Nada retoma sozinho, salvo o
+`growth_followup` (ver "O crescimento"); os jobs de LLM que estão na fila
+rodam como sempre e, com a cota ainda fora, param na primeira chamada.
 
 **Retomar** (`POST /jobs/{id}/resume`, `JobRepository.resume`): um job
-`failed` ou `cancelled` volta a `queued` **com o mesmo id** e os mesmos
+`failed`, `cancelled` ou `quota_exhausted` volta a `queued` **com o mesmo id** e os mesmos
 `kind`/`book_id`/`params` — o mesmo caminho do `requeue_running`, e seguro
 pelo mesmo motivo (o trabalho é retomável). Uma instrução só, condicionada ao
 estado no `WHERE`: dois cliques retomam uma vez, o segundo é 409. Zera
 `cancel_requested` (senão `advance()` pararia o job de novo no primeiro
 fragmento), limpa `error`/`result`/`started_at`/`finished_at` e acrescenta a
-`notes` `resumed after: <erro>` ou `resumed after cancel`. O retomado guarda
-o lugar da `created_at` original na FIFO. No `growth_cycle`/`tune_search` o
+`notes` `resumed after: <erro>`, `resumed after cancel` ou `resumed after
+quota`. O retomado guarda
+o lugar da `created_at` original na FIFO. No `growth_cycle`/`tune_search`/`gap_analysis` o
 id é a chave do orçamento, então o saldo continua; o número do ciclo é fixado
 por `cycle_id` (`growth_cycle_number`). `reindex` e `graph_rebuild` apagam
 antes de reconstruir: neles, retomar é refazer — e também num job lançado com
@@ -654,8 +713,15 @@ verificada contra o `fragment.text`.
   grafo: provider fora deixa o livro pesquisável e a anotação pendente
   (`result["annotation"] = "failed: …"`); `JobCancelled` sobe.
   `ANNOTATE_ON_INGEST=false` desliga a etapa (nota `annotation: not configured`).
+  O livro fica `pending` em `book_mind` ao marcar `completed` e passa a
+  `annotated` só depois de uma etapa 7 sem fragmento falhado; o resto da
+  mente é do `growth_mind`, para todo livro (ver "O crescimento"). Os jobs
+  `annotate`/`annotate_backfill`/`relate`/`project_mind` à mão **não** mexem
+  em `book_mind`: o `growth_mind` seguinte refaz o passo de graça (anotação
+  pela identidade, relação pela impressão).
 - **Cota.** Sem retry que gaste cota: `LLMAuthError`/`LLMUsageLimitError` viram
-  `AnnotatorUnavailable` e param o livro com o progresso já gravado; outra falha
+  `AnnotatorUnavailable` (o segundo, a `QuotaExhausted`: o job termina
+  `quota_exhausted`, ver "Jobs") e param o livro com o progresso já gravado; outra falha
   de um lote marca os fragmentos dele como `error` e segue; 3 lotes seguidos com
   falha também param — e um lote cuja resposta não nomeia nenhum fragmento dele
   conta como falha. Os contadores do run são gravados a cada lote
@@ -971,11 +1037,11 @@ chama modelo; juiz, bibliotecário, inventor e redator só rodam dentro de jobs.
   `GET /search`), `backlog` (a fila herdada), `invented` (pergunta do
   inventor), `request` (a descrição de um `POST /growth/requests`, buscada uma
   vez como linha de base), `rerun` (a re-execução que confere uma lacuna,
-  com `params.of` apontando para a busca original) e `tune` (o juízo do
-  ajuste da Fase 3, E-e). **Só `api` e `backlog`
+  com `params.of` apontando para a busca original), `tune` (o juízo do
+  ajuste da Fase 3, E-e) e `analysis` (o juízo da análise das lacunas). **Só `api` e `backlog`
   alimentam a amostra do juiz e o agrupamento** (`TRAFFIC_ORIGINS`,
-  `SearchLogRepository.to_judge`/`bad_unassigned`): as outras quatro são buscas
-  do próprio ciclo e nunca viram lacuna pelo agrupamento. Toda linha de
+  `SearchLogRepository.to_judge`/`bad_unassigned`): as outras cinco são buscas
+  dos próprios jobs e nunca viram lacuna pelo agrupamento. Toda linha de
   `search_log` grava também `config_version`, a versão de `search_config`
   sob a qual a busca rodou (`NULL` quando o leitor caiu nas settings).
 - **O que se grava por busca.** `RecordSearch` (`application/growth`) grava
@@ -1060,10 +1126,10 @@ chama modelo; juiz, bibliotecário, inventor e redator só rodam dentro de jobs.
   `{"cycle": n, "backlog": {imported, skipped, failed}, "judge": {judged,
   failed, served, partial, unserved}, "gaps": {assigned, created, opened,
   reopened}, "diagnose": {diagnosed, missing, misranked, failed, diagnoses,
-  reserved?}, "grow": {swept, rechecked, closed, deferred_out, launched,
+  reserved?}, "grow": {swept, resumed, rechecked, closed, deferred_out, launched,
   no_candidate, failed, citation, invented, awaiting_tune, incomplete_books},
   "tune": {...} (ver Fase 3), "close": {...} (ver Fase 4), "budget": {limit,
-  used}, "mind_job_id"}` (com a fila já importada, `backlog` é
+  used}, "analysis_job_id", "mind_job_id"}` (com a fila já importada, `backlog` é
   `{imported: 0, skipped: 0, already_imported: true}`; `opened`/`reopened`,
   `diagnoses` (`[[gap_id, diagnosis], …]`) e `closed` são os ids que o diário
   lê, P-k). **Uma etapa que não
@@ -1075,12 +1141,20 @@ chama modelo; juiz, bibliotecário, inventor e redator só rodam dentro de jobs.
   não começa reconferência (`budget.remaining() == 0`); a 7 grava as linhas de
   proposta (sem LLM) e o diário, e os reruns e o redator acham o orçamento
   vazio e não rodam (linhas `drafted=false`). O último
-  ato, com orçamento ou sem, é enfileirar um `growth_mind` — **`mind_job_id`
-  falta quando já havia um `growth_mind` na fila** (não se enfileira outro).
-  Uma exceção (cota, cancelamento) falha o job antes disso — salvo a cota
-  durante a redação das propostas: a etapa 7 termina com `unavailable`, o
-  ciclo grava o diário dela e enfileira o `growth_mind`, e **depois** falha o
-  job com `AnnotatorUnavailable`, com tudo o que foi feito gravado. A amostra do juiz
+  ato, com orçamento ou sem, é enfileirar os **seguidores**
+  (`queue_followers`): um `gap_analysis` e depois um `growth_mind` — na FIFO a
+  análise, de orçamento limitado, roda antes da mente, que não tem teto; cada
+  um só se não houver um igual na fila, e **`analysis_job_id`/`mind_job_id`
+  faltam quando já havia** (não se enfileira outro). **Parada por cota em
+  qualquer etapa** (`QuotaExhausted`): o ciclo grava o diário da etapa, o
+  `budget` e `"note": "quota exhausted"` no resultado, enfileira os
+  seguidores (um erro ao enfileirar vira log, nunca esconde a cota) e relança;
+  o job termina `quota_exhausted` com esse resultado parcial e é retomado
+  pelo painel ou pela rota. Cancelamento e outro `AnnotatorUnavailable`
+  (login, "3 seguidas") falham o job sem enfileirar nada — salvo durante a
+  etapa 7: ela termina com `unavailable`, o ciclo grava o diário dela e
+  enfileira os seguidores, e **depois** falha o job (`QuotaExhausted` se foi a
+  cota, `AnnotatorUnavailable` se não), com tudo o que foi feito gravado. A amostra do juiz
   é `min(judge_sample, max_llm_calls)`, das buscas `api`/`backlog` das
   últimas 24 h.
 - **Diagnóstico (`4/7 diagnose`, `DiagnoseGaps`).** Cada lacuna `open`: até
@@ -1158,7 +1232,16 @@ chama modelo; juiz, bibliotecário, inventor e redator só rodam dentro de jobs.
      mão ou falhado, `GrowthBooks.orphans`) ganha um `growth_followup` novo
      com os params do perdido (`LaunchIngest.follow_again`), no máximo
      `MAX_SWEEPS = 3` vezes (`growth_attempt.sweeps`), depois termina `error`
-     (`followup lost 3 times`); o resultado conta `swept`. Depois, toda
+     (`followup lost 3 times`); o resultado conta `swept`. **Um followup
+     parado por cota não é perdido:** é retomado pelo mesmo id
+     (`LaunchIngest.resume_followup`, `JobStore.resume`), sem followup novo e
+     sem contar em `sweeps` (conta em `resumed`) — a única retomada
+     automática; um segundo resume (o do painel) é 409, então nunca há dois
+     followups para uma tentativa. Todo ciclo que o acha parado o retoma, sem
+     olhar a hora de volta (sem custo: com a cota fora ele para na primeira
+     chamada).
+     Um ingest que terminou `quota_exhausted` é, para o followup, falha
+     transitória (`error`, `ingest stopped by quota`, sem cadeia). Depois, toda
      tentativa `completed` com `checked = false` é conferida de novo antes de
      escolher livro; lacuna ainda aberta depois disso continua `open`, mesmo
      em `max_book_attempts` (só a etapa 6 faz `stuck`); **lacuna cuja conferência foi adiada de novo não
@@ -1284,19 +1367,54 @@ chama modelo; juiz, bibliotecário, inventor e redator só rodam dentro de jobs.
   `unserved` viram lacuna** (`gap.origin = 'invented'`), que segue o caminho
   normal (diagnóstico, depois livro).
 - **`growth_mind`** (`GrowMind`, `application/growth/grow_mind.py`, quatro
-  etapas: `1/4 annotate`, `2/4 resolve concepts`, `3/4 relate`, `4/4 project
-  mind`). Os livros de `growth_book` com a mente incompleta, na ordem: anota
-  cada `pending`, resolve conceitos **uma vez** para o lote, relaciona cada
-  um, projeta o grafo **uma vez**. `mind_phase` anda `pending → annotated →
-  related → projected` e é gravada assim que alcançada: parar por cota mantém
-  o feito e o próximo run retoma (a anotação retoma pela própria identidade).
-  Livro com fragmentos falhados fica `pending` (e com pares falhados na
+  etapas: `1/4 resolve concepts`, `2/4 relate`, `3/4 project mind`, `4/4
+  annotate`) — a mente de **todo livro** `completed` do acervo, não só dos que
+  o crescimento trouxe (spec `docs/superpowers/specs/2026-12-10-analise-de-lacunas-e-mente-completa-design.md`,
+  6.2). A fase de cada livro mora em **`book_mind(book_id, phase, updated_at)`**,
+  a única fonte (`growth_book.mind_phase` fica, sem ser lida nem escrita, salvo
+  uma vez pela semeadura). Ela anda `pending → annotated → related →
+  projected` e é gravada assim que alcançada. **Ordem de um run**, para que uma
+  parada por cota no meio da anotação nunca deixe livros parados em
+  `annotated`: primeiro termina o que está perto — resolve conceitos **uma
+  vez** se há livro `annotated`, relaciona cada `annotated`, projeta o grafo
+  **uma vez** se há `related` —, por último anota os `pending`, na ordem de
+  `GrowthBooks.mind_pending()`: livros do crescimento primeiro, depois pelos
+  fragmentos que **faltam** anotar — elegíveis (a regra do `AnnotateBook`)
+  sem linha `ok` na versão atual do prompt —, do menor para o maior.
+  **Um run não leva mais um livro `pending` a `projected`**: o anotado hoje é
+  terminado pelo run seguinte (numa versão com o relógio parado, herdados e
+  livros de crescimento ficam em `annotated` até outro `growth_mind`). **A
+  janela de tempo** (`mind_max_minutes`, padrão 240, 0 = sem limite, lida no
+  começo do job) é conferida **entre livros**, nos laços de relacionar e de
+  anotar, nunca no meio de um: um livro grande pode passar do tempo. Vencida,
+  o run para ali — nada mais é projetado nem anotado —, devolve `"time_box":
+  true` e termina `completed`; as quatro etapas abrem e fecham assim mesmo.
+  Resultado: `annotated` (os livros que a etapa de relacionar leu), `related`
+  (os que a projeção leu), `projected`, `moved` (o que o diário lê; os
+  anotados neste run estão em `moved["annotated"]`), `failed`, `missing`. Livro com fragmentos falhados fica `pending` (e com pares falhados na
   relação, `annotated`), com a contagem em `failed` (`{book_id: "3 fragments
-  failed"}`); Neo4j fora deixa os livros `related`. Livro de `growth_book`
-  que não está mais no acervo (removido à mão) é pulado e listado em
-  `missing`. `AnnotatorUnavailable` e `JobCancelled` sobem; outro erro vai
-  para `failed`. Sem teto próprio de orçamento. Livro do usuário já chega
-  `annotated` (a etapa 7 do ingest dele rodou).
+  failed"}`); Neo4j fora deixa os livros `related`. `mind_pending` só lê
+  livros com `book_mind` e ingestão `completed` (os dois caem em cascata com
+  o livro), então `missing` fica quase sempre vazio. `AnnotatorUnavailable`
+  (e a `QuotaExhausted`, que termina o job `quota_exhausted`) sobe com o
+  feito em `partial`, `JobCancelled` sobe sem nada (o handler guarda o
+  `moved` para o diário); outro erro vai para `failed`. Sem teto
+  próprio de orçamento LLM.
+  - **Quem grava `book_mind`.** `acervo infra start` (`provision()`,
+    `GrowthBookRepository.seed_minds()`) insere todo livro com ingestão
+    `completed` que falta, com a fase de `growth_book` quando existe, senão
+    `pending` (nota `book mind: seeded N books`); `pending` para um livro já
+    anotado é barato — a anotação pula pela identidade, a relação pela
+    impressão. O `IngestBook` chama `on_completed` (no container,
+    `growth_books.mind_ingested`) **duas vezes**: `(id, False)` ao marcar
+    `completed` (→ `pending`, sempre: todo ingest que não pulou reescreveu o
+    texto) e `(id, True)` depois de uma etapa 7 sem fragmento falhado (→
+    `annotated`) — assim um restart nas etapas 6–7, que faz o ingest
+    re-enfileirado pular, não deixa livro sem linha. Falha do callback vira
+    log, nunca falha o ingest; um `skip` não chama. `record_book` (o
+    followup, a herança) só escreve se o livro já está em `book` e só move
+    uma linha `pending`. Livro do usuário já chega `annotated` (a etapa 7 do
+    ingest dele rodou).
 - **Orçamento por ciclo, persistido** (R7, D-a, D-b). Um contador só,
   `max_llm_calls`, chaveado pelo id do job do ciclo em `growth_llm_call(cycle_id,
   role, calls)`, `role ∈ judge|librarian|inventor|writer` (vocabulário
@@ -1337,7 +1455,7 @@ continua com o seu número e o saldo do seu orçamento. Ordem de consumo: o juiz
 - **Decisões deste plano** (D-a…D-j, texto inteiro no plano): D-a orçamento
   persistido por ciclo em `growth_llm_call`; D-b esgotar não é exceção, a
   etapa devolve `budget_exhausted` e o ciclo ainda enfileira o
-  `growth_mind`; D-c sem candidato gasta uma tentativa (`no_candidate`); D-d
+  `growth_mind` (hoje, os dois seguidores); D-c sem candidato gasta uma tentativa (`no_candidate`); D-d
   origens `invented`, `request`, `rerun`, só `api`/`backlog` alimentam
   juiz e agrupamento; D-e reabrir zera `book_attempts`, tentados continuam
   excluídos; D-f candidato único sem chamar o modelo; D-g livro com ingest
@@ -1564,8 +1682,9 @@ continua com o seu número e o saldo do seu orçamento. Ordem de consumo: o juiz
   ou na redação termina a etapa com `unavailable`** (V4): o rerun para os
   reruns, as linhas ainda são escritas e nenhuma redação é tentada; na
   redação, fica o que foi redigido. O ciclo grava o diário da etapa, o
-  `budget` e o `growth_mind`, depois falha o job (o `AnnotatorUnavailable`
-  carrega o resultado em `partial`). `JobCancelled` sobe; outra falha de
+  `budget` e os seguidores (`gap_analysis`, `growth_mind`), depois para o job
+  — `quota_exhausted` se foi a cota (`"quota": true` na etapa), `failed` se
+  não — com o resultado em `partial`. `JobCancelled` sobe; outra falha de
   rerun conta em `failed` e o próximo segue.
 - **As propostas** (`improvement`, spec 6.9; `domain/growth/improvements.py`).
   Duas fontes, escritas por código, sem LLM: **toda lacuna `stuck`** sem
@@ -1681,8 +1800,9 @@ continua com o seu número e o saldo do seu orçamento. Ordem de consumo: o juiz
   já tem `completed` ou tem num `ingest` `queued`/`running` (relançar não
   duplica nada); **livro de crescimento** (`demand`/`citation`/`invented`)
   mantém a origem — a linha `growth_book` é gravada **antes** do enqueue, com
-  `completed_day` NULL (P-o: nunca conta no `daily_limit` de hoje),
-  `mind_phase` `pending` e `inherited_from = <versão>`, e o `ingest` vai com
+  `completed_day` NULL (P-o: nunca conta no `daily_limit` de hoje) e
+  `inherited_from = <versão>` (a linha de `book_mind` nasce quando o ingest
+  grava o livro; até lá `inherited` lê `pending`), e o `ingest` vai com
   `annotate=false`; **os outros** (à mão, do usuário) são ingeridos
   normalmente, com a etapa 7 — **cada livro comum herdado é reanotado pela
   LLM**, o que gasta cota por horas numa herança grande; `ANNOTATE_ON_INGEST=false`
@@ -1692,7 +1812,8 @@ continua com o seu número e o saldo do seu orçamento. Ordem de consumo: o juiz
   `growth_mind` novo depois dos ingests** (P-m, `{"cycle_id": <id do job>,
   "inherited_from": v}`; um já na fila é mais velho que eles e rodaria antes):
   sem isso, numa versão de desenvolvimento com o relógio desligado, os livros
-  herdados ficariam `pending` para sempre. **Relançar** (depois de um
+  herdados ficariam `pending` para sempre (e, como um run anota por último,
+  esse `growth_mind` os deixa `annotated`: terminá-los pede outro). **Relançar** (depois de um
   cancelamento, ou de um `growth_mind` perdido) enfileira um `growth_mind`
   novo também quando nada mais entra na fila, enquanto um livro de
   crescimento da fonte ainda está num `ingest` `queued`/`running` aqui ou uma
@@ -1700,6 +1821,129 @@ continua com o seu número e o saldo do seu orçamento. Ordem de consumo: o juiz
   `projected`, nenhum. **O estado do crescimento** (lacunas,
   buscas, configurações da busca, propostas) **nunca é herdado**: a versão
   nova mede o seu. A CLI `acervo infra start --inherit` **não existe** (U5).
+
+### A análise das lacunas (`gap_analysis`)
+
+Spec `docs/superpowers/specs/2026-12-10-analise-de-lacunas-e-mente-completa-design.md`
+(6.3–6.5), plano `docs/superpowers/plans/2026-12-10-analise-de-lacunas-e-mente-completa.md`.
+Para cada lacuna, o que cada caminho de busca acha e o que a melhoraria —
+medida, não conserto: **nunca** grava tráfego em `search_log`, nunca abre
+lacuna e nunca muda `gap.state` (a lacuna continua fechando só pelo
+`CheckGap`).
+
+- **Quem enfileira.** O fim do `growth_cycle` (e a parada por cota),
+  **antes** do `growth_mind` (`queue_followers`); `POST /growth/analysis/run`
+  (202, devolve o que já está na fila em vez de duplicar). Uma execução por
+  dia; a fase "depois da mente" de um livro aparece na análise do dia
+  seguinte ao que a mente andou.
+- **Etapas** (`AnalyseGaps`, `application/growth/analyse_gaps.py`; regras
+  puras em `domain/growth/analysis.py`): `1/3 sync claim vectors`, `2/3
+  analyse gaps`, `3/3 summarise`.
+- **Os caminhos pela mente** (`application/retrieval/mind_strategies.py`;
+  portas em `domain/retrieval/ports.py`; montados por
+  `presentation/strategies.build_mind_strategies`, **fora de
+  `KNOWN_STRATEGIES`**: não entram em `search_config` nem em `GET /search`).
+  `concept` (B1): `SearchConcepts(pergunta, 3, dense=…)` — reaproveita o denso
+  da `Query` — e `ConceptReader.positions(id, 500, book_ids=)`; score do
+  fragmento = Σ (score do conceito × afirmações dele no fragmento). `claim`
+  (B2): as 64 afirmações mais próximas do denso da pergunta na coleção
+  `claims_<versão>` (`ClaimVectorRepository`, só denso; o id do ponto é o id
+  da afirmação, payload `book_id`/`path`); score = maior cosseno. Desempate
+  pela ordem de leitura (`reading_key`). Só o filtro de livro vale (afirmação
+  não tem idioma, papel nem voz). Nenhum chama LLM.
+- **Etapa 1** (`SyncClaimVectors`): codifica com o BGE-M3 o `text_pt` das
+  afirmações sem ponto (em lotes de 64, só o texto das que faltam,
+  `claims_by_ids`), apaga os pontos de afirmações que sumiram (reanotação);
+  recusa vetor zerado (`ZeroDenseVector`). Não há escrita no caminho da
+  anotação. Falhou: `claim_sync = "failed: …"`, a execução segue com `claim` e
+  `active+claim` **indisponíveis**.
+- **Etapa 2, quais lacunas.** Toda lacuna `open`/`diagnosed`/`stuck`, primeiro
+  as nunca analisadas, depois a prioridade da fila. **Marca**
+  (`fingerprint`): versão ativa de `search_config`, as primeiras
+  `diagnose_questions` perguntas distintas, e os livros das tentativas
+  `completed` com a fase de `book_mind` de cada um — não o tamanho da mente do
+  acervo inteiro. Marca igual à da última análise e com menos de **7 dias**
+  (`MAX_AGE`) ⇒ pulada, sem custo; os 7 dias deixam B1/B2 enxergarem a mente
+  que cresceu em outros livros. **A fase** (`stage`, vocabulário
+  `analysis_stage`), pelo livro da tentativa `completed` mais recente:
+  `baseline` (nenhum), `after_ingest` (`pending`/`annotated`), `after_mind`
+  (`related`/`projected` — o corte é `related` porque nenhum caminho lê o
+  Neo4j).
+- **Etapa 2, por pergunta.** Cada estratégia (`dense`, `lexical`, `sparse`,
+  `concept`, `claim`) é capturada **uma vez**, 150 de fundo, contra uma
+  `Query` preparada (`replay.capture`); os **dez caminhos**
+  (`analysis.PATHS`) saem da captura: os cinco sozinhos, e a configuração
+  ativa pelo `SearchAcervo` real (`replay_search`) — `active`,
+  `active+rerank12`, `active+rerank40` (o cross-encoder, carregado uma vez e
+  o mesmo de `/search?rerank=true`, `Container.reranker`), `active+concept`,
+  `active+claim` (a estratégia somada com peso 1,0). Por caminho: o top-8
+  `(book_id, path)`, `empty`, `took_ms`, a posição do primeiro relevante
+  (`rank`; `unknown` se o top-8 só tem não julgadas) e, no `dense`,
+  `deep_rank` (o primeiro relevante nos 150). **Relevante** = o critério do
+  ajuste (E-d, `lend_evidence`, compartilhado com o `TuneMeasure`). O que
+  falta julgar — a união do top-8 de todos os caminhos, as de melhor posição
+  primeiro — vai ao juiz `j1`, 24 passagens por chamada e **duas chamadas por
+  pergunta** (`JUDGE_PER_CALL`, `JUDGE_CALLS`), gravado como busca de origem
+  `analysis` (`params = {"analysis": job, "gap": id, "paths": [...]}`); o
+  veredito vale para a `norm` dali em diante. **Causas**, por regra, sem LLM
+  (`analysis.CAUSES`): `lexical_empty`, `or_operator` (um `or` entre duas
+  palavras), `minus_operator` (` -palavra`), `dense_deep`, `rerank_rescues`,
+  `mind_rescues`, `nobody`.
+- **Salva inteira ou nada.** Uma linha em `gap_analysis` (job, lacuna, fase,
+  marca, `config_version`, `books`, `summary` com `served_by`, `judged`,
+  `warnings`, `unavailable`) e uma por (pergunta, caminho) em
+  `gap_analysis_path`; sem FK para `gap` (sobrevive à lacuna, como o diário);
+  evento `gap_analysed` no diário (`{stage, served_by}`). Falha de `dense`/
+  `lexical`/`sparse`, de um replay ou um juízo que não foi gravado falham a
+  lacuna, sem salvar (uma queda nunca deixa marca que a pularia por 7 dias);
+  três lacunas seguidas com o juiz falhando ⇒ `AnnotatorUnavailable`. Uma
+  captura `concept`/`claim` que falha deixa o caminho e o `active+` dele
+  **indisponíveis** (`rank` `unknown`, `unavailable`): nunca vira `nobody` nem
+  `mind_rescues`, e a análise é salva sob uma marca que nomeia esses caminhos,
+  que a execução seguinte nunca calcula — a lacuna é reanalisada no dia
+  seguinte.
+- **Orçamento** `analysis_llm_calls` (padrão 40, 0–1000), chaveado pelo id do
+  job em `growth_llm_call` (papel `judge`), conferido antes de cada chamada.
+  Esgotado: a lacuna da vez não é salva (fica a marca antiga), a execução
+  para com `budget_exhausted: true` e termina `completed`; as que faltam ficam
+  para o dia seguinte. **Com 0, ou quando o orçamento acaba, a execução para
+  na primeira lacuna que precisa do juiz**: só as anteriores a ela (na ordem
+  da fila) são analisadas. Chave que o hidratador não acha (sem texto para o
+  juiz) não ocupa vaga no juízo, e `judged` conta só as chamadas feitas. Cota: `quota_exhausted` com o
+  parcial; cancelamento também carrega o parcial.
+- **Etapa 3** (`summarise`): por caminho, quantas lacunas serve (alguma
+  pergunta com relevante no top-8) e a posição mediana; `by_stage`;
+  `mind_helped` (a última `after_mind` servida por um caminho da mente e com
+  todo outro caminho sem relevante e tudo julgado — `rank` nulo, nem
+  `unknown` nem indisponível; a mesma regra de `mind_rescues`, e
+  `rerank_rescues` só com o `active` assim — "a mente ajudou"); `unserved`; contagem de causas.
+  Resultado: `{claim_sync, analysed, skipped, no_questions?, budget: {limit,
+  used}, budget_exhausted?, failed?, summary, run_summary}` (`no_questions`:
+  as lacunas sem pergunta, à parte de `skipped`) — `summary` sobre a
+  última análise de cada (lacuna, fase) gravada, `run_summary` só desta
+  execução (num job retomado, só da retomada).
+- **Custo medido** no ensaio de 2026-12-10 na 0.0.98 (`docs/medicoes/2026-12-10-analise-lacunas.txt`,
+  papéis roteirizados, três livros): 14 lacunas, 21 perguntas em 712 s
+  (~34 s por pergunta); `active+rerank40` ~24,6 s e `active+rerank12`
+  ~8,5 s por pergunta, os outros oito caminhos 6–17 ms. A sincronização
+  codificou 19–24 afirmações curtas por segundo; as 56 669 da 1.1.1 **não
+  foram medidas**.
+- **Rotas:** `GET /growth/gaps/{id}/analysis?limit=20` (`{gap_id, latest:
+  {<fase>: análise}, history}`, cada análise com a tabela pergunta ×
+  caminho; 404 só sem lacuna **e** sem análise), `GET /growth/analysis`
+  (`last_run` com o `run_summary` da última execução, `summary` sobre as
+  lacunas que não estão `closed` agora, `closed_gap_ids` à parte), `POST
+  /growth/analysis/run` (202). `GET /books/{id}/process` (o processo do
+  livro: o job de ingestão mais recente, `book_mind`, a anotação — elegíveis
+  pela regra do `AnnotateBook`, `ok`/`error` na versão do prompt corrente,
+  `pending` o resto —, os pares de `relation_pair` do livro, e as análises
+  cujos `books` o incluem; `BookProcessRepository`), e `mind_phase` em `GET
+  /books` e `GET /books/{id}`.
+- **`tools/evaluate.py --mind`** (opt-in, como `--rerank`) acrescenta à
+  ablação `concept`, `claim`, `<produção>+concept` e `<produção>+claim`, com
+  uma impressão própria da mente no cache (afirmações, conceitos, fusões,
+  pontos de `claims`); uma estratégia da mente que falha mede vazio, avisa e
+  não entra no cache. Sem a flag, a saída é a de antes, byte a byte.
 
 ### Rotas e ajustes
 
@@ -1723,6 +1967,8 @@ continua com o seu número e o saldo do seu orçamento. Ordem de consumo: o juiz
   422 com os erros; 404; reescreve o espelho), em
   `presentation/api/routers/improvements.py`; `POST /admin/inherit` (202,
   job `inherit_books`; ver "A herança").
+- **Rotas da análise e do processo do livro:** ver "A análise das lacunas"
+  acima.
 - **Rotas da configuração da busca** (`presentation/api/routers/search_config.py`):
   `GET /search/config?limit=50` (`{active, configs}`, as mais novas primeiro,
   cada uma com `version`, `origin`, `active`, `created_at`, `activated_at`,
@@ -1737,7 +1983,10 @@ continua com o seu número e o saldo do seu orçamento. Ordem de consumo: o juiz
   até 10000), `daily_limit` (1, 0–20), `max_book_attempts` (3, 1–20),
   `invent_every` (3, 1–365), `invent_count` (5, 0–20: 0 desliga o inventor),
   `diagnose_questions` (3, 1–10), `tune_min_net_wins` (3, 1–100),
-  `tune_judge_calls` (15, 0–100), e os pares `judge_provider`/`judge_model`,
+  `tune_judge_calls` (15, 0–100), `mind_max_minutes` (240, 0–1440: a janela
+  de um `growth_mind`, conferida entre livros; 0 = sem limite),
+  `analysis_llm_calls` (40, 0–1000: as chamadas do juiz de um `gap_analysis`;
+  com 0 a execução para na primeira lacuna que pede juízo), e os pares `judge_provider`/`judge_model`,
   `librarian_provider`/`librarian_model`, `inventor_provider`/`inventor_model`,
   `writer_provider`/`writer_model` (o redator de propostas, Fase 4)
   (vazio herda `RESEARCH_LLM_PROVIDER`/`RESEARCH_LLM_MODEL`; provider fora de
@@ -1750,7 +1999,9 @@ continua com o seu número e o saldo do seu orçamento. Ordem de consumo: o juiz
   tabelas são aditivas e `enabled=false` mantém o relógio parado. É também o
   que grava a versão 1 de `search_config`; sem a tabela, a busca cai nas
   settings (um aviso por TTL, `config_version` nulo) e `/search/config*`
-  responde 500.
+  responde 500. Desde 2026-12-10 é ele também que semeia `book_mind` (todo
+  livro `completed`: depois dele, o `growth_mind` anda sobre **todos** os
+  livros, não só os do crescimento) e cria a coleção `claims_<versão>`.
 - **Medido:** `docs/medicoes/2026-11-28-crescimento-fase-1.txt` — o ciclo de
   ponta a ponta na instância descartável 0.0.98 (sem livros: o juiz LLM não foi
   exercitado, só a regra `unserved`); e
@@ -1777,18 +2028,23 @@ continua com o seu número e o saldo do seu orçamento. Ordem de consumo: o juiz
   livro novo.
 - **Ensaio:** `tools/growth_rehearsal.py [--request "..."] [--unanswerable
   "..."] [--daily-limit N] [--judge-sample N] [--max-book-attempts N] [--seed
-  ID] [--tune] [--inherit VERSÃO]` recusa (saída 2, sem abrir conexão) versão
+  ID] [--tune] [--inherit VERSÃO] [--second-day] [--quota-at judge|annotate]` recusa (saída 2, sem abrir conexão) versão
   que não comece por `0.0.`, e recusa (saída 2) se outro processo segura o
   worker lock da versão. Monta o container real e troca, nos objetos já
-  montados, todo papel LLM — do ciclo, do `growth_followup` e do
-  `tune_search` — por um roteirizado (o juiz diz `relevant` só para
+  montados, todo papel LLM — do ciclo, do `growth_followup`, do
+  `tune_search` e do `gap_analysis` (`Container.judge_factory`) — por um roteirizado (o juiz diz `relevant` só para
   passagem de livro de `growth_book`; o bibliotecário dá como termo o título
   em cache com mais palavras em comum e escolhe o primeiro candidato; o
   inventor devolve uma pergunta fixa; o redator, `ScriptedWriter`, uma
   redação fixa que cita `src/application/retrieval/search_acervo.py`), o
   buscador por `CachedFinder` (só as
-  linhas de `.cache_gutendex/<id>.json` com `<id>-h.html` ao lado), e a
-  anotação, resolução, relação e projeção por gravadores. Bloqueia os hosts
+  linhas de `.cache_gutendex/<id>.json` com `<id>-h.html` ao lado), o modelo
+  do anotador por `ScriptedAnnotator` — o `AnnotateBook` real roda (etapa 7
+  do ingest e `growth_mind`) e grava, por fragmento elegível, um conceito e
+  uma afirmação que citam literalmente as primeiras 12 palavras, na versão do
+  prompt corrente com provider `scripted`, para que `claims_<versão>`, os
+  caminhos `concept`/`claim` e `GET /books/{id}/process` tenham o que ler —,
+  e a resolução, relação e projeção por gravadores. Bloqueia os hosts
   do Gutendex, do Gutenberg e dos providers LLM no processo todo, **nas
   chamadas feitas por `requests`** (remenda `HTTPAdapter.send`): uma chamada
   por `urllib` ou outro cliente HTTP passaria pela guarda. `--seed`
@@ -1811,7 +2067,25 @@ continua com o seu número e o saldo do seu orçamento. Ordem de consumo: o juiz
   ajuste antes do ciclo, como `--daily-limit`. `--inherit <versão>` (só outra
   `0.0.*`, saída 2 para qualquer outra) enfileira `inherit_books` em vez do
   ciclo, sem semente (`--seed` passa a 0: a semente já ingerida faria o livro
-  da fonte sair `skipped`), e esvazia os ingests e o `growth_mind` dela.
+  da fonte sair `skipped`), e esvazia os ingests e o `growth_mind` dela. O
+  ciclo enfileira no fim um `gap_analysis` e um `growth_mind`, e o esvaziamento
+  roda os dois. `--second-day` faz depois "o dia seguinte": mais um
+  `growth_mind` e só então mais um `gap_analysis` (a análise lê as fases que a
+  mente moveu), e esvazia; com ele o juiz da conferência do
+  `growth_followup` fica fora do ar (`DownJudge`, erro comum: a conferência é
+  `deferred`), senão o juiz roteirizado, que serve toda passagem de livro de
+  crescimento, fecharia a lacuna antes de ela ser analisada. `--quota-at
+  judge|annotate` faz o juiz do ciclo, ou o anotador do `growth_mind`, levantar
+  `QuotaExhausted` (com hora de volta) na primeira chamada; depois do
+  esvaziamento o ensaio imprime os jobs parados por cota, os retoma pelo id
+  (`JobRepository.resume`) e esvazia de novo — uma cota que não disparou ou um
+  job que não completou depois de retomado saem com 1 (para `annotate` é
+  preciso um livro `pending`: uma `--seed` nova). O relatório acrescenta
+  `book_mind`, as afirmações contra os pontos de `claims_<versão>`, cada
+  sincronização de vetores (contagens e segundos), as contagens de anotação de
+  `GET /books/{id}/process` conferidas contra a regra de elegibilidade do
+  `AnnotateBook`, as análises por lacuna como `GET
+  /growth/gaps/{id}/analysis` as devolve e o `GET /growth/analysis`.
 
 ## A coleção `books`
 
@@ -1844,6 +2118,16 @@ lê `division_tsv`, um índice GIN do Postgres, em vez disso. Como as três
 tabelas do Postgres em "Persisted data" abaixo, não há migração: um Qdrant
 provisionado antes da troca mantém a coleção `divisions` antiga, órfã e não
 lida, até um `acervo infra reset`.
+
+**A coleção `claims`** (`settings().claims_collection`, 2026-12-10), irmã das
+duas: um ponto por afirmação (`claim`), só denso, o vetor do `text_pt`; o id
+do ponto é o id da afirmação, payload `book_id`/`path` (índice em
+`book_id`). Criada por `create_collections()` (`acervo infra start`), escrita
+só pela etapa `1/3 sync claim vectors` do `gap_analysis` (`SyncClaimVectors`,
+ver "A análise das lacunas") e lida só pelo caminho `claim` da análise e do
+`tools/evaluate.py --mind` — `GET /search` nunca a toca. Derivada: apagá-la
+custa uma sincronização, nunca dado. `tools/test_instance.py down` a apaga
+com as outras.
 
 ## `GET /search` (read-only)
 
@@ -1994,31 +2278,52 @@ sobre a *cobertura* do acervo; "toda estratégia falhou" diz algo sobre a sua
 
 `ACERVO_VERSION` (`infrastructure/config/settings.py`) escolhe **qual acervo**
 o processo lê e escreve. Cada versão tem o seu database no mesmo Postgres e o
-seu trio de coleções no mesmo Qdrant, então reingerir numa versão nova nunca
+suas coleções no mesmo Qdrant, então reingerir numa versão nova nunca
 sobrescreve uma antiga:
 
 | versão | database | coleções |
 |---|---|---|
-| `1.0` | `acervo` | `fragments`, `books`, `concepts` |
-| `1.0.1` | `acervo_v1_0_1` | `fragments_v1_0_1`, `books_v1_0_1`, `concepts_v1_0_1` |
-| `1.1.0` | `acervo_v1_1_0` | `fragments_v1_1_0`, `books_v1_1_0`, `concepts_v1_1_0` |
-| `1.2.0` | `acervo_v1_2_0` | `fragments_v1_2_0`, `books_v1_2_0`, `concepts_v1_2_0` |
+| `1.0` | `acervo` | `fragments`, `books`, `concepts`, `claims` |
+| `1.0.1` | `acervo_v1_0_1` | `fragments_v1_0_1`, `books_v1_0_1`, `concepts_v1_0_1`, `claims_v1_0_1` |
+| `1.1.0` | `acervo_v1_1_0` | `fragments_v1_1_0`, `books_v1_1_0`, `concepts_v1_1_0`, `claims_v1_1_0` |
+| `1.1.1` | `acervo_v1_1_1` | `fragments_v1_1_1`, `books_v1_1_1`, `concepts_v1_1_1`, `claims_v1_1_1` |
+| `1.2.0` | `acervo_v1_2_0` | `fragments_v1_2_0`, `books_v1_2_0`, `concepts_v1_2_0`, `claims_v1_2_0` |
 
-**Desde 2026-11-28 (spec 6.13, troca decidida pelo usuário) são três papéis:**
+A coleção `claims_*` (2026-12-10) só existe depois de um `acervo infra start`
+da versão com este código.
 
-- **`1.1.0` — a de produção.** O forge-videos a lê na porta **8000** (onde
-  procura, `acervo_url`) e o laço do crescimento grava nela. Um subconjunto
-  curado de 30 livros (lista e motivo de cada um em `docs/acervo-1.1.0.md`),
-  para que anotar tudo custe horas de cota, não dias; mesma forma do 1.0.1.
+**Desde 2026-11-30 (troca decidida pelo usuário) a produção é a 1.1.1:**
+
+- **`1.1.1` — a de produção.** O forge-videos a lê na porta **8000** (onde
+  procura, `acervo_url`) e o laço do crescimento está **ligado** nela
+  (`enabled=true`, ciclo diário às 03:00). É uma **cópia** da 1.1.0, não
+  uma herança: o database por `pg_dump | pg_restore`, os pontos das três
+  coleções copiados um a um (id, payload, denso e esparso, conferidos ponto
+  a ponto contra a origem: nenhum diferente, nenhum denso zerado) e o grafo
+  reconstruído por `POST /admin/graph/rebuild` — nenhum livro reingerido,
+  nenhuma chamada de LLM. Herdar teria reingerido e reanotado os 29 livros.
   Nada de ingestão, reindex nem backfill nela a partir do desenvolvimento.
-  Sobe com a versão e a porta explícitas, porque nenhuma das duas é o padrão:
+  Sobe com a versão e a porta explícitas, pela venv (o `acervo-api` não está
+  no PATH do PowerShell interativo):
 
   ```powershell
-  $env:ACERVO_VERSION='1.1.0'; $env:API_PORT='8000'; acervo-api
+  $env:ACERVO_VERSION='1.1.1'; $env:API_PORT='8000'; & C:\dev\research\.venv\Scripts\acervo-api.exe
   ```
 
-  **`growth.enabled` é para ligar só nela** (`PATCH /growth/settings` na
-  8000): é o acervo que o crescimento deve fazer crescer.
+  O acompanhamento do crescimento fica em
+  `docs/medicoes/crescimento-1.1.1.md`, uma entrada por dia.
+
+  **Ordem obrigatória ao atualizar o código dela:** parar a API, rodar `acervo
+  infra start` com as variáveis da 1.1.1, só então subir de novo — sem isso
+  `/books` responde 500, os ajustes do crescimento falham e há erros de FK
+  em `job_kind`/`job_state` (`gap_analysis`, `quota_exhausted`). O
+  primeiro `gap_analysis` carrega o cross-encoder (~2 GB) e o mantém na
+  memória do processo; daí em diante `RERANK_THREADS` vale para o processo
+  inteiro, BGE-M3 incluído.
+
+- **`1.1.0` — guardada, sem processo**, a volta atrás da 1.1.1: produção de
+  2026-11-28 a 2026-11-30, subconjunto curado de 29 livros (lista e motivo
+  em `docs/acervo-1.1.0.md`). Nada a lê nem grava.
 
 - **`1.2.0` — a de desenvolvimento**, a constante `ACERVO_VERSION` do código.
   Herda a lista da 1.1.0 (`POST /admin/inherit`); mesma forma da 1.1.0. Serve
@@ -2052,19 +2357,19 @@ curl -X POST http://127.0.0.1:8001/admin/inherit -H 'Content-Type: application/j
 enfileira um `ingest` por livro que ela tem e a 1.2.0 não.
 
 **O agente (`python -m tools.agent`) fala com `--api`, padrão
-`http://127.0.0.1:8000`:** sem `--api` ele dirige a 1.1.0 de produção, e tem
+`http://127.0.0.1:8000`:** sem `--api` ele dirige a 1.1.1 de produção, e tem
 ferramentas que gravam (ingerir, reindexar, remover livro). A partir do
 desenvolvimento, passe `--api http://127.0.0.1:8001`.
 
 **Os testes `live`, `tools/evaluate.py`, `tools/evaluate_annotations.py` e
 `tools/evaluate_themes.py` leem a versão do código, então medem a 1.2.0 por
 padrão** — vazia até ser provisionada e herdada como acima. Medir a
-produção (`$env:ACERVO_VERSION='1.1.0'`, com `$env:API_PORT='8000'` ou
+produção (`$env:ACERVO_VERSION='1.1.1'`, com `$env:API_PORT='8000'` ou
 `--api http://127.0.0.1:8000` nas ferramentas que falam HTTP) é **só com
 as ferramentas de leitura** — `tools/evaluate.py`,
 `tools/evaluate_themes.py` e `tools/evaluate_annotations.py` sem
 `--annotate-gold` —, **nunca com o pytest**: `tests/conftest.py` pula todo
-teste `live` quando a versão efetiva é `1.0`, `1.0.1` ou `1.1.0` ("protected
+teste `live` quando a versão efetiva é `1.0`, `1.0.1`, `1.1.0` ou `1.1.1` ("protected
 acervo version; live tests never run against production"), salvo um teste
 marcado também `live_readonly` — marcador reservado a testes que
 comprovadamente só leem, e hoje aplicado a nenhum. `--annotate-gold` grava
@@ -2112,8 +2417,8 @@ acervo.
 
 Postgres schema and column names are **English**, and so are the enumerated data
 values. `schema_version` is now `'5.0'` and
-`infrastructure/persistence/postgres/schema.sql` declares **83 tables**: 52 of
-data and 31 of vocabulary (a Fase 3 da mente e as Fases 1 a 4 do crescimento
+`infrastructure/persistence/postgres/schema.sql` declares **87 tables**: 55 of
+data and 32 of vocabulary (a Fase 3 da mente e as Fases 1 a 4 do crescimento
 acrescentaram as que a lista abaixo ainda não nomeia: `concept_merge`,
 `concept_link`, `concept_judgement`, `relation_run`, `relation_pair`,
 `claim_relation`, `relation_kind`; as 15 da Fase 1 de "O crescimento":
@@ -2127,7 +2432,10 @@ acrescentaram as que a lista abaixo ainda não nomeia: `concept_merge`,
 crescimento: `search_config_origin` — vocabulário — e `search_config`; e as
 5 da Fase 4: `growth_event_kind`, `improvement_kind`, `improvement_status` —
 vocabulário — `growth_event` e `improvement`; e `growth_cycle_number`, o
-número de cada ciclo por id do job, para um ciclo retomado manter o seu). A
+número de cada ciclo por id do job, para um ciclo retomado manter o seu; e
+as 4 da análise das lacunas e da mente completa, 2026-12-10, que as listas
+abaixo já nomeiam: `analysis_stage` — vocabulário — `book_mind`,
+`gap_analysis` e `gap_analysis_path`). A
 Fase 2 também
 acrescenta colunas, por `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`: em `gap`
 (`origin`, `diagnosis`, `evidence`, `book_attempts`, `diagnosed_at`,
@@ -2142,19 +2450,24 @@ duas versões sem FK: o histórico não depende da tabela de configurações) e
 `growth_book.inherited_from` (`''` para livro não herdado), solta o `NOT
 NULL` de `growth_book.completed_day` (`ALTER COLUMN ... DROP NOT NULL`,
 idempotente: o livro herdado não tem dia), e semeia `writer` em `llm_role` e
-`inherit_books` em `job_kind`.
+`inherit_books` em `job_kind`. A de 2026-12-10 acrescenta
+`growth_settings.mind_max_minutes`/`analysis_llm_calls` e semeia
+`quota_exhausted` (terminal) em `job_state`, `gap_analysis` em `job_kind`,
+`analysis` em `search_origin` e `gap_analysed` em `growth_event_kind`;
+`growth_book.mind_phase` fica, sem ser lida nem escrita (a fase mora em
+`book_mind`).
 
 **As de dado:** `book`, `author`, `book_author`, `book_language`, `book_shelf`,
 `book_subject`, `book_format`, `book_summary`, `book_toc_entry`, `shelf`,
 `subject`, `division`, `illustration`, `fragment`, `fragment_mark`, `note`,
 `note_reference`, `ingestion`, `job`, `schema_version`, `annotation_run`,
 `fragment_annotation`, `concept`, `concept_alias`, `fragment_concept`, `claim`,
-`claim_concept`.
+`claim_concept`, `book_mind`, `gap_analysis`, `gap_analysis_path`.
 
 **As de vocabulário** — `division_role`, `division_type`, `voice`,
 `fragment_type`, `mark_type`, `contribution`, `shelf_kind`, `job_kind`,
 `job_state`, `ingestion_stage`, `ingestion_status`, `language`, `claim_stance`, `claim_speaker`,
-`annotation_status` — são semeadas
+`annotation_status`, `analysis_stage` — são semeadas
 por `INSERT` no próprio `schema.sql`, e **toda coluna `TEXT` que carrega um
 desses valores as referencia por FK**. O Postgres é a única fonte do
 vocabulário: `VocabularyRepository` lê `division_role.editorial` e
@@ -2259,7 +2572,8 @@ voltam.
 - **Nenhum teste chama gutendex.com ou gutenberg.org.** A regra é imposta, não
   combinada: a fixture autouse `no_external_calls` (`tests/conftest.py`) remenda
   o transporte do `requests` e do `urllib` e levanta `ExternalCallInTest` para
-  esses dois hosts. Quem exercita a fonte substitui o fetch (`_get_json`,
+  esses dois hosts e para os espelhos (`pglaf.org`, `xmission.com`,
+  `mirrorservice.org`). Quem exercita a fonte substitui o fetch (`_get_json`,
   `fetch_html`) ou lê de `.cache_gutendex/`. Postgres, Qdrant, `acervo-api` e o
   LM Studio continuam alcançáveis — é dos testes `live` que eles vivem.
 - `presentation/container.py` is the single composition root — new use cases get

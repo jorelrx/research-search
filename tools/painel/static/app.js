@@ -10,6 +10,7 @@ import {
 import { renderJobs, renderJob } from "./jobs.js";
 import { renderBooks, renderBook, renderFragment } from "./catalogue.js";
 import { renderSearch } from "./search.js";
+import { renderGaps, renderGap } from "./gaps.js";
 
 const main = document.getElementById("conteudo");
 let cleanup = null;
@@ -119,6 +120,8 @@ const ROUTES = [
   [/^\/livros$/, "livros", () => renderBooks],
   [/^\/livros\/(\d+)$/, "livros", () => renderBook],
   [/^\/livros\/(\d+)\/f\/(.+)$/, "livros", () => renderFragment],
+  [/^\/lacunas$/, "lacunas", () => renderGaps],
+  [/^\/lacunas\/(\d+)$/, "lacunas", () => renderGap],
   [/^\/busca$/, "busca", () => renderSearch],
   [/^\/acoes$/, "acoes", () => renderActions],
 ];

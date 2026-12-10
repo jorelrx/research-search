@@ -31,12 +31,17 @@ def get_reranker(request: Request):
 
     Loading at boot costs ~2GB that most requests never use; loading per
     request costs ~20s every time. The lock stops two concurrent first
-    requests from loading it twice.
+    requests from loading it twice. It is the container's one cross-encoder
+    (shared with the gap analysis), so only one is ever in memory.
     """
     state = request.app.state
     if state.reranker is None:
         with _reranker_lock:
             if state.reranker is None:
-                from infrastructure.embeddings.bge_reranker import BgeReranker
-                state.reranker = BgeReranker()
+                shared = getattr(state.container, "reranker", None)
+                if shared is not None:
+                    state.reranker = shared()
+                else:
+                    from infrastructure.embeddings.bge_reranker import BgeReranker
+                    state.reranker = BgeReranker()
     return state.reranker

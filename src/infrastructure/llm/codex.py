@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
@@ -36,19 +37,53 @@ def _detail(payload: dict, token: str) -> str:
     return message.replace(token, "[redacted]")[:700] if token else message[:700]
 
 
+def _iso(epoch: float) -> str:
+    return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat(timespec="seconds")
+
+
+def _resets_at(payload: dict, headers, now: float) -> str:
+    """When the quota comes back, if the 429 says so: the error body's
+    `resets_at` (epoch) or `resets_in_seconds`, else the `x-codex-*-reset-after-
+    seconds` header of a window at 100%. Empty when nothing says; never a guess."""
+    error = payload.get("error") if isinstance(payload.get("error"), dict) else payload
+    try:
+        if error.get("resets_at"):
+            return _iso(float(error["resets_at"]))
+        if error.get("resets_in_seconds") is not None:
+            return _iso(now + float(error["resets_in_seconds"]))
+    except (TypeError, ValueError, OverflowError, OSError):
+        pass
+    latest = None
+    for window in ("primary", "secondary"):
+        try:
+            used = float(headers.get(f"x-codex-{window}-used-percent", ""))
+            after = float(headers.get(f"x-codex-{window}-reset-after-seconds", ""))
+        except (TypeError, ValueError):
+            continue
+        if used >= 100 and (latest is None or after > latest):
+            latest = after
+    return _iso(now + latest) if latest is not None else ""
+
+
 def _check_http(response: requests.Response, token: str) -> None:
     if response.status_code < 400:
         return
+    payload: dict = {}
     try:
-        payload = json.loads(response.content)
-        detail = _detail(payload, token) if isinstance(payload, dict) else ""
+        parsed = json.loads(response.content)
+        payload = parsed if isinstance(parsed, dict) else {}
+        detail = _detail(payload, token) if payload else ""
     except ValueError:
         detail = ""
     message = f"Codex HTTP {response.status_code}: {detail}"
     if response.status_code in (401, 403):
         raise LLMAuthError(message + "; check access or run `codex login`")
     if response.status_code == 429:
-        raise LLMUsageLimitError("Codex quota unavailable; " + message)
+        resets_at = _resets_at(payload, getattr(response, "headers", None) or {},
+                              time.time())
+        if resets_at:
+            message += f" (quota back at {resets_at})"
+        raise LLMUsageLimitError("Codex quota unavailable; " + message, resets_at=resets_at)
     raise LLMError(message)
 
 

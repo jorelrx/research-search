@@ -134,6 +134,7 @@ GET      /books/{book_id}/fragments/{path}
 POST     /books/{book_id}/ingest
 POST     /books/{book_id}/link
 GET      /books/{book_id}/parse
+GET      /books/{book_id}/process
 POST     /books/{book_id}/reindex
 POST     /books/{book_id}/relate
 GET      /books/{book_id}/relations
@@ -144,7 +145,10 @@ GET      /discover
 GET      /divisions/search
 GET      /fragments
 GET      /growth/gaps
+GET      /growth/analysis
+POST     /growth/analysis/run
 GET      /growth/gaps/{gap_id}
+GET      /growth/gaps/{gap_id}/analysis
 POST     /growth/gaps/{gap_id}/reopen
 POST     /growth/requests
 POST     /growth/run
@@ -321,7 +325,24 @@ curl -s localhost:8000/books/2680
  "url":"https://www.gutenberg.org/ebooks/2680"}
 ```
 
-Livro não ingerido → `404`.
+Livro não ingerido → `404`. A listagem e o detalhe trazem também `mind_phase`
+(`pending`, `annotated`, `related`, `projected`; `null` sem linha em
+`book_mind`).
+
+### `GET /books/{book_id}/process` — o que o pipeline fez com o livro
+
+```bash
+curl -s localhost:8001/books/2680/process
+```
+
+`ingestion` (o job `ingest` mais recente do livro: `job_id`, `state`,
+`stages`, `stage`, `error`, `finished_at`; `null` sem job), `mind` (`phase`,
+`updated_at`; `null` sem linha), `annotation` (`eligible`, `ok`, `error`,
+`pending`: os fragmentos que o `AnnotateBook` anotaria, contados pelo status
+da anotação na versão atual do prompt), `relations` (`pairs`, `ok`, `failed`:
+pares julgados com o livro em qualquer dos lados) e `analyses` (`gap_id`,
+`analysis_id`, `stage`, `created_at` das análises de lacuna cujos livros
+incluem este). Livro não ingerido → `404`.
 
 ### `GET /books/{book_id}/divisions` — a árvore de capítulos
 
@@ -987,6 +1008,13 @@ curl -s -X PATCH localhost:8001/growth/settings \
 | `tune_min_net_wins` | 3 | 1–100 | ganho líquido (perguntas que só a candidata acerta menos as que só a ativa acerta) para aceitar um ajuste |
 | `tune_judge_calls` | 15 | 0–100 | chamadas do juiz que o ajuste pode gastar julgando a melhor candidata |
 
+Os da mente e da análise das lacunas (2026-12-10):
+
+| campo | padrão | faixa | o que controla |
+|---|---|---|---|
+| `mind_max_minutes` | 240 | 0–1440 | minutos que um `growth_mind` pode gastar, conferidos entre livros (um livro grande passa do tempo); 0 = sem limite |
+| `analysis_llm_calls` | 40 | 0–1000 | chamadas do juiz de um `gap_analysis`; com 0 (ou esgotado) a execução para na primeira lacuna que pede juízo |
+
 Os campos da Fase 4:
 
 ```bash
@@ -1027,9 +1055,10 @@ um `ingest` (`params.annotate=false`, ou `true` num pedido do usuário) e um
 ingest falhou por causa do livro (cobertura baixa, nenhum fragmento
 indexável), tenta o próximo candidato; uma falha transitória (rede, banco,
 cancelamento) não exclui o livro, e a lacuna tenta de novo no próximo ciclo. O
-último ato é enfileirar um
-`growth_mind` (anotar, resolver conceitos, relacionar e projetar os livros
-novos). O resultado do ciclo:
+último ato é enfileirar um `gap_analysis` (a análise das lacunas) e depois um
+`growth_mind` (resolver conceitos, relacionar e projetar os livros já
+anotados, e anotar os pendentes — de todo livro do acervo, não só os do
+crescimento), cada um só se não houver um igual na fila. O resultado do ciclo:
 
 ```json
 {"cycle": 3,
@@ -1046,6 +1075,7 @@ novos). O resultado do ciclo:
  "close": {"rechecked": 0, "closed": [], "deferred": [], "failed": 0,
            "improvements": {"written": [], "drafted": [], "failed": 0}},
  "budget": {"limit": 80, "used": 38},
+ "analysis_job_id": "5d0b9f1e8a20",
  "mind_job_id": "6f1c0e2a9b11"}
 ```
 
@@ -1064,8 +1094,11 @@ resolve_job_id}, "closed": [...], "stuck": [...], "failed": 0}`. `close`
 lista em `improvements.written` as propostas escritas agora e em `drafted`
 as redigidas agora, cada uma `{id, gap_id, book_id, kind, drafted}`; com
 cota esgotada durante a redação traz `"unavailable": "<mensagem>"` e o job
-termina `failed` depois de gravar o diário e enfileirar o `growth_mind`.
-`mind_job_id` falta quando já havia um `growth_mind` na fila.
+termina `quota_exhausted` depois de gravar o diário e enfileirar os dois.
+A cota que acaba em qualquer outra etapa também termina o ciclo
+`quota_exhausted`, com o resultado até ali, `"note": "quota exhausted"`, o
+`budget` e os dois enfileirados; `POST /jobs/{job_id}/resume` o retoma.
+`analysis_job_id`/`mind_job_id` faltam quando já havia um igual na fila.
 
 ### `POST /growth/requests` — pedir um livro
 
@@ -1108,6 +1141,39 @@ Só uma lacuna `stuck` ou `closed` reabre (outro estado é 409; id inexistente,
 404). Volta a `open` (a do usuário, a `diagnosed`/`missing`) com
 `book_attempts` e `tune_attempts` zerados; os livros já tentados continuam fora. Devolve o
 detalhe da lacuna. Grava no diário um `gap_reopened` com `data.by = "api"`.
+
+### `GET /growth/gaps/{id}/analysis` — a análise de uma lacuna
+
+```bash
+curl -s "localhost:8001/growth/gaps/3/analysis?limit=20"
+```
+
+`{"gap_id", "latest", "history"}`: `latest` tem a análise mais nova de cada
+fase (`baseline`, `after_ingest`, `after_mind`), `history` as `limit` mais
+novas (1–200, padrão 20). Cada análise: `id`, `job_id`, `stage`, `created_at`,
+`config_version`, `books`, `summary` e `questions`, uma por pergunta, com
+`paths` (um por caminho de busca: `rank` — posição do primeiro relevante no
+top-8, `null` sem nenhum —, `unknown` — sem relevante achado mas há passagem
+ainda não julgada —, `unavailable`, `deep_rank`, `empty`, `took_ms`, `top`,
+`causes`). Lacuna sem análise e sem registro é `404`; as análises sobrevivem à
+lacuna, então só uma análise basta para responder `200`.
+
+### `GET /growth/analysis` — o resumo das análises
+
+`last_run` (`job_id`, `state` e `summary` do último job `gap_analysis`; `null`
+sem nenhum), `summary` (o acumulado, sobre a análise mais nova das lacunas
+que **não estão fechadas agora**) e `closed_gap_ids` (as lacunas fechadas com
+análise, fora do acumulado). Não chama modelo.
+
+### `POST /growth/analysis/run` — a análise agora
+
+```bash
+curl -s -X POST localhost:8001/growth/analysis/run
+```
+
+`202` com `{job_id, state, events}`, como `POST /growth/run`: enfileira um job
+`gap_analysis`. Havendo um na fila, devolve o id dele em vez de enfileirar
+outro. O job gasta até `analysis_llm_calls` chamadas do juiz.
 
 ### `GET /growth/runs` — os ciclos, com o diário de cada um
 
@@ -1209,8 +1275,8 @@ mesmo:
 
 | parâmetro | valores | o que restringe |
 |---|---|---|
-| `state` | `queued`, `running`, `completed`, `failed`, `cancelled` | o estado |
-| `kind` | `ingest`, `reindex`, `backfill`, `link`, `graph_rebuild`, `annotate`, `annotate_backfill`, `resolve_concepts`, `relate`, `relate_backfill`, `project_mind`, `growth_cycle`, `growth_followup`, `growth_mind`, `tune_search`, `inherit_books` | o tipo de trabalho |
+| `state` | `queued`, `running`, `completed`, `failed`, `cancelled`, `quota_exhausted` | o estado |
+| `kind` | `ingest`, `reindex`, `backfill`, `link`, `graph_rebuild`, `annotate`, `annotate_backfill`, `resolve_concepts`, `relate`, `relate_backfill`, `project_mind`, `growth_cycle`, `growth_followup`, `growth_mind`, `tune_search`, `inherit_books`, `gap_analysis` | o tipo de trabalho |
 | `book_id` | um id de livro | os jobs daquele livro |
 
 ```bash
@@ -1261,7 +1327,7 @@ Job inexistente → `404`.
 
 ### `POST /jobs/{job_id}/resume` — retomar um job parado
 
-Um job `failed` (a cota do Codex acabou, por exemplo) ou `cancelled` volta à
+Um job `failed`, `cancelled` ou `quota_exhausted` (a cota do Codex acabou) volta à
 fila **com o mesmo id**, o mesmo `kind`, o mesmo livro e os mesmos `params`, e
 continua de onde parou: o trabalho de todo job é retomável (a anotação pula o
 que já anotou, a relação pula os pares julgados, o `growth_mind` segue da fase
@@ -1290,10 +1356,15 @@ curl -s -X POST localhost:8000/jobs/f167907783a2/resume
 
 `error`, `result`, `started_at` e `finished_at` são limpos, `cancel_requested`
 volta a `false`, e `notes` ganha `resumed after: <erro anterior>` (ou `resumed
-after cancel`). O job guarda o lugar da `created_at` original na fila, à frente
+after cancel`, ou `resumed after quota`). O job guarda o lugar da `created_at` original na fila, à frente
 dos que entraram depois. Outro estado → `409` (também quando outra chamada o
 retomou primeiro); job inexistente → `404`. O painel tem o botão **Retomar
 job…** no detalhe do job.
+
+`quota_exhausted` é o estado de um job que parou porque a cota do provedor de
+LLM acabou: o trabalho feito fica gravado, a mensagem do provedor vai em `error` (e a
+hora da volta, se ele a deu, em `result.quota_resets_at`), e `POST /jobs/{job_id}/resume` o retoma
+como a um `failed`.
 
 ### `GET /jobs/{job_id}/events` — a mesma coisa, em streaming (SSE)
 

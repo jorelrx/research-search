@@ -44,6 +44,11 @@ def test_concepts_collection_follows_the_version() -> None:
     assert _with(acervo_version="1.0").concepts_collection == "concepts"
 
 
+def test_claims_collection_follows_the_version() -> None:
+    assert _with(acervo_version="0.0.98").claims_collection == "claims_v0_0_98"
+    assert _with(acervo_version="1.0").claims_collection == "claims"
+
+
 def test_the_maintenance_dsn_points_at_the_postgres_database() -> None:
     s = _with(acervo_version="1.0.2",
               postgres_base_dsn="postgresql://u:p@db.local:5433/acervo")

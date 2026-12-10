@@ -1,4 +1,4 @@
 usage: evaluate.py [-h] [--refresh] [--rerank] [--json JSON] [--book BOOK]
-                   [--config active|VERSION]
+                   [--config active|VERSION] [--mind]
 evaluate.py: error: gold directory contains no questions: <dir>
 exit 2

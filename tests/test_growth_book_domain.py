@@ -3,7 +3,7 @@ from datetime import date, datetime
 import pytest
 
 from domain.growth.books import (DEFERRED_OUT, FOLLOWUP_LOST, INGEST_CANCELLED,
-                                 INGEST_UNFINISHED, MAX_DEFERRALS, MAX_TRANSIENT_ERRORS,
+                                 INGEST_QUOTA, INGEST_UNFINISHED, MAX_DEFERRALS, MAX_TRANSIENT_ERRORS,
                                  by_author, candidate_from_row, cited_authors,
                                  deferred_out, failed_books_of, rank_candidates)
 from domain.growth.gaps import GapSummary, closure_outcome, gap_priority, wide_pool
@@ -21,7 +21,8 @@ def ROW(book_id, *, html=True, downloads=0, author="Kant, Immanuel", title="T"):
 
 
 def test_the_vocabulary_of_phase_two():
-    assert SEARCH_ORIGINS == ("api", "backlog", "invented", "request", "rerun", "tune")
+    assert SEARCH_ORIGINS == ("api", "backlog", "invented", "request", "rerun", "tune",
+                              "analysis")
     assert TRAFFIC_ORIGINS == ("api", "backlog")
     assert LLM_ROLES == ("judge", "librarian", "inventor", "writer")
     assert BOOK_ORIGINS == ("demand", "citation", "invented", "user")
@@ -110,7 +111,7 @@ def test_three_ingest_errors_on_one_day_are_one_outage():
     assert failed_books_of([(7, "error", OUTAGE, D1)] * 3) == set()
 
 
-@pytest.mark.parametrize("reason", [INGEST_CANCELLED, INGEST_UNFINISHED,
+@pytest.mark.parametrize("reason", [INGEST_CANCELLED, INGEST_UNFINISHED, INGEST_QUOTA,
                                     f"{FOLLOWUP_LOST} 3 times"])
 def test_errors_not_from_a_failed_ingest_never_fail_the_book(reason):
     """A hand cancellation, an ingest that never finished, a lost followup:

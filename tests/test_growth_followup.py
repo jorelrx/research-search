@@ -9,7 +9,7 @@ import pytest
 from application.growth.choose_book import ChooseBook
 from application.growth.followup import MAX_CHAIN, MAX_FOLLOWUP_WAITS, STAGES, GrowthFollowup
 from application.growth.launch_ingest import LaunchIngest
-from domain.growth.books import Attempt, Candidate
+from domain.growth.books import INGEST_QUOTA, Attempt, Candidate, ingest_failure
 from domain.growth.diary import followup_events
 from domain.growth.settings import GrowthSettings
 from domain.jobs.job import Job
@@ -427,6 +427,19 @@ def test_a_cancelled_ingest_launches_nothing():
 
     # Whoever cancelled decided about this run, not about the book: transient.
     assert books.finished == [(1, "error", "ingest cancelled")]
+    assert jobs.enqueued == [] and books.started == [] and librarian.calls == []
+    assert check.calls == [] and books.recorded == []
+
+
+def test_a_quota_stopped_ingest_ends_the_attempt_as_a_transient_error():
+    books, check, librarian = FakeBooks(attempt()), FakeCheckGap(), FakeLibrarian()
+    use_case, jobs = followup(ingest("quota_exhausted"), books, check=check,
+                              librarian=librarian)
+
+    use_case(params())
+
+    assert books.finished == [(1, "error", INGEST_QUOTA)]
+    assert not ingest_failure(INGEST_QUOTA)
     assert jobs.enqueued == [] and books.started == [] and librarian.calls == []
     assert check.calls == [] and books.recorded == []
 

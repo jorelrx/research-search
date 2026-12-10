@@ -13,7 +13,7 @@ import time
 from typing import Callable
 
 from domain.jobs.job import Job, JobState
-from shared.exceptions import JobCancelled
+from shared.exceptions import JobCancelled, QuotaExhausted
 
 from .progress import JobProgress
 
@@ -89,17 +89,45 @@ class JobWorker:
         try:
             result = handler(job, progress)
         except JobCancelled as cancelled:
-            self.store.finish(job.id, JobState.CANCELLED, error=str(cancelled))
+            self._finish(job.id, JobState.CANCELLED, _partial(cancelled), str(cancelled))
+        except QuotaExhausted as spent:
+            # Not a failure: the provider's quota ran out. What was done is
+            # stored and the job resumes from it (`POST /jobs/{id}/resume`).
+            logger.warning("job %s stopped: %s", job.id, spent)
+            result = _partial(spent) or {}
+            if spent.resets_at:
+                result = {**result, "quota_resets_at": spent.resets_at}
+            self._finish(job.id, JobState.QUOTA_EXHAUSTED, result or None, str(spent))
         except Exception as error:                                 # noqa: BLE001
             logger.exception("job %s failed", job.id)
-            self.store.finish(job.id, JobState.FAILED, error=str(error))
+            self._finish(job.id, JobState.FAILED, _partial(error), str(error))
         else:
-            self.store.finish(job.id, JobState.COMPLETED, result={
+            self._finish(job.id, JobState.COMPLETED, {
                 **(result or {}),
                 "took_seconds": round(time.monotonic() - started, 1),
-            })
+            }, "")
         # Streams decide "finished" from Postgres, so the live snapshot has
         # no reader left; kept, it would replay this run's stage and counts
         # to whoever follows the job once it is resumed.
         self.registry.drop(job.id)
         return True
+
+    def _finish(self, job_id: str, state: JobState, result: dict | None,
+                error: str) -> None:
+        """Close a job with its result (a stopped one: what it had done). A
+        result the store cannot write (not JSON) never leaves the job
+        `running`: it is closed again without it."""
+        try:
+            self.store.finish(job_id, state, result=result, error=error)
+        except (TypeError, ValueError):
+            if result is None:
+                raise
+            logger.warning("job %s: partial result not stored", job_id, exc_info=True)
+            self.store.finish(job_id, state, error=error)
+
+
+def _partial(error: BaseException) -> dict | None:
+    """What a stopped run had done (`partial`, set by the use cases that keep
+    one), so a stopped job still shows it; None when there is none."""
+    partial = getattr(error, "partial", None)
+    return partial if isinstance(partial, dict) else None

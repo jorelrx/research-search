@@ -1,6 +1,7 @@
 """The only place that instantiates concrete adapters and reads settings."""
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Callable
@@ -17,6 +18,7 @@ from application.documents.fetch_book import FetchBook
 from application.ingestion.ingest_book import IngestBook
 from application.ingestion.remove_book import RemoveBook
 from application.parsing.parse_document import ParseDocument
+from application.growth.analyse_gaps import AnalyseGaps
 from application.growth.check_gap import CheckGap
 from application.growth.choose_book import ChooseBook
 from application.growth.close_and_propose import CloseAndPropose
@@ -28,6 +30,7 @@ from application.growth.group_gaps import GroupGaps
 from application.growth.grow_books import GrowBooks
 from application.growth.import_backlog import ImportBacklog
 from application.growth.inherit_books import InheritBooks
+from application.growth.sync_claim_vectors import SyncClaimVectors
 from application.growth.invent_questions import InventQuestions
 from application.growth.judge_sample import JudgeSample
 from application.growth.launch_ingest import LaunchIngest
@@ -47,6 +50,9 @@ from infrastructure.growth.llm_librarian import LLMLibrarian
 from infrastructure.growth.llm_question_inventor import LLMQuestionInventor
 from infrastructure.persistence.postgres.repositories.citation_repository import (
     CitationRepository,
+)
+from infrastructure.persistence.postgres.repositories.gap_analysis_repository import (
+    GapAnalysisRepository,
 )
 from infrastructure.persistence.postgres.repositories.gap_repository import GapRepository
 from infrastructure.persistence.postgres.repositories.growth_book_repository import (
@@ -88,17 +94,22 @@ from domain.chunking.chunking_policy import ChunkingPolicy, WindowPolicy
 from domain.embeddings.ports import EmbeddingModel
 from domain.growth.settings import GrowthSettings
 from domain.ingestion.ingestion_stage import COMPLETED, OK
+from domain.retrieval.strategy import RetrievalStrategy
 from shared.contracts.progress import NullProgress, ProgressReporter
 from infrastructure.config.settings import settings
 from infrastructure.evaluation.gold_files import GoldFiles
 from infrastructure.persistence.postgres.repositories.gold_corpus import PostgresGoldCorpus
-from infrastructure.annotation.llm_annotator import LLMAnnotator
+from infrastructure.annotation.llm_annotator import PROMPT_VERSION, LLMAnnotator
 from infrastructure.annotation.llm_concept_judge import LLMConceptJudge
 from infrastructure.relations.llm_relation_judge import LLMRelationJudge
 from infrastructure.persistence.postgres.repositories.relation_repository import (
     RelationRepository,
 )
+from infrastructure.persistence.postgres.repositories.claim_source import PostgresClaimSource
 from infrastructure.persistence.postgres.repositories.concept_reader import ConceptReader
+from infrastructure.persistence.qdrant.repositories.claim_vector_repository import (
+    ClaimVectorRepository,
+)
 from infrastructure.persistence.qdrant.repositories.concept_vector_repository import (
     ConceptVectorRepository,
 )
@@ -137,7 +148,9 @@ from infrastructure.persistence.qdrant.repositories.echo_source import QdrantEch
 from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
     FragmentVectorRepository,
 )
-from presentation.strategies import build_strategies, parse_strategy_names
+from presentation.strategies import (
+    build_mind_strategies, build_strategies, parse_strategy_names,
+)
 
 
 class QuestionEncoder:
@@ -258,6 +271,23 @@ class Container:
     # before queueing), and the `inherit_books` job that reads its books.
     inherit_source: PostgresInheritSource
     inherit_books: InheritBooks
+    # The two paths through the mind (spec 6.3, B1 and B2). Out of
+    # `KNOWN_STRATEGIES`: no search configuration names them yet. The claim
+    # index they read and the sync that keeps it in step with `claim`.
+    concept_strategy: RetrievalStrategy
+    claim_strategy: RetrievalStrategy
+    claim_vectors: ClaimVectorRepository
+    sync_claim_vectors: SyncClaimVectors
+    # The daily `gap_analysis` job (spec 6.4) and the rows it writes; the
+    # handler builds its judge (`judge_factory`) and its budget (on
+    # `growth_ledger`, keyed by the job id) from the settings read then.
+    analyse_gaps: AnalyseGaps
+    gap_analyses: GapAnalysisRepository
+    judge_factory: Callable[[GrowthSettings], LLMRelevanceJudge]
+    growth_ledger: GrowthLedgerRepository
+    # The one cross-encoder of the process, loaded on first use and kept:
+    # `/search?rerank=true` and the analysis' rerank paths share it.
+    reranker: Callable[[], BgeReranker]
 
 
 def build(progress: ProgressReporter | None = None,
@@ -360,6 +390,10 @@ def build(progress: ProgressReporter | None = None,
         editorial_roles=editorial_roles,
         fts_configs=fts_configs)
 
+    # Stateless (each call opens its own connection). Built before the ingest:
+    # completing a book writes its mind row (`book_mind`) through it.
+    growth_books = GrowthBookRepository(min_words=s.annotate_min_words,
+                                        prompt_version=PROMPT_VERSION)
     ingest_book = IngestBook(
         fetch_book=FetchBook(source=source, parser=parser, progress=progress),
         chunk_book=ChunkBook(chunking_policy),
@@ -376,6 +410,7 @@ def build(progress: ProgressReporter | None = None,
         unit_of_work=PostgresUnitOfWork(),
         link_echoes=link_echoes_inline,
         annotate_book=annotate_book_inline if s.annotate_on_ingest else None,
+        on_completed=growth_books.mind_ingested,
     )
 
     # A rebuild reads the text Postgres already holds and distrusts what
@@ -459,7 +494,6 @@ def build(progress: ProgressReporter | None = None,
     # Stateless (each call opens its own connection): the same table the
     # lifespan's `app.state.jobs` writes.
     jobs = JobRepository()
-    growth_books = GrowthBookRepository()
     ledger = GrowthLedgerRepository()
     choose_book = ChooseBook(finder=GutendexFinder(discover_books), ingested=books.all_ids,
                              books=growth_books)
@@ -483,6 +517,14 @@ def build(progress: ProgressReporter | None = None,
         lexicon=concept_reader, vectors=ConceptVectorRepository(embedding_model),
         embedder=embedding_model, min_score=s.concept_search_min_score,
         vector_limit=s.concept_search_vector_limit)
+    claim_vectors = ClaimVectorRepository()
+    concept_strategy, claim_strategy = build_mind_strategies(
+        embedding_model, concept_reader=concept_reader,
+        search_concepts=search_concepts, claim_index=claim_vectors)
+    # Runs inside a stage its job opens; reports only its count.
+    sync_claim_vectors = SyncClaimVectors(
+        claims=PostgresClaimSource(), index=claim_vectors, embedder=embedding_model,
+        progress=progress)
     # The tune captures every strategy once, without a sparse floor of its
     # own (each configuration's is applied on replay), with the same factory
     # the search uses.
@@ -492,9 +534,9 @@ def build(progress: ProgressReporter | None = None,
         gaps=gaps, log=search_log, strategy_factory=strategy_factory,
         prepare_query=PrepareQuery(embedding_model), hydrator=PassageHydrationRepository(),
         defaults=replay_defaults(s))
+    search_and_judge = SearchAndJudge(search_acervo, record_search, search_log, judge_sample)
     tune_search = TuneSearch(
-        tune_measure, search_configs, active_search_config,
-        SearchAndJudge(search_acervo, record_search, search_log, judge_sample), gaps)
+        tune_measure, search_configs, active_search_config, search_and_judge, gaps)
     # The `resolve_concepts` it may queue spends LLM outside the cycle budget,
     # like `growth_mind` (Q13).
     concept_route = ConceptRoute(find_concepts=search_concepts,
@@ -550,6 +592,28 @@ def build(progress: ProgressReporter | None = None,
     request_book = RequestBook(search=search_acervo, record=record_search, gaps=gaps,
                                encoder=QuestionEncoder(embedding_model))
 
+    # The process' one cross-encoder (`Container.reranker`): the search's own
+    # when it was built with one, else loaded once, on first use.
+    reranker_lock = threading.Lock()
+    loaded_reranker: list = [search_acervo.reranker] if search_acervo.reranker else []
+
+    def lazy_reranker() -> BgeReranker:
+        with reranker_lock:
+            if not loaded_reranker:
+                loaded_reranker.append(BgeReranker(progress=progress))
+            return loaded_reranker[0]
+
+    gap_analyses = GapAnalysisRepository()
+    analyse_gaps = AnalyseGaps(
+        gaps=gaps, books=growth_books, store=gap_analyses, log=search_log,
+        judge_search=search_and_judge,
+        base_strategies=lambda: strategy_factory(("dense", "lexical", "sparse")),
+        mind_strategies=lambda: [concept_strategy, claim_strategy],
+        prepare_query=PrepareQuery(embedding_model), hydrator=PassageHydrationRepository(),
+        defaults=replay_defaults(s), active=active_search_config, reranker=lazy_reranker,
+        sync_claims=sync_claim_vectors, diary=growth_diary,
+        now=lambda: datetime.now().astimezone(), progress=progress)
+
     inherit_source = PostgresInheritSource()
     inherit_books = InheritBooks(inherit_source, jobs, growth_books, state.completed_ids,
                                  s.acervo_version, progress=progress)
@@ -600,4 +664,13 @@ def build(progress: ProgressReporter | None = None,
         propose_improvements=propose_improvements,
         inherit_source=inherit_source,
         inherit_books=inherit_books,
+        concept_strategy=concept_strategy,
+        claim_strategy=claim_strategy,
+        claim_vectors=claim_vectors,
+        sync_claim_vectors=sync_claim_vectors,
+        analyse_gaps=analyse_gaps,
+        gap_analyses=gap_analyses,
+        judge_factory=judge_factory,
+        growth_ledger=ledger,
+        reranker=lazy_reranker,
     )

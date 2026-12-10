@@ -819,6 +819,49 @@
         }
       }
     },
+    "/books/{book_id}/process": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Book Process",
+        "description": "What the pipeline did to the book: the newest ingest job (its stages),\nthe mind phase, the annotation and relation counts, and the gap analyses\nthat looked at it. Relation pairs are counted on either side of the book.",
+        "operationId": "book_process_books__book_id__process_get",
+        "parameters": [
+          {
+            "name": "book_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Book Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookProcessOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/books/{book_id}/divisions": {
       "get": {
         "tags": [
@@ -2259,6 +2302,107 @@
         }
       }
     },
+    "/growth/gaps/{gap_id}/analysis": {
+      "get": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Gap Analysis",
+        "description": "The gap's analyses: the newest of each stage, then the history. The\nanalyses outlive the gap, so 404 needs both to be missing.",
+        "operationId": "gap_analysis_growth_gaps__gap_id__analysis_get",
+        "parameters": [
+          {
+            "name": "gap_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Gap Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GapAnalysisListOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/analysis": {
+      "get": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Analysis",
+        "description": "The last run's summary and the running total, over the gaps that are\nnot closed now; the closed ones with analyses are listed apart.",
+        "operationId": "analysis_growth_analysis_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisOverviewOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/growth/analysis/run": {
+      "post": {
+        "tags": [
+          "growth"
+        ],
+        "summary": "Run Analysis",
+        "description": "The gap analysis now. One already waiting is the answer: no duplicate.",
+        "operationId": "run_analysis_growth_analysis_run_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/improvements": {
       "get": {
         "tags": [
@@ -2599,7 +2743,7 @@
           "jobs"
         ],
         "summary": "Resume Job",
-        "description": "A failed or cancelled job back in the queue — the same id, kind,\nbook and params. The work resumes from what was written, as after a\nrestart (`requeue_running`): annotation skips what is annotated, the\nrelation skips judged pairs, `growth_mind` goes on from each book's\nphase. For `growth_cycle` and `tune_search` the id keys the LLM budget,\nso the resumed run spends only what is left. `reindex` and\n`graph_rebuild` wipe before rebuilding: for them it is a redo.\n\nIt keeps its place by the original `created_at`, ahead of jobs queued\nafter it. Any other state is 409, also when a concurrent call resumed it\nfirst.",
+        "description": "A failed, cancelled or quota-stopped job back in the queue — the same id, kind,\nbook and params. The work resumes from what was written, as after a\nrestart (`requeue_running`): annotation skips what is annotated, the\nrelation skips judged pairs, `growth_mind` goes on from each book's\nphase. For `growth_cycle` and `tune_search` the id keys the LLM budget,\nso the resumed run spends only what is left. `reindex` and\n`graph_rebuild` wipe before rebuilding: for them it is a redo.\n\nIt keeps its place by the original `created_at`, ahead of jobs queued\nafter it. Any other state is 409, also when a concurrent call resumed it\nfirst.",
         "operationId": "resume_job_jobs__job_id__resume_post",
         "parameters": [
           {
@@ -2681,6 +2825,164 @@
   },
   "components": {
     "schemas": {
+      "AnalysisLastRunOut": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "The run's own summary, once it ended."
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "state"
+        ],
+        "title": "AnalysisLastRunOut"
+      },
+      "AnalysisOverviewOut": {
+        "properties": {
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysisLastRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Summary",
+            "description": "Over the newest analysis of each gap that is not closed now."
+          },
+          "closed_gap_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Closed Gap Ids",
+            "description": "Analysed gaps that are closed, left out of `summary`."
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary",
+          "closed_gap_ids"
+        ],
+        "title": "AnalysisOverviewOut"
+      },
+      "AnalysisPathOut": {
+        "properties": {
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank",
+            "description": "1-based position of the first relevant passage in the path's top 8; null when none (see `unknown`)."
+          },
+          "unknown": {
+            "type": "boolean",
+            "title": "Unknown",
+            "description": "No relevant passage found, but some passage of the top is still unjudged.",
+            "default": false
+          },
+          "unavailable": {
+            "type": "boolean",
+            "title": "Unavailable",
+            "description": "The path could not be measured.",
+            "default": false
+          },
+          "deep_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deep Rank"
+          },
+          "empty": {
+            "type": "boolean",
+            "title": "Empty",
+            "default": false
+          },
+          "took_ms": {
+            "type": "integer",
+            "title": "Took Ms",
+            "default": 0
+          },
+          "top": {
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Top",
+            "description": "`[book_id, path]` pairs."
+          },
+          "causes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Causes"
+          }
+        },
+        "type": "object",
+        "title": "AnalysisPathOut"
+      },
+      "AnalysisQuestionOut": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "question_norm": {
+            "type": "string",
+            "title": "Question Norm"
+          },
+          "paths": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AnalysisPathOut"
+            },
+            "type": "object",
+            "title": "Paths"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question",
+          "question_norm",
+          "paths"
+        ],
+        "title": "AnalysisQuestionOut"
+      },
       "AnnotateIn": {
         "properties": {
           "force": {
@@ -2884,6 +3186,18 @@
             "description": "ok, DEAD, or n/total sampled.",
             "default": ""
           },
+          "mind_phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mind Phase",
+            "description": "pending, annotated, related or projected; null when the book has no mind row."
+          },
           "subtitle": {
             "type": "string",
             "title": "Subtitle",
@@ -3024,6 +3338,57 @@
         ],
         "title": "BookMatch"
       },
+      "BookProcessOut": {
+        "properties": {
+          "book_id": {
+            "type": "integer",
+            "title": "Book Id"
+          },
+          "ingestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessIngestionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest `ingest` job of the book."
+          },
+          "mind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessMindOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "annotation": {
+            "$ref": "#/components/schemas/ProcessAnnotationOut"
+          },
+          "relations": {
+            "$ref": "#/components/schemas/ProcessRelationsOut"
+          },
+          "analyses": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessAnalysisOut"
+            },
+            "type": "array",
+            "title": "Analyses",
+            "description": "Gap analyses whose books include this one."
+          }
+        },
+        "type": "object",
+        "required": [
+          "book_id",
+          "annotation",
+          "relations",
+          "analyses"
+        ],
+        "title": "BookProcessOut"
+      },
       "BookSearchOut": {
         "properties": {
           "query": {
@@ -3100,6 +3465,18 @@
             "title": "Dense",
             "description": "ok, DEAD, or n/total sampled.",
             "default": ""
+          },
+          "mind_phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mind Phase",
+            "description": "pending, annotated, related or projected; null when the book has no mind row."
           }
         },
         "type": "object",
@@ -3910,6 +4287,97 @@
         "type": "object",
         "title": "FrontOut",
         "description": "What one Gutendex front answered beyond the rows themselves.\n\n`count` is everything it has for the term, `next` the page after the one\nserved. Together they replace the old `limit`: the caller sees how deep\nthe catalogue goes without a second request being made on its behalf."
+      },
+      "GapAnalysisListOut": {
+        "properties": {
+          "gap_id": {
+            "type": "integer",
+            "title": "Gap Id"
+          },
+          "latest": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GapAnalysisOut"
+            },
+            "type": "object",
+            "title": "Latest",
+            "description": "The newest analysis of each stage."
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/GapAnalysisOut"
+            },
+            "type": "array",
+            "title": "History",
+            "description": "Newest first, up to `limit`."
+          }
+        },
+        "type": "object",
+        "required": [
+          "gap_id",
+          "latest",
+          "history"
+        ],
+        "title": "GapAnalysisListOut"
+      },
+      "GapAnalysisOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "description": "baseline, after_ingest or after_mind."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "config_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Version"
+          },
+          "books": {
+            "items": {},
+            "type": "array",
+            "title": "Books",
+            "description": "`[book_id, mind_phase]` pairs."
+          },
+          "summary": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Summary"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisQuestionOut"
+            },
+            "type": "array",
+            "title": "Questions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "job_id",
+          "stage",
+          "created_at",
+          "questions"
+        ],
+        "title": "GapAnalysisOut"
       },
       "GapAttemptOut": {
         "properties": {
@@ -4861,6 +5329,30 @@
               }
             ],
             "title": "Writer Model"
+          },
+          "mind_max_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mind Max Minutes",
+            "description": "Minutes a growth_mind run may spend; checked between books (one large book can overrun). 0 = no limit."
+          },
+          "analysis_llm_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Llm Calls",
+            "description": "Judge calls the daily gap analysis may spend. With 0, or once spent, the run stops at the first gap that needs the judge."
           }
         },
         "type": "object",
@@ -4958,6 +5450,16 @@
           "writer_model": {
             "type": "string",
             "title": "Writer Model"
+          },
+          "mind_max_minutes": {
+            "type": "integer",
+            "title": "Mind Max Minutes",
+            "description": "Minutes a growth_mind run may spend; checked between books (one large book can overrun). 0 = no limit."
+          },
+          "analysis_llm_calls": {
+            "type": "integer",
+            "title": "Analysis Llm Calls",
+            "description": "Judge calls the daily gap analysis may spend. With 0, or once spent, the run stops at the first gap that needs the judge."
           }
         },
         "type": "object",
@@ -4981,7 +5483,9 @@
           "tune_min_net_wins",
           "tune_judge_calls",
           "writer_provider",
-          "writer_model"
+          "writer_model",
+          "mind_max_minutes",
+          "analysis_llm_calls"
         ],
         "title": "GrowthSettingsOut"
       },
@@ -5241,7 +5745,8 @@
           "growth_followup",
           "growth_mind",
           "tune_search",
-          "inherit_books"
+          "inherit_books",
+          "gap_analysis"
         ],
         "title": "JobKind"
       },
@@ -5421,7 +5926,8 @@
           "running",
           "completed",
           "failed",
-          "cancelled"
+          "cancelled",
+          "quota_exhausted"
         ],
         "title": "JobState"
       },
@@ -5730,6 +6236,161 @@
           "positions"
         ],
         "title": "PositionsOut"
+      },
+      "ProcessAnalysisOut": {
+        "properties": {
+          "gap_id": {
+            "type": "integer",
+            "title": "Gap Id"
+          },
+          "analysis_id": {
+            "type": "integer",
+            "title": "Analysis Id"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "gap_id",
+          "analysis_id",
+          "stage",
+          "created_at"
+        ],
+        "title": "ProcessAnalysisOut"
+      },
+      "ProcessAnnotationOut": {
+        "properties": {
+          "eligible": {
+            "type": "integer",
+            "title": "Eligible",
+            "description": "Fragments `AnnotateBook` would annotate."
+          },
+          "ok": {
+            "type": "integer",
+            "title": "Ok"
+          },
+          "error": {
+            "type": "integer",
+            "title": "Error"
+          },
+          "pending": {
+            "type": "integer",
+            "title": "Pending",
+            "description": "Eligible and not annotated `ok` under the current prompt version."
+          }
+        },
+        "type": "object",
+        "required": [
+          "eligible",
+          "ok",
+          "error",
+          "pending"
+        ],
+        "title": "ProcessAnnotationOut"
+      },
+      "ProcessIngestionOut": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          },
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "stages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Stages",
+            "default": []
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": ""
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "state"
+        ],
+        "title": "ProcessIngestionOut"
+      },
+      "ProcessMindOut": {
+        "properties": {
+          "phase": {
+            "type": "string",
+            "title": "Phase"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "phase"
+        ],
+        "title": "ProcessMindOut"
+      },
+      "ProcessRelationsOut": {
+        "properties": {
+          "pairs": {
+            "type": "integer",
+            "title": "Pairs"
+          },
+          "ok": {
+            "type": "integer",
+            "title": "Ok"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pairs",
+          "ok",
+          "failed"
+        ],
+        "title": "ProcessRelationsOut"
       },
       "RelateIn": {
         "properties": {

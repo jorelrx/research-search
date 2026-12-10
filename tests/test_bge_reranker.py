@@ -121,3 +121,64 @@ def test_settings_fingerprint_includes_the_candidates(monkeypatch) -> None:
     assert rerank_fingerprint(Settings()) == base
     monkeypatch.setenv("RERANK_CANDIDATES", "7")
     assert rerank_fingerprint(Settings()) != base
+
+
+class _SlowModel(FakeModel):
+    """Records whether two forward passes ever overlapped."""
+
+    def __init__(self) -> None:
+        import threading
+
+        self.active = 0
+        self.max_concurrent = 0
+        self._guard = threading.Lock()
+
+    def __call__(self, lengths):
+        import time
+
+        with self._guard:
+            self.active += 1
+            self.max_concurrent = max(self.max_concurrent, self.active)
+        time.sleep(0.02)
+        with self._guard:
+            self.active -= 1
+        return super().__call__(lengths)
+
+
+def test_concurrent_scores_are_serialised() -> None:
+    """The search requests and the `gap_analysis` worker share one instance."""
+    import threading
+
+    reranker = _reranker(batch=2)
+    reranker._model = slow = _SlowModel()
+    threads = [threading.Thread(target=reranker.score, args=("q", TEXTS)) for _ in range(5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert slow.max_concurrent == 1
+
+
+def test_the_model_loads_once_under_concurrent_first_calls(monkeypatch) -> None:
+    import threading
+    import time
+
+    reranker = BgeReranker()
+    loads = []
+
+    def load():
+        if reranker._model is None:
+            loads.append(1)
+            time.sleep(0.05)
+            reranker._tokenizer = FakeTokenizer()
+            reranker._torch = torch
+            reranker._model = FakeModel()
+        return reranker._model
+
+    monkeypatch.setattr(reranker, "_load_unlocked", load)
+    threads = [threading.Thread(target=reranker.score, args=("q", TEXTS)) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert loads == [1]

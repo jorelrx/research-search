@@ -134,3 +134,80 @@ def test_a_finished_job_leaves_no_live_snapshot_behind() -> None:
     registry = JobRegistry()
     JobWorker(FakeStore([_job()]), registry, {"ingest": handler}).run_once()
     assert registry.snapshot("j1") is None
+
+
+def test_a_spent_quota_stops_the_job_as_quota_exhausted_with_what_was_done() -> None:
+    from shared.exceptions import QuotaExhausted
+
+    def spend(job, progress):
+        raise QuotaExhausted("quota exhausted during annotate: Codex HTTP 429",
+                             partial={"annotated": [11]}, role="annotate",
+                             resets_at="2026-12-11T03:00:00+00:00")
+
+    store = FakeStore([_job()])
+    JobWorker(store, JobRegistry(), {"ingest": spend}).run_once()
+    _, state, result, error = store.finished[0]
+    assert state == JobState.QUOTA_EXHAUSTED
+    assert result == {"annotated": [11], "quota_resets_at": "2026-12-11T03:00:00+00:00"}
+    assert "quota exhausted during annotate" in error
+
+
+def test_a_plain_unavailable_provider_still_fails_and_keeps_its_partial() -> None:
+    from shared.exceptions import AnnotatorUnavailable
+
+    def expire(job, progress):
+        raise AnnotatorUnavailable("Codex HTTP 401", partial={"cycle": 7})
+
+    store = FakeStore([_job()])
+    JobWorker(store, JobRegistry(), {"ingest": expire}).run_once()
+    _, state, result, _ = store.finished[0]
+    assert state == JobState.FAILED
+    assert result == {"cycle": 7}
+
+
+def test_quota_exhausted_is_terminal_and_resumable() -> None:
+    from domain.jobs.job import RESUMABLE_STATES, TERMINAL_STATES
+    assert JobState.QUOTA_EXHAUSTED in TERMINAL_STATES
+    assert JobState.QUOTA_EXHAUSTED in RESUMABLE_STATES
+
+
+class JsonStore(FakeStore):
+    """Writes the result as JSON, as `JobRepository.finish` does."""
+
+    def finish(self, job_id, state, result=None, error="") -> None:
+        import json
+
+        if result is not None:
+            json.dumps(result)
+        super().finish(job_id, state, result, error)
+
+
+def test_a_partial_that_is_not_json_still_closes_the_job() -> None:
+    def raising(job, progress):
+        error = RuntimeError("boom")
+        error.partial = {"seen": {1, 2}}                     # a set: not JSON
+        raise error
+
+    store = JsonStore([_job()])
+    worker = JobWorker(store, JobRegistry(), {"ingest": raising})
+    assert worker.run_once() is True
+    assert store.finished == [("j1", JobState.FAILED, None, "boom")]
+
+
+def test_a_cancelled_or_quota_partial_that_is_not_json_still_closes_the_job() -> None:
+    from shared.exceptions import QuotaExhausted
+
+    def cancelled(job, progress):
+        stop = JobCancelled("stop")
+        stop.partial = {"bad": object()}
+        raise stop
+
+    def quota(job, progress):
+        raise QuotaExhausted("spent", partial={"bad": {1}})
+
+    store = JsonStore([_job("a"), _job("b", kind="annotate")])
+    worker = JobWorker(store, JobRegistry(), {"ingest": cancelled, "annotate": quota})
+    worker.run_once()
+    worker.run_once()
+    assert store.finished == [("a", JobState.CANCELLED, None, "stop"),
+                              ("b", JobState.QUOTA_EXHAUSTED, None, "spent")]

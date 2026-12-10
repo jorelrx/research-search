@@ -10,7 +10,7 @@ from application.growth.diary import GrowthDiary
 from domain.growth.books import Attempt
 from domain.growth.diary import launch_events
 from domain.growth.ports import GrowthBooks
-from domain.jobs.job import JobKind
+from domain.jobs.job import JobKind, JobState
 from domain.jobs.ports import JobStore
 
 
@@ -40,6 +40,19 @@ class LaunchIngest:
             self.diary.write(cycle_id, launch_events, attempt_id, book_id, gap_id, origin,
                              choice.reason, choice.candidate.title, ingest_id, followup_id)
         return attempt_id
+
+    def resume_followup(self, attempt: Attempt) -> bool:
+        """Resume the attempt's followup when quota stopped it (same job id, no
+        new job, no sweep spent). False when the followup is not quota-stopped.
+        True when it is, even if someone resumed it between the read and the
+        resume: it is queued then, and a second followup must not be added."""
+        if not attempt.followup_job_id:
+            return False
+        job = self.jobs.get(attempt.followup_job_id)
+        if job is None or job.state != JobState.QUOTA_EXHAUSTED:
+            return False
+        self.jobs.resume(job.id)
+        return True
 
     def follow_again(self, attempt: Attempt) -> str:
         """Queue a new followup for an attempt whose followup was lost

@@ -108,7 +108,7 @@ class JobRepository:
                  error, job_id))
 
     def resume(self, job_id: str) -> Job | None:
-        """A failed or cancelled job back in the queue, same id and params.
+        """A failed, cancelled or quota-stopped job back in the queue, same id and params.
 
         Safe for the same reason as `requeue_running`: the work resumes from
         what was written. The state test sits in the WHERE, so a second click
@@ -125,15 +125,18 @@ class JobRepository:
                        notes = notes || jsonb_build_array(
                            CASE WHEN state = %(cancelled)s
                                 THEN 'resumed after cancel'
+                                WHEN state = %(quota)s
+                                THEN 'resumed after quota'
                                 ELSE 'resumed after: '
                                      || coalesce(nullif(error, ''),
                                                  '(no error recorded)')
                            END)
-                 WHERE id = %(id)s AND state IN (%(failed)s, %(cancelled)s)
+                 WHERE id = %(id)s AND state IN (%(failed)s, %(cancelled)s, %(quota)s)
                 RETURNING {_COLUMNS}
                 """,
                 {"queued": JobState.QUEUED, "failed": JobState.FAILED,
-                 "cancelled": JobState.CANCELLED, "id": job_id}).fetchone()
+                 "cancelled": JobState.CANCELLED, "quota": JobState.QUOTA_EXHAUSTED,
+                 "id": job_id}).fetchone()
         return _row_to_job(row) if row else None
 
     def request_cancel(self, job_id: str) -> None:

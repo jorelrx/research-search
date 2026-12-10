@@ -12,6 +12,8 @@ class JobState(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    # Stopped because the LLM provider's quota is spent: resumable later.
+    QUOTA_EXHAUSTED = "quota_exhausted"
 
 
 class JobKind(StrEnum):
@@ -31,9 +33,13 @@ class JobKind(StrEnum):
     GROWTH_MIND = "growth_mind"
     TUNE_SEARCH = "tune_search"
     INHERIT_BOOKS = "inherit_books"
+    GAP_ANALYSIS = "gap_analysis"
 
 
-TERMINAL_STATES = (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED)
+TERMINAL_STATES = (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED,
+                   JobState.QUOTA_EXHAUSTED)
+# What `POST /jobs/{id}/resume` puts back in the queue.
+RESUMABLE_STATES = (JobState.FAILED, JobState.CANCELLED, JobState.QUOTA_EXHAUSTED)
 
 
 @dataclass

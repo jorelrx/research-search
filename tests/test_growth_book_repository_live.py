@@ -310,13 +310,108 @@ def test_a_book_counts_once_for_its_gap_whatever_the_reruns(repos):
     assert gaps.add_book_attempt(gap) == 2
 
 
-def test_mind_pending_skips_projected_books(repos):
+def _minds() -> dict[int, str]:
+    with connect() as c:
+        return dict(c.execute("SELECT book_id, phase FROM book_mind WHERE book_id >= 990000"))
+
+
+def test_mind_pending_skips_projected_books(repos, books_rows):
+    _book(990001, "completed")
+    _book(990002, "completed")
     repos.record_book(990001, "demand", None, None, TODAY, "pending")
     repos.record_book(990002, "demand", None, None, TODAY, "projected")
     pending = [p for p in repos.mind_pending() if p[0] >= 990000]
     assert pending == [(990001, "pending")]
     repos.set_mind_phase(990001, "projected")
     assert [p for p in repos.mind_pending() if p[0] >= 990000] == []
+
+
+def test_mind_pending_is_every_completed_book_growth_first(repos, books_rows):
+    """Any book with a mind row, not only growth's; an ingestion that did not
+    complete is left out. No fragment here: the tie falls to the id."""
+    for book_id in (990041, 990042, 990043, 990044):
+        _book(book_id, "completed" if book_id != 990044 else "vectors")
+        repos.mind_ingested(book_id, annotated=False)
+    repos.record_book(990043, "demand", None, None, TODAY, "pending")
+    assert [p for p in repos.mind_pending() if p[0] >= 990000] == [
+        (990043, "pending"), (990041, "pending"), (990042, "pending")]
+
+
+def _fragments(book_id: int, specs: list[tuple]) -> None:
+    """One division and a fragment per spec `(path, words, indexable, role,
+    annotation)`, `annotation` None or `(prompt_version, status)`."""
+    with connect() as c:
+        c.execute("INSERT INTO division (book_id, path, \"order\", depth, role, voice)"
+                  " VALUES (%s, '1', 1, 0, 'content', 'author')", (book_id,))
+        for order, (path, words, indexable, role, annotation) in enumerate(specs):
+            c.execute(
+                "INSERT INTO fragment (book_id, path, division_path, work_key, global_order,"
+                " breadcrumb, text, type, role, voice, language, fts_config, word_count,"
+                " indexable, tsv) VALUES (%s, %s, '1', 'test', %s, '', 'x', 'paragraph', %s,"
+                " 'author', 'en', 'english', %s, %s, to_tsvector('simple', 'x'))",
+                (book_id, path, order, role, words, indexable))
+            if annotation is not None:
+                c.execute("INSERT INTO fragment_annotation (book_id, path, text_sha,"
+                          " prompt_version, model, status) VALUES (%s, %s, 's', %s, 'm', %s)",
+                          (book_id, path, *annotation))
+
+
+def test_mind_pending_orders_by_the_fragments_left_to_annotate(repos, books_rows):
+    """Not by the eligible count: a big book nearly done goes before a small
+    untouched one. Another prompt's `ok` and an `error` are still left; an
+    ineligible fragment never counts."""
+    from infrastructure.annotation.llm_annotator import PROMPT_VERSION
+
+    for book_id in (990071, 990072, 990073):
+        _book(book_id, "completed")
+        repos.mind_ingested(book_id, annotated=False)
+    ok = (PROMPT_VERSION, "ok")
+    # 10 eligible, 9 done: 1 left.
+    _fragments(990071, [(f"p{i}", 100, True, "content", ok if i else None)
+                        for i in range(10)])
+    # 3 eligible, none done: 3 left.
+    _fragments(990072, [(f"p{i}", 100, True, "content", None) for i in range(3)])
+    # 2 left (an old prompt's ok, a current error), and ineligible ones.
+    _fragments(990073, [("p0", 100, True, "content", ("a0", "ok")),
+                        ("p1", 100, True, "content", (PROMPT_VERSION, "error")),
+                        ("p2", 5, True, "content", None),
+                        ("p3", 100, False, "content", None),
+                        ("p4", 100, True, "title_page", None),
+                        ("p5", 5, True, "content", None)])
+    assert [p[0] for p in repos.mind_pending() if p[0] >= 990000] == [
+        990071, 990073, 990072]
+    # A growth book still goes first, whatever it has left.
+    repos.record_book(990072, "demand", None, None, TODAY, "pending")
+    assert [p[0] for p in repos.mind_pending() if p[0] >= 990000] == [
+        990072, 990071, 990073]
+
+
+def test_the_ingest_resets_the_mind_and_a_record_never_moves_it_back(repos, books_rows):
+    _book(990051, "completed")
+    repos.mind_ingested(990051, annotated=True)
+    assert _minds() == {990051: "annotated"}
+    repos.set_mind_phase(990051, "projected")
+    # A followup run again: the row is no longer pending, so it stays.
+    repos.record_book(990051, "user", None, None, TODAY, "pending")
+    assert _minds() == {990051: "projected"}
+    # A reingest rewrote the text: the mind starts over.
+    repos.mind_ingested(990051, annotated=False)
+    assert _minds() == {990051: "pending"}
+    repos.record_book(990051, "user", None, None, TODAY, "annotated")
+    assert _minds() == {990051: "annotated"}
+
+
+def test_seed_minds_gives_every_completed_book_a_row_once(repos, books_rows):
+    _book(990061, "completed")
+    _book(990062, "completed")
+    _book(990063, "vectors")
+    with connect() as c:
+        # A growth book from before `book_mind`: its phase lived in growth_book.
+        c.execute("INSERT INTO growth_book (book_id, origin, completed_day, mind_phase)"
+                  " VALUES (990062, 'demand', %s, 'related')", (TODAY,))
+    assert repos.seed_minds() >= 2
+    assert _minds() == {990061: "pending", 990062: "related"}
+    assert repos.seed_minds() == 0
 
 
 def test_unchecked_lists_completed_attempts_not_yet_checked(repos):
@@ -375,13 +470,17 @@ def test_an_inherited_book_has_no_completed_day_and_never_counts(repos):
     before = repos.counted_on(TODAY)
     repos.record_book(990010, "demand", None, None, None, "pending", inherited_from="0.0.97")
     assert repos.counted_on(TODAY) == before
-    assert (990010, "pending") in repos.mind_pending()
+    # Recorded before its ingest: no `book` row yet, so no mind row either
+    # (the ingest writes it), and the inherited list reads it as pending.
+    assert _minds() == {}
+    assert repos.inherited("0.0.97")[0]["mind_phase"] == "pending"
     with connect() as c:
         assert c.execute("SELECT inherited_from, completed_day FROM growth_book"
                          " WHERE book_id = 990010").fetchone() == ("0.0.97", None)
 
 
-def test_the_books_of_a_cycle_carry_their_mind_phase(repos):
+def test_the_books_of_a_cycle_carry_their_mind_phase(repos, books_rows):
+    _book(990011, "completed")
     gap = _gap()
     first = repos.start_attempt(Attempt(gap, 990011, "demand", cycle_id="test-c1"))
     second = repos.start_attempt(Attempt(gap, 990012, "citation", cycle_id="test-c1"))

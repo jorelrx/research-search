@@ -41,7 +41,7 @@ from application.growth.check_gap import CheckGap
 from application.growth.choose_book import ChooseBook
 from application.growth.launch_ingest import LaunchIngest
 from application.growth.partial import keeps_partial
-from domain.growth.books import (INGEST_CANCELLED, INGEST_UNFINISHED, Attempt,
+from domain.growth.books import (INGEST_CANCELLED, INGEST_QUOTA, INGEST_UNFINISHED, Attempt,
                                  failed_attempt_state)
 from domain.growth.budget import BudgetExhausted
 from domain.growth.ports import (GapStore, GrowthBooks, GrowthLedger, GrowthSettingsStore,
@@ -105,8 +105,10 @@ class GrowthFollowup:
             return self._completed(attempt, job, params)
         if job.state == JobState.FAILED:
             return self._failed(attempt, job, params)
-        self.books.finish_attempt(attempt.id, failed_attempt_state(job.state, ""),
-                                  INGEST_CANCELLED)
+        # Defensive: IngestBook catches stage 7's errors (quota included), so an
+        # ingest ending `quota_exhausted` is not expected today.
+        reason = INGEST_QUOTA if job.state == JobState.QUOTA_EXHAUSTED else INGEST_CANCELLED
+        self.books.finish_attempt(attempt.id, failed_attempt_state(job.state, ""), reason)
         return {"attempt": attempt.id, **_named(attempt), "ingest": job.state}
 
     def _wait(self, attempt: Attempt, params: dict) -> dict:

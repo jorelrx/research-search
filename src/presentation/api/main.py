@@ -85,8 +85,12 @@ def _warm_up(state) -> None:
     load. A failure is logged and the startup goes on, cold."""
     s = settings()
     if s.preload_reranker:
-        from infrastructure.embeddings.bge_reranker import BgeReranker
-        state.reranker = BgeReranker()
+        shared = getattr(getattr(state, "container", None), "reranker", None)
+        if shared is not None:
+            state.reranker = shared()
+        else:
+            from infrastructure.embeddings.bge_reranker import BgeReranker
+            state.reranker = BgeReranker()
     if not s.warmup:
         return
     model = getattr(getattr(state, "container", None), "embedding_model", None)

@@ -12,7 +12,7 @@ EVENT_KINDS = (
     "gap_opened", "gap_reopened", "gap_diagnosed", "book_chosen", "ingest_launched",
     "ingest_finished", "gap_closed", "gap_stuck", "tune_accepted", "tune_rejected",
     "concept_route", "improvement_written", "improvement_drafted", "budget_exhausted",
-    "mind_phase",
+    "mind_phase", "gap_analysed",
 )
 
 _TUNE_FIELDS = ("version", "net_wins", "judged", "candidates", "covered_gaps", "tuned_gaps")
@@ -86,6 +86,14 @@ def mind_events(result: dict) -> list[GrowthEvent]:
     whose phase changed in that run, nothing else (`GrowMind`'s `moved`)."""
     return [GrowthEvent("mind_phase", book_id=book, data={"phase": phase})
             for phase in _MIND_PHASES for book in result.get(phase) or []]
+
+
+def analysis_events(entries: list[dict]) -> list[GrowthEvent]:
+    """One `gap_analysed` per analysis saved by the `gap_analysis` job:
+    `{gap_id, stage, served_by}`; an entry without a gap id is skipped."""
+    return [GrowthEvent("gap_analysed", gap_id=e["gap_id"],
+                        data={"stage": e.get("stage"), "served_by": list(e.get("served_by") or [])})
+            for e in entries if isinstance(e, dict) and e.get("gap_id") is not None]
 
 
 def launch_events(attempt_id: int, book_id: int, gap_id: int | None, origin: str, reason: str,

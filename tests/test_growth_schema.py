@@ -86,3 +86,35 @@ def test_phase_four_schema():
 
 def test_inherit_books_is_a_job_kind():
     assert "'inherit_books'" in SCHEMA.read_text(encoding="utf-8")
+
+
+def test_every_book_has_one_mind_row():
+    """`book_mind` is the one source of the mind phase, for every book; the
+    phase is the `mind_phase` vocabulary and the row goes with its book."""
+    sql = SCHEMA.read_text(encoding="utf-8")
+    table = _table(sql, "book_mind")
+    assert "book_id" in table and "PRIMARY KEY REFERENCES book(id) ON DELETE CASCADE" in table
+    assert "REFERENCES mind_phase(phase)" in table and "updated_at" in table
+    assert ("ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS mind_max_minutes INTEGER"
+            " NOT NULL DEFAULT 240") in sql
+
+
+def test_the_gap_analysis_tables():
+    """One row per analysis of a gap, one per (analysis, question, path);
+    no foreign key to `gap`: the analysis outlives the gap, like the diary."""
+    from domain.growth.analysis import STAGES
+
+    sql = SCHEMA.read_text(encoding="utf-8")
+    insert = re.search(r"INSERT INTO analysis_stage .*?;", sql, re.S).group(0)
+    assert all(f"'{v}'" in insert for v in STAGES)
+    analysis = " ".join(_table(sql, "gap_analysis").split())
+    assert "REFERENCES analysis_stage(stage)" in analysis and "fingerprint" in analysis
+    assert "REFERENCES gap" not in analysis and "config_version INTEGER" in analysis
+    rows = _table(sql, "gap_analysis_path")
+    assert "REFERENCES gap_analysis(id) ON DELETE CASCADE" in rows
+    assert "PRIMARY KEY (analysis_id, question_norm, path)" in rows
+    for column in ("rank INTEGER", "unknown BOOLEAN", "unavailable BOOLEAN",
+                   "deep_rank INTEGER", "empty BOOLEAN",
+                   "took_ms INTEGER", "top JSONB", "causes JSONB"):
+        assert column in " ".join(rows.split()), column
+    assert "gap_analysis_gap" in sql

@@ -8,6 +8,9 @@ from infrastructure.persistence.qdrant.client import client
 from infrastructure.persistence.qdrant.repositories.concept_vector_repository import (
     create_concepts_collection,
 )
+from infrastructure.persistence.qdrant.repositories.claim_vector_repository import (
+    create_claims_collection,
+)
 
 _DENSE = models.VectorParams(size=settings().dense_dim, distance=models.Distance.COSINE)
 
@@ -62,5 +65,9 @@ def create_collections() -> list[str]:
     # The concept collection's shape lives next to its only writer.
     if create_concepts_collection(settings().concepts_collection):
         created.append(settings().concepts_collection)
+
+    # So is the claim collection's (spec 6.3, B2).
+    if create_claims_collection(settings().claims_collection):
+        created.append(settings().claims_collection)
 
     return created

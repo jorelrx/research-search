@@ -12,9 +12,9 @@ from infrastructure.persistence.postgres.repositories.ingestion_repository impor
 from infrastructure.persistence.qdrant.repositories.fragment_vector_repository import (
     FragmentVectorRepository,
 )
-from presentation.api.deps import get_container
+from presentation.api.deps import get_container, get_jobs
 from presentation.api.schemas.books import (
-    BookDetail, BookListOut, BookSummary, DivisionTreeOut, FragmentOut,
+    BookDetail, BookListOut, BookProcessOut, BookSummary, DivisionTreeOut, FragmentOut,
 )
 
 router = APIRouter(tags=["catalogue"])
@@ -34,6 +34,13 @@ def _fragments(request: Request):
         FragmentRepository,
     )
     return FragmentRepository()
+
+
+def _process(request: Request):
+    from infrastructure.persistence.postgres.repositories.book_process_repository import (
+        BookProcessRepository,
+    )
+    return BookProcessRepository()
 
 
 def _divisions(request: Request):
@@ -101,7 +108,7 @@ def list_books(request: Request) -> BookListOut:
         summaries.append(BookSummary(
             id=b.id, title=b.title, languages=entry.get("languages", []),
             subjects=entry.get("subjects", []),
-            fragments=entry.get("fragments"),
+            fragments=entry.get("fragments"), mind_phase=entry.get("mind_phase"),
             stage=_reported_stage(_stage_of(b.id), dense), dense=dense))
     return BookListOut(total=len(books), books=summaries)
 
@@ -121,9 +128,37 @@ def get_book(request: Request, book_id: int) -> BookDetail:
         shelves=catalogue["shelves"], summaries=catalogue["summaries"],
         formats=catalogue["formats"], editors=catalogue["editors"],
         publication_year=book.publication_year, url=book.gutenberg_url,
-        fragments=catalogue.get("fragments"),
+        fragments=catalogue.get("fragments"), mind_phase=catalogue.get("mind_phase"),
         stage=_reported_stage(_stage_of(book_id), dense), dense=dense,
     )
+
+
+@router.get("/books/{book_id}/process", response_model=BookProcessOut)
+def book_process(request: Request, book_id: int) -> BookProcessOut:
+    """What the pipeline did to the book: the newest ingest job (its stages),
+    the mind phase, the annotation and relation counts, and the gap analyses
+    that looked at it. Relation pairs are counted on either side of the book."""
+    from infrastructure.annotation.llm_annotator import PROMPT_VERSION
+    from infrastructure.config.settings import settings
+
+    if _books(request).get(book_id) is None:
+        raise HTTPException(status_code=404, detail=f"book {book_id} not ingested")
+    process = _process(request)
+    jobs = get_jobs(request).list_jobs(1, kind="ingest", book_id=book_id)
+    ingestion = None
+    if jobs:
+        job = jobs[0]
+        ingestion = {"job_id": job.id, "state": str(job.state), "stages": job.stages,
+                     "stage": job.stage, "error": job.error,
+                     "finished_at": job.finished_at}
+    analyses = get_container(request).gap_analyses.for_book(book_id)
+    return BookProcessOut(
+        book_id=book_id, ingestion=ingestion, mind=process.mind(book_id),
+        annotation=process.annotation(book_id, PROMPT_VERSION,
+                                      settings().annotate_min_words),
+        relations=process.relations(book_id),
+        analyses=[{"gap_id": a["gap_id"], "analysis_id": a["id"], "stage": a["stage"],
+                   "created_at": a["created_at"]} for a in analyses])
 
 
 @router.get("/books/{book_id}/divisions", response_model=DivisionTreeOut)

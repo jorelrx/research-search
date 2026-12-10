@@ -108,7 +108,11 @@ class GrowthBooks(Protocol):
     def counted_on(self, day: date) -> int: ...
     def record_book(self, book_id: int, origin: str, gap_id: int | None,
                     attempt_id: int | None, completed_day: date | None, mind_phase: str,
-                    inherited_from: str = "") -> None: ...
+                    inherited_from: str = "") -> None:
+        """The growth row, and `mind_phase` into the book's mind row
+        (`book_mind`) when the book is in the acervo — over an existing row
+        only while that one is still `pending`."""
+        ...
     def of_cycle(self, cycle_id: str) -> list[dict]:
         """Keys `book_id, origin, gap_id, attempt_id, attempt_state, mind_phase`:
         the books of the cycle's attempts."""
@@ -118,11 +122,57 @@ class GrowthBooks(Protocol):
         the keys of `of_cycle` (no attempt: `attempt_id`/`attempt_state` None)."""
         ...
     def coverage_refusals(self) -> list[Attempt]: ...
-    def mind_pending(self) -> list[tuple[int, str]]: ...
+    def mind_pending(self) -> list[tuple[int, str]]:
+        """`(book_id, phase)` of every completed book whose mind is not
+        `projected` (any book, not only growth's): growth books first, then
+        by the fragments the annotation has left to read (eligible, not yet
+        `ok` under the current prompt), fewest first, then id."""
+        ...
     def incomplete_books(self) -> list[int]:
         """Growth books whose ingestion has not completed, by id."""
         ...
     def set_mind_phase(self, book_id: int, phase: str) -> None: ...
+    def mind_ingested(self, book_id: int, annotated: bool) -> None:
+        """The ingest (re)wrote the book's text: its mind starts over, at
+        `annotated` when stage 7 left nothing failed, else `pending`."""
+        ...
+    def seed_minds(self) -> int:
+        """A mind row for every completed book without one (a growth book's
+        phase carried over, else `pending`); how many were written."""
+        ...
+    def gap_books(self, gap_id: int) -> list[tuple[int, str | None]]:
+        """`(book_id, mind phase)` of the gap's `completed` attempts, the most
+        recently finished first; the phase is `None` for a book without a
+        mind row (removed from the acervo). One entry per book."""
+        ...
+
+
+class GapAnalysisStore(Protocol):
+    """The daily gap analysis: one row per analysis of a gap, with its rows
+    per (question, path). Analysis dicts carry `id, job_id, gap_id, stage,
+    fingerprint, config_version, books, summary, created_at, rows`; a row
+    carries `question, question_norm, path, rank (int | None | "unknown"),
+    unknown, unavailable, deep_rank, empty, took_ms, top ([[book_id, path], ...]),
+    causes`."""
+
+    def last(self, gap_id: int) -> tuple[str, datetime] | None:
+        """`(fingerprint, created_at)` of the gap's newest analysis."""
+        ...
+    def save(self, job_id: str, gap_id: int, stage: str, fingerprint: str,
+             config_version: int | None, books: list, summary: dict,
+             rows: list[dict]) -> int:
+        """The analysis and its rows, in one transaction; its id."""
+        ...
+    def latest(self, gap_ids: list[int] | None = None) -> list[dict]:
+        """The newest analysis per (gap, stage), with rows; all gaps by default."""
+        ...
+    def for_gap(self, gap_id: int, limit: int = 20) -> list[dict]:
+        """The gap's analyses, newest first, with rows."""
+        ...
+    def for_book(self, book_id: int) -> list[dict]:
+        """`id, gap_id, stage, created_at` of the analyses whose books include
+        the book, oldest first; no rows."""
+        ...
 
 
 class GrowthLedger(Protocol):

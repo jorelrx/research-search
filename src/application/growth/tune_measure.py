@@ -67,6 +67,29 @@ def _norm_of(record) -> str:
     return record.question_norm or normalise_question(record.question)
 
 
+def lend_evidence(gaps: GapStore, log: SearchLog, gap_id: int,
+                  members: list[GapQuestion], verdicts: Verdicts) -> None:
+    """The passages the gap's diagnosis judged relevant count as `relevant`
+    for the question of its last judged search; a `client` mark stays.
+    Shared by the tune's measurement and the daily gap analysis."""
+    evidence = gaps.evidence(gap_id)
+    judged = evidence.get("questions") or []
+    relevant = evidence.get("relevant") or []
+    if not judged or not relevant:
+        return
+    last = judged[-1]
+    record = next((m.record for m in members if m.record.id == last), None)
+    if record is None:
+        record = log.get(last)
+    if record is None:
+        return
+    marks = verdicts.setdefault(_norm_of(record), {})
+    for key in relevant:
+        passage = split_passage_key(key)
+        if marks.get(passage) != "client":
+            marks[passage] = "relevant"
+
+
 @dataclass
 class TuneMeasure:
     gold: GoldSource
@@ -125,24 +148,7 @@ class TuneMeasure:
 
     def _lend_evidence(self, gap_id: int, members: list[GapQuestion],
                        verdicts: Verdicts) -> None:
-        """The passages the diagnosis judged relevant count as `relevant` for
-        the question of its last judged search; a `client` mark stays."""
-        evidence = self.gaps.evidence(gap_id)
-        judged = evidence.get("questions") or []
-        relevant = evidence.get("relevant") or []
-        if not judged or not relevant:
-            return
-        last = judged[-1]
-        record = next((m.record for m in members if m.record.id == last), None)
-        if record is None:
-            record = self.log.get(last)
-        if record is None:
-            return
-        marks = verdicts.setdefault(_norm_of(record), {})
-        for key in relevant:
-            passage = split_passage_key(key)
-            if marks.get(passage) != "client":
-                marks[passage] = "relevant"
+        lend_evidence(self.gaps, self.log, gap_id, members, verdicts)
 
     def capture(self, questions: list[MeasureQuestion], names: tuple[str, ...]) -> dict:
         """Every named strategy's ranking for every question, queried once."""

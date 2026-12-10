@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS job_state (
 );
 INSERT INTO job_state (state, terminal) VALUES
   ('queued', false), ('running', false),
-  ('completed', true), ('failed', true), ('cancelled', true)
+  ('completed', true), ('failed', true), ('cancelled', true),
+  ('quota_exhausted', true)   -- the LLM quota ran out: resumable, not a failure
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS ingestion_stage (stage TEXT PRIMARY KEY);
@@ -555,6 +556,8 @@ CREATE INDEX IF NOT EXISTS claim_relation_b ON claim_relation (claim_b);
 INSERT INTO job_kind (kind) VALUES ('growth_cycle'), ('growth_followup'), ('growth_mind'), ('tune_search'),
   ('inherit_books')
 ON CONFLICT DO NOTHING;
+-- The day's gap analysis, queued by the cycle (its handler comes later).
+INSERT INTO job_kind (kind) VALUES ('gap_analysis') ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS feedback_verdict (verdict TEXT PRIMARY KEY);
 INSERT INTO feedback_verdict (verdict) VALUES ('useless'), ('partial'), ('useful')
@@ -569,7 +572,8 @@ INSERT INTO passage_verdict (verdict) VALUES ('relevant'), ('partial'), ('irrele
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS search_origin (origin TEXT PRIMARY KEY);
-INSERT INTO search_origin (origin) VALUES ('api'), ('backlog'), ('invented'), ('request'), ('rerun'), ('tune')
+INSERT INTO search_origin (origin) VALUES ('api'), ('backlog'), ('invented'), ('request'), ('rerun'), ('tune'),
+  ('analysis')
 ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS gap_state (state TEXT PRIMARY KEY);
@@ -843,7 +847,7 @@ CREATE TABLE IF NOT EXISTS growth_event_kind (kind TEXT PRIMARY KEY);
 INSERT INTO growth_event_kind (kind) VALUES ('gap_opened'), ('gap_reopened'), ('gap_diagnosed'),
   ('book_chosen'), ('ingest_launched'), ('ingest_finished'), ('gap_closed'), ('gap_stuck'),
   ('tune_accepted'), ('tune_rejected'), ('concept_route'), ('improvement_written'),
-  ('improvement_drafted'), ('budget_exhausted'), ('mind_phase')
+  ('improvement_drafted'), ('budget_exhausted'), ('mind_phase'), ('gap_analysed')
 ON CONFLICT DO NOTHING;
 
 -- The diary outlives the gaps and books it names: no foreign keys there.
@@ -890,6 +894,61 @@ ALTER TABLE improvement ADD COLUMN IF NOT EXISTS draft_failures INTEGER NOT NULL
 -- One proposal per gap, one per (book, kind): the cycle writes them idempotently.
 CREATE UNIQUE INDEX IF NOT EXISTS improvement_one_per_gap ON improvement (gap_id) WHERE gap_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS improvement_one_per_book_kind ON improvement (book_id, kind) WHERE book_id IS NOT NULL;
+
+-- The mind of every book (not only the growth's). Additive; schema_version stays '5.0'.
+-- `book_mind` is the one source of a book's mind phase: `growth_book.mind_phase`
+-- stays as a column, no longer read or written. `acervo infra start` seeds a row
+-- for every completed book; the ingest writes one when it completes a book.
+CREATE TABLE IF NOT EXISTS book_mind (
+  book_id     INTEGER PRIMARY KEY REFERENCES book(id) ON DELETE CASCADE,
+  phase       TEXT NOT NULL REFERENCES mind_phase(phase),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- The time box of one growth_mind run, in minutes; 0 is no limit.
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS mind_max_minutes INTEGER NOT NULL DEFAULT 240;
+-- The judge calls one gap_analysis run may spend.
+ALTER TABLE growth_settings ADD COLUMN IF NOT EXISTS analysis_llm_calls INTEGER NOT NULL DEFAULT 40;
+
+-- The daily gap analysis (`gap_analysis` job): which search paths serve each
+-- gap's questions, per stage of the gap's latest book. Additive. No foreign
+-- key to `gap`: the analysis outlives the gap, like the diary.
+CREATE TABLE IF NOT EXISTS analysis_stage (stage TEXT PRIMARY KEY);
+INSERT INTO analysis_stage (stage) VALUES ('baseline'), ('after_ingest'), ('after_mind')
+ON CONFLICT DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS gap_analysis (
+  id              BIGSERIAL PRIMARY KEY,
+  job_id          TEXT NOT NULL,
+  gap_id          BIGINT NOT NULL,
+  stage           TEXT NOT NULL REFERENCES analysis_stage(stage),
+  fingerprint     TEXT NOT NULL,
+  config_version  INTEGER,
+  books           JSONB NOT NULL DEFAULT '[]',
+  summary         JSONB NOT NULL DEFAULT '{}',
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS gap_analysis_gap ON gap_analysis (gap_id, id);
+
+-- One row per (analysis, question, path). `rank` is the first relevant
+-- passage in the path's top 8 (NULL: none); `unknown` says none was found
+-- but some passage was still unjudged; `unavailable` (with `unknown`) that the
+-- path could not be measured (its mind strategy failed); `deep_rank` (dense
+-- only) is the first relevant passage in the 150-long capture.
+CREATE TABLE IF NOT EXISTS gap_analysis_path (
+  analysis_id     BIGINT NOT NULL REFERENCES gap_analysis(id) ON DELETE CASCADE,
+  question        TEXT NOT NULL,
+  question_norm   TEXT NOT NULL,
+  path            TEXT NOT NULL,
+  rank            INTEGER,
+  unknown         BOOLEAN NOT NULL DEFAULT false,
+  unavailable     BOOLEAN NOT NULL DEFAULT false,
+  deep_rank       INTEGER,
+  empty           BOOLEAN NOT NULL DEFAULT false,
+  took_ms         INTEGER NOT NULL DEFAULT 0,
+  top             JSONB NOT NULL DEFAULT '[]',
+  causes          JSONB NOT NULL DEFAULT '[]',
+  PRIMARY KEY (analysis_id, question_norm, path)
+);
 
 CREATE TABLE IF NOT EXISTS schema_version (
   version     TEXT PRIMARY KEY,

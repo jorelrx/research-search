@@ -1,5 +1,9 @@
-"""Attempts to bring a book in, and the books growth brought.
-Implements `domain.growth.ports.GrowthBooks`."""
+"""Attempts to bring a book in, the books growth brought, and the mind of
+every book. Implements `domain.growth.ports.GrowthBooks`.
+
+The mind phase lives in `book_mind`, one row per book in the acervo (growth or
+not); `growth_book.mind_phase` stays as a column, no longer read or written
+(only `seed_minds` reads it once, to carry a growth book's phase over)."""
 from __future__ import annotations
 
 from dataclasses import asdict
@@ -7,7 +11,9 @@ from datetime import date
 
 from psycopg.types.json import Jsonb
 
+from domain.annotation.drafts import ANNOTATED_ROLES
 from domain.growth.books import Attempt, Candidate, failed_books_of
+from infrastructure.annotation.llm_annotator import PROMPT_VERSION
 from infrastructure.persistence.postgres.connection import connect
 
 _COLUMNS = ("id", "gap_id", "book_id", "origin", "state", "reason", "shortlist", "questions",
@@ -50,7 +56,19 @@ def _books(rows) -> list[dict]:
              "attempt_state": r[4], "mind_phase": r[5]} for r in rows]
 
 
+# A completed ingestion: the book is searchable and its text final.
+_COMPLETED = "i.stage = 'completed' AND i.status = 'ok'"
+
+
 class GrowthBookRepository:
+    def __init__(self, min_words: int = 40, prompt_version: str = PROMPT_VERSION) -> None:
+        # `ANNOTATE_MIN_WORDS`: with `ANNOTATED_ROLES`, which fragments
+        # `AnnotateBook` would annotate; less those already `ok` under the
+        # annotator's prompt version, what is left (what `mind_pending`
+        # orders by).
+        self.min_words = min_words
+        self.prompt_version = prompt_version
+
     def start_attempt(self, a: Attempt) -> int:
         with connect() as connection:
             return connection.execute(
@@ -166,21 +184,34 @@ class GrowthBookRepository:
     def record_book(self, book_id: int, origin: str, gap_id: int | None,
                     attempt_id: int | None, completed_day: date | None, mind_phase: str,
                     inherited_from: str = "") -> None:
-        """An inherited book has no `completed_day`: it never counts against a day."""
+        """An inherited book has no `completed_day`: it never counts against a day.
+
+        `mind_phase` goes to `book_mind`, and only while the book is in
+        `book` (an inherited book is recorded before its ingest, which then
+        writes the row itself). An existing row takes it only while still
+        `pending`: a followup run again after `GrowMind` moved the book on
+        never moves it back."""
         with connect() as connection:
             connection.execute(
                 "INSERT INTO growth_book (book_id, origin, gap_id, attempt_id, completed_day,"
-                " mind_phase, inherited_from) VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                " inherited_from) VALUES (%s, %s, %s, %s, %s, %s)"
                 " ON CONFLICT (book_id) DO NOTHING",
-                (book_id, origin, gap_id, attempt_id, completed_day, mind_phase,
-                 inherited_from))
+                (book_id, origin, gap_id, attempt_id, completed_day, inherited_from))
+            connection.execute(
+                "INSERT INTO book_mind (book_id, phase)"
+                " SELECT %(book)s, %(phase)s WHERE EXISTS (SELECT 1 FROM book WHERE id = %(book)s)"
+                " ON CONFLICT (book_id) DO UPDATE SET phase = EXCLUDED.phase, updated_at = now()"
+                " WHERE book_mind.phase = 'pending'",
+                {"book": book_id, "phase": mind_phase})
 
     def of_cycle(self, cycle_id: str) -> list[dict]:
         with connect() as connection:
             rows = connection.execute(
                 "SELECT a.book_id, coalesce(b.origin, a.origin), a.gap_id, a.id, a.state,"
-                " b.mind_phase FROM growth_attempt a"
+                " CASE WHEN b.book_id IS NULL THEN NULL ELSE coalesce(m.phase, 'pending') END"
+                " FROM growth_attempt a"
                 " LEFT JOIN growth_book b ON b.attempt_id = a.id"
+                " LEFT JOIN book_mind m ON m.book_id = b.book_id"
                 " WHERE a.cycle_id = %s AND a.book_id IS NOT NULL ORDER BY a.id",
                 (cycle_id,)).fetchall()
         return _books(rows)
@@ -188,8 +219,10 @@ class GrowthBookRepository:
     def inherited(self, version: str) -> list[dict]:
         with connect() as connection:
             rows = connection.execute(
-                "SELECT book_id, origin, gap_id, attempt_id, NULL, mind_phase"
-                " FROM growth_book WHERE inherited_from = %s ORDER BY book_id",
+                "SELECT g.book_id, g.origin, g.gap_id, g.attempt_id, NULL,"
+                " coalesce(m.phase, 'pending') FROM growth_book g"
+                " LEFT JOIN book_mind m ON m.book_id = g.book_id"
+                " WHERE g.inherited_from = %s ORDER BY g.book_id",
                 (version,)).fetchall()
         return _books(rows)
 
@@ -202,11 +235,68 @@ class GrowthBookRepository:
         return [_attempt(r) for r in rows]
 
     def mind_pending(self) -> list[tuple[int, str]]:
+        """Every completed book whose mind is not `projected`: growth books
+        first (a gap waits for them), then by the fragments left to annotate,
+        fewest first, then by id. Left = eligible for `AnnotateBook` (indexable,
+        `min_words`, `ANNOTATED_ROLES`) with no `ok` row under the current
+        prompt version — an `error` row or another version's counts as left.
+        `text_sha` is not compared (as `GET /books/{id}/process`): a changed
+        text resets the mind on ingest anyway."""
         with connect() as connection:
             rows = connection.execute(
-                "SELECT book_id, mind_phase FROM growth_book WHERE mind_phase <> 'projected'"
-                " ORDER BY created_at, book_id").fetchall()
+                "SELECT m.book_id, m.phase FROM book_mind m"
+                " JOIN ingestion i ON i.book_id = m.book_id"
+                " LEFT JOIN growth_book g ON g.book_id = m.book_id"
+                f" WHERE m.phase <> 'projected' AND {_COMPLETED}"
+                " ORDER BY (g.book_id IS NULL),"
+                " (SELECT count(*) FROM fragment f"
+                "  LEFT JOIN fragment_annotation a ON a.book_id = f.book_id"
+                "   AND a.path = f.path AND a.prompt_version = %s AND a.status = 'ok'"
+                "  WHERE f.book_id = m.book_id AND a.path IS NULL"
+                "  AND f.indexable AND f.word_count >= %s AND f.role = ANY(%s)),"
+                " m.book_id",
+                (self.prompt_version, self.min_words, sorted(ANNOTATED_ROLES))).fetchall()
         return [(r[0], r[1]) for r in rows]
+
+    def mind_ingested(self, book_id: int, annotated: bool) -> None:
+        """The ingest completed the book (`IngestBook.on_completed`): its text
+        was written, so its mind starts over — `annotated` when stage 7 left
+        nothing failed, else `pending` — whatever the row said before."""
+        with connect() as connection:
+            connection.execute(
+                "INSERT INTO book_mind (book_id, phase) VALUES (%s, %s)"
+                " ON CONFLICT (book_id) DO UPDATE SET phase = EXCLUDED.phase, updated_at = now()",
+                (book_id, "annotated" if annotated else "pending"))
+
+    def seed_minds(self) -> int:
+        """A row for every completed book without one: a growth book keeps
+        the phase `growth_book` held, any other starts `pending` (annotation
+        and relation skip what they already did). Idempotent; how many rows."""
+        with connect() as connection:
+            return connection.execute(
+                "INSERT INTO book_mind (book_id, phase)"
+                " SELECT i.book_id, coalesce(g.mind_phase, 'pending') FROM ingestion i"
+                " LEFT JOIN growth_book g ON g.book_id = i.book_id"
+                f" WHERE {_COMPLETED}"
+                " ON CONFLICT (book_id) DO NOTHING").rowcount
+
+    def gap_books(self, gap_id: int) -> list[tuple[int, str | None]]:
+        """`(book_id, phase)` of the gap's completed attempts, the most
+        recently finished first, one entry per book; `None` without a mind
+        row (the book left the acervo)."""
+        with connect() as connection:
+            rows = connection.execute(
+                "SELECT a.book_id, m.phase FROM growth_attempt a"
+                " LEFT JOIN book_mind m ON m.book_id = a.book_id"
+                " WHERE a.gap_id = %s AND a.state = 'completed' AND a.book_id IS NOT NULL"
+                " ORDER BY a.finished_at DESC NULLS LAST, a.id DESC", (gap_id,)).fetchall()
+        out: list[tuple[int, str | None]] = []
+        seen: set[int] = set()
+        for book_id, phase in rows:
+            if book_id not in seen:
+                seen.add(book_id)
+                out.append((book_id, phase))
+        return out
 
     def incomplete_books(self) -> list[int]:
         with connect() as connection:
@@ -218,6 +308,8 @@ class GrowthBookRepository:
         return [r[0] for r in rows]
 
     def set_mind_phase(self, book_id: int, phase: str) -> None:
+        """Only a row `mind_pending` listed: a book removed meanwhile has none."""
         with connect() as connection:
-            connection.execute("UPDATE growth_book SET mind_phase = %s WHERE book_id = %s",
-                               (phase, book_id))
+            connection.execute(
+                "UPDATE book_mind SET phase = %s, updated_at = now() WHERE book_id = %s",
+                (phase, book_id))

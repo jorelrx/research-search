@@ -380,8 +380,14 @@ confirmação explícita `"APAGAR"` justamente por isso).
 ## 11. O painel no navegador
 
 `tools/painel/` é um painel local sobre a API: saúde, jobs ao vivo (ingestão e
-todos os outros tipos), catálogo, busca e os jobs que alteram o acervo. Só
-biblioteca padrão do Python, nada a instalar:
+todos os outros tipos; um job parado por cota aparece como "parado por cota",
+com a hora da volta quando o provedor a deu, e **Retomar job…**), catálogo
+(com a coluna **Mente**, a fase de `book_mind`, e a aba **Processo** de cada
+livro: as etapas da ingestão, a mente com as contagens da anotação e as
+análises que tocam o livro), **Lacunas** (a lista com o resumo da análise
+diária e **Rodar análise agora**; o detalhe com perguntas, tentativas, a
+tabela pergunta × caminho de cada fase lado a lado e o diário), busca e os
+jobs que alteram o acervo. Só biblioteca padrão do Python, nada a instalar:
 
 ```bash
 .venv/Scripts/python.exe tools/painel/serve.py            # http://127.0.0.1:8090/

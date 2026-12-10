@@ -33,9 +33,13 @@ ROOT = Path(__file__).resolve().parents[3]
 #             Kept, no process (the forge moved to 1.1.0 on 2026-11-28).
 #   1.1.0 — a curated subset (the books the gold sets, the live tests and the
 #             forge's control themes need), so annotating it costs hours, not
-#             days. Same shape as 1.0.1. Production since 2026-11-28: the
-#             forge reads it (port 8000) and the growth loop writes it; never
-#             write it from development.
+#             days. Same shape as 1.0.1. Production from 2026-11-28 to
+#             2026-11-30; kept, no process, the rollback for 1.1.1.
+#   1.1.1 — a copy of 1.1.0 (pg_dump of the database, every Qdrant point,
+#             the graph rebuilt), made 2026-11-30 so the growth loop starts
+#             from the curated subset without re-ingesting it. Production:
+#             the forge reads it (port 8000) and growth is on; never write it
+#             from development.
 #   1.2.0 — development: inherits the 1.1.0 list (POST /admin/inherit); same
 #             shape as 1.1.0.
 ACERVO_VERSION = "1.2.0"
@@ -361,6 +365,12 @@ class Settings:
         """One point per concept label (Fase 3): where resolution finds the
         labels close enough to be the same notion."""
         return "concepts" + self._store_suffix
+
+    @property
+    def claims_collection(self) -> str:
+        """One point per claim (`claim.text_pt`): the `claim` retrieval path
+        through the mind (spec 6.3, B2)."""
+        return "claims" + self._store_suffix
 
 
 def _with_database(dsn: str, database: str) -> str:

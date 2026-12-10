@@ -169,3 +169,19 @@ def test_resume_refuses_other_states(repository: JobRepository) -> None:
     completed = _stopped(repository, JobState.COMPLETED)
     assert repository.resume(completed) is None
     assert repository.resume("no-such-job") is None
+
+
+def test_resume_puts_a_quota_stopped_job_back_with_its_note(
+        repository: JobRepository) -> None:
+    """`quota_exhausted` is resumable like `failed`: same id, the partial
+    result dropped, and the note says it was the quota, not an error."""
+    job_id = repository.enqueue(kind="test", book_id=2680, params={"force": False})
+    _force_state(job_id, JobState.RUNNING)
+    repository.finish(job_id, JobState.QUOTA_EXHAUSTED, error="quota (judge)",
+                      result={"cycle": 3, "quota_resets_at": ""})
+    job = repository.resume(job_id)
+    assert job is not None
+    assert job.id == job_id and job.state == JobState.QUEUED
+    assert job.error == "" and job.result is None and job.finished_at is None
+    assert job.notes[-1] == "resumed after quota"
+    assert repository.resume(job_id) is None

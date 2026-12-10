@@ -13,6 +13,7 @@ from typing import Callable
 from domain.growth.books import Candidate
 from infrastructure.llm.base import (
     ChatModel, LLMAuthError, LLMError, LLMUsageLimitError, Message,
+    unavailable,
 )
 from shared.exceptions import AnnotatorUnavailable
 
@@ -105,7 +106,7 @@ class LLMLibrarian:
             completion = self._resolve().complete(
                 [Message("system", system), Message("user", user)], schema=schema)
         except (LLMUsageLimitError, LLMAuthError) as exc:
-            raise AnnotatorUnavailable(str(exc)) from exc
+            raise unavailable(exc, "librarian") from exc
         try:
             data = json.loads(completion.text)
         except ValueError as exc:

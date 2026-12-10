@@ -371,3 +371,17 @@ def test_the_reruns_report_progress():
     w(progress=progress)
     assert progress.calls == [("total", 2), ("advance", 1), ("advance", 1)]
 
+
+
+def test_spent_quota_carries_the_moment_it_comes_back():
+    from shared.exceptions import QuotaExhausted
+
+    w = World([gap(4)], script={4: QuotaExhausted("spent", resets_at="2026-12-11T03:00:00Z")})
+    out = w()
+    assert out["quota"] is True and out["quota_resets_at"] == "2026-12-11T03:00:00Z"
+    drafts = World([], drafted=QuotaExhausted("spent", resets_at="2026-12-11T04:00:00Z"))
+    out = drafts(tune=None)
+    assert out["quota"] is True and out["quota_resets_at"] == "2026-12-11T04:00:00Z"
+    # No time said: no key.
+    out = World([gap(4)], script={4: QuotaExhausted("spent")})()
+    assert out["quota"] is True and "quota_resets_at" not in out

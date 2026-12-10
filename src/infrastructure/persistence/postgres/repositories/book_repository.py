@@ -343,8 +343,8 @@ class BookRepository:
         return [row[0] for row in rows]
 
     def catalogue_for(self, book_id: int) -> dict:
-        """Shelves, subjects, languages, summaries, formats, editors and the
-        fragment count of one book."""
+        """Shelves, subjects, languages, summaries, formats, editors, the
+        fragment count and the mind phase (None: no row) of one book."""
         with connect() as connection:
             row = connection.execute(
                 """
@@ -361,14 +361,15 @@ class BookRepository:
                        (SELECT coalesce(array_agg(a.name ORDER BY a.name), '{}')
                           FROM book_author ba JOIN author a ON a.slug = ba.slug
                          WHERE ba.book_id = %(id)s AND ba.contribution = 'editor'),
-                       (SELECT count(*) FROM fragment WHERE book_id = %(id)s)
+                       (SELECT count(*) FROM fragment WHERE book_id = %(id)s),
+                       (SELECT phase FROM book_mind WHERE book_id = %(id)s)
                 """,
                 {"id": book_id},
             ).fetchone()
         return {"shelves": list(row[0] or []), "subjects": list(row[1] or []),
                 "languages": list(row[2] or []), "summaries": list(row[3] or []),
                 "formats": dict(row[4] or {}), "editors": list(row[5] or []),
-                "fragments": int(row[6])}
+                "fragments": int(row[6]), "mind_phase": row[7]}
 
     def catalogue_for_all(self) -> dict[int, dict]:
         """Same shape as `catalogue_for`, for every book in the acervo, in one
@@ -385,8 +386,10 @@ class BookRepository:
                        coalesce(sm.summaries, '{}'),
                        coalesce(fo.formats, '{}'::jsonb),
                        coalesce(ed.editors, '{}'),
-                       coalesce(fr.fragments, 0)
+                       coalesce(fr.fragments, 0),
+                       mi.phase
                   FROM book b
+                  LEFT JOIN book_mind mi ON mi.book_id = b.id
                   LEFT JOIN (SELECT book_id, array_agg(shelf ORDER BY shelf) AS shelves
                                FROM book_shelf GROUP BY book_id) sh ON sh.book_id = b.id
                   LEFT JOIN (SELECT book_id, array_agg(subject ORDER BY subject) AS subjects
@@ -408,5 +411,5 @@ class BookRepository:
         return {row[0]: {"shelves": list(row[1] or []), "subjects": list(row[2] or []),
                         "languages": list(row[3] or []), "summaries": list(row[4] or []),
                         "formats": dict(row[5] or {}), "editors": list(row[6] or []),
-                        "fragments": int(row[7])}
+                        "fragments": int(row[7]), "mind_phase": row[8]}
                 for row in rows}
