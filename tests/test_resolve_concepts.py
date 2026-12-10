@@ -271,3 +271,18 @@ def test_no_judge_counts_pending_pairs_and_records_nothing() -> None:
     assert result["label_pt_pairs"] == 1
     assert result["merged_vector"] == 1
     assert result["judged_pairs"] == 0
+
+
+def test_a_link_to_a_concept_merged_earlier_in_the_same_batch_is_skipped() -> None:
+    # One judge batch answers (1, 2) "same" and (1, 3) "related". The merge
+    # takes 1 away (2 is in more books) before the second verdict is applied,
+    # so linking 1 would point at a deleted concept. The judge said nothing
+    # about 2 and 3: no link, but the verdict is kept so it is not asked again.
+    store = Store([_label(1, books=1), _label(2, books=3), _label(3, books=2)])
+    judge = Judge({(1, 2): "same", (1, 3): "related"})
+    result = _resolve(store, Neighbours({(1, 2): 0.86, (1, 3): 0.85}), judge)()
+    assert judge.calls == [[(1, 2), (1, 3)]]
+    assert store.merges == [(1, 2, "judge")]
+    assert store.links == []
+    assert result["linked"] == 0
+    assert (("k1", "k3"), "related", "c1") in store.verdicts

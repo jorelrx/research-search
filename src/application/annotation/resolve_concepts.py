@@ -186,11 +186,15 @@ class ResolveConcepts:
             if a.id not in gone and b.id not in gone:
                 merge(a, b, pair.score, "judge")
         elif verdict in ("broader", "narrower", "related"):
-            general, specific = (a, b) if verdict != "narrower" else (b, a)
-            kind = "related" if verdict == "related" else "broader"
-            if not dry_run:
-                self.store.link(general.id, specific.id, kind)
-            counters["linked"] += 1
+            # A merge earlier in the same judge batch may have taken one side
+            # away: its row is deleted, and the judge said nothing about the
+            # survivor. No link; the verdict is still recorded below.
+            if a.id not in gone and b.id not in gone:
+                general, specific = (a, b) if verdict != "narrower" else (b, a)
+                kind = "related" if verdict == "related" else "broader"
+                if not dry_run:
+                    self.store.link(general.id, specific.id, kind)
+                counters["linked"] += 1
         else:
             counters["distinct"] += 1
         if record:
