@@ -1,5 +1,11 @@
 """Gutendex client: API paging, disk cache (`.cache_gutendex/`), ZIP->HTM fallback.
 
+When gutendex.com or gutenberg.org do not answer, Gutenberg's mirrors and its
+offline catalogue stand in (`catalog.py`): the HTML is tried on the mirrors
+after the main hosts, and a search or a book's metadata that Gutendex failed
+to give comes from `pg_catalog.csv`. Nothing the catalogue answered is written
+to the caches Gutendex fills, so the richer answer wins once it is back.
+
 Three things are cached, all under `.cache_gutendex/`: a book's metadata
 (`{id}.json`), its HTML body (`{id}-h.html`), and — the slow one — every list
 query, under `queries/`, one file per distinct request.
@@ -12,19 +18,30 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
-from infrastructure.parsing.html_utils import extract_html_from_zip
+from infrastructure.parsing.html_utils import decode_html, extract_html_from_zip
+
+from .catalog import PgCatalog, mirror_html_urls
 
 API_URL = "https://gutendex.com/books"
 ZIP_URL = "https://www.gutenberg.org/cache/epub/{id}/pg{id}-h.zip"
 HTM_URL = "https://www.gutenberg.org/files/{id}/{id}-h/{id}-h.htm"
 USER_AGENT = "acervo/2.0 (research script; contact: your-email@example.com)"
 TIMEOUT = 600
+# A host that is down often does not refuse: it hangs. Ten minutes is for a
+# slow book body, not for a connection that never opens, nor for Gutendex's
+# JSON: measured on 2026-12-02, gutendex.com accepted the connection and then
+# stalled for 113 s before answering anything.
+CONNECT_TIMEOUT = 15
+JSON_TIMEOUT = 30
+# After Gutendex fails, how long the catalogue answers without asking it again.
+GUTENDEX_RETRY_AFTER = 600
 # List responses live under their own subdirectory, named by a hash of the
 # request: the per-book files beside them are named by id and stay readable.
 QUERY_CACHE_DIR = "queries"
@@ -42,11 +59,36 @@ class GutendexSource:
             self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": USER_AGENT})
+        self.catalog: Optional[PgCatalog] = (
+            PgCatalog(self.cache_dir, session=self.session, timeout=timeout)
+            if self.cache_dir else None)
+        self._down_until = 0.0
 
     def _get_json(self, url: str, params: Optional[dict] = None) -> dict:
-        resp = self.session.get(url, params=params, timeout=self.timeout)
+        resp = self.session.get(url, params=params,
+                                timeout=(CONNECT_TIMEOUT, min(JSON_TIMEOUT, self.timeout)))
         resp.raise_for_status()
         return resp.json()
+
+    def _ask_gutendex(self, ask):
+        """Run one Gutendex request, remembering a failure for a while so the
+        calls that follow go straight to the catalogue."""
+        if time.monotonic() < self._down_until:
+            raise requests.ConnectionError("Gutendex did not answer a moment ago")
+        try:
+            return ask()
+        except requests.RequestException:
+            self._down_until = time.monotonic() + GUTENDEX_RETRY_AFTER
+            raise
+
+    def _from_catalog(self, read):
+        """What the offline catalogue answers, or `None` when it cannot."""
+        if self.catalog is None:
+            return None
+        try:
+            return read(self.catalog)
+        except (requests.RequestException, OSError, ValueError):
+            return None
 
     def _query_cache_path(self, url: str, params: Optional[dict]) -> Optional[Path]:
         """One file per distinct request. Every parameter is part of the key, so
@@ -73,7 +115,7 @@ class GutendexSource:
                 return json.loads(cache.read_text(encoding="utf-8"))["response"]
             except (ValueError, KeyError, OSError):
                 pass  # a half-written file refetches instead of poisoning every call
-        data = self._get_json(url, params)
+        data = self._ask_gutendex(lambda: self._get_json(url, params))
         if cache:
             cache.parent.mkdir(parents=True, exist_ok=True)
             cache.write_text(json.dumps({
@@ -95,7 +137,15 @@ class GutendexSource:
         cache = self.cache_dir / f"{int(book_id)}.json" if self.cache_dir else None
         if cache and cache.exists():
             return json.loads(cache.read_text(encoding="utf-8"))
-        data = self._get_json(f"{self.api_url}/{int(book_id)}")
+        try:
+            data = self._ask_gutendex(
+                lambda: self._get_json(f"{self.api_url}/{int(book_id)}"))
+        except requests.RequestException:
+            # Not cached: the catalogue row is poorer than Gutendex's.
+            row = self._from_catalog(lambda catalog: catalog.book(book_id))
+            if row is None:
+                raise
+            return row
         if cache:
             cache.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         return data
@@ -125,12 +175,15 @@ class GutendexSource:
             (ZIP_URL.format(id=book_id), True),
             (HTM_URL.format(id=book_id), False),
         ])
+        attempts.extend(mirror_html_urls(book_id))
+        attempts = list(dict.fromkeys(attempts))
         errors: List[str] = []
         for url, is_zip in attempts:
             try:
-                resp = self.session.get(url, timeout=self.timeout)
+                resp = self.session.get(url, timeout=(CONNECT_TIMEOUT, self.timeout))
                 resp.raise_for_status()
-                html = extract_html_from_zip(resp.content) if is_zip else resp.text
+                html = (extract_html_from_zip(resp.content) if is_zip
+                        else decode_html(resp.content))
                 if cache:
                     cache.write_text(html, encoding="utf-8")
                 return html, url
@@ -159,7 +212,14 @@ class GutendexSource:
             params["languages"] = language
         if topic:
             params["topic"] = topic
-        return self._get_json_cached(self.api_url, params=params, refresh=refresh)
+        try:
+            return self._get_json_cached(self.api_url, params=params, refresh=refresh)
+        except requests.RequestException:
+            answer = self._from_catalog(
+                lambda catalog: catalog.search(term, language=language, topic=topic))
+            if answer is None:
+                raise
+            return answer
 
     def search_one(self, term: str, language: Optional[str] = None,
                    refresh: bool = False) -> dict:
