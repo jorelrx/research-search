@@ -1,8 +1,8 @@
 """The `live` guard: no live test runs against a protected acervo version.
 
 `tests/conftest.py` skips every `live` test when the effective
-`ACERVO_VERSION` is `1.0`, `1.0.1` or `1.1.0` (the legacy acervo, the forge's
-and production), unless it is also `live_readonly`.
+`ACERVO_VERSION` is `1.0`, `1.0.1`, `1.1.0` or `1.1.1` (the legacy acervo,
+the forge's earlier ones and production), unless it is also `live_readonly`.
 """
 from __future__ import annotations
 
@@ -32,11 +32,11 @@ def test_offline():
 
 
 def test_the_protected_versions_are_the_ones_that_serve_someone():
-    assert PROTECTED_VERSIONS == ("1.0", "1.0.1", "1.1.0")
+    assert PROTECTED_VERSIONS == ("1.0", "1.0.1", "1.1.0", "1.1.1")
     assert PROTECTED_REASON == "protected acervo version; live tests never run against production"
 
 
-@pytest.mark.parametrize("version", ["1.0", "1.0.1", "1.1.0", None])
+@pytest.mark.parametrize("version", ["1.0", "1.0.1", "1.1.0", "1.1.1", None])
 def test_a_live_test_is_skipped_under_a_protected_version(version):
     assert live_guard({"live"}, version) == PROTECTED_REASON
 

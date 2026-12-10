@@ -13,7 +13,10 @@ from urllib.parse import urlparse
 import pytest
 import requests.adapters
 
-EXTERNAL_HOSTS = ("gutendex.com", "gutenberg.org")
+# The last three are Gutenberg's mirrors (`infrastructure/gutendex/catalog.py`):
+# the client falls back to them, so a guard without them lets a test download.
+EXTERNAL_HOSTS = ("gutendex.com", "gutenberg.org",
+                  "pglaf.org", "xmission.com", "mirrorservice.org")
 
 
 class ExternalCallInTest(RuntimeError):
@@ -21,7 +24,7 @@ class ExternalCallInTest(RuntimeError):
 
 
 def is_external_host(url: str) -> bool:
-    """True for the two hosts no test may reach, and their subdomains."""
+    """True for the hosts no test may reach, and their subdomains."""
     host = (urlparse(str(url)).hostname or "").lower()
     return any(host == blocked or host.endswith(f".{blocked}")
                for blocked in EXTERNAL_HOSTS)
@@ -83,7 +86,7 @@ TEST_VERSION = "0.0.98"
 
 # The acervos that serve someone (the legacy one, the forge's, production):
 # no `live` test runs against them, reading or writing.
-PROTECTED_VERSIONS = ("1.0", "1.0.1", "1.1.0")
+PROTECTED_VERSIONS = ("1.0", "1.0.1", "1.1.0", "1.1.1")
 PROTECTED_REASON = "protected acervo version; live tests never run against production"
 
 
